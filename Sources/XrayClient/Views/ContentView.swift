@@ -34,6 +34,7 @@ struct ContentView: View {
 
     /// Drives keyboard focus so arrow keys / Enter target the server list.
     @FocusState private var listFocused: Bool
+    @FocusState private var searchFocused: Bool
 
     /// Servers in on-screen order across all groups, honouring collapse state,
     /// search text, the alive filter, and ping sort. This is the order the
@@ -106,7 +107,10 @@ struct ContentView: View {
             Divider()
             footer
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        // A resize only needs to invalidate the list when the layout changes.
+        .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: {
+            isCompact = $0
+        }
         .environment(\.compactLayout, isCompact)
         .sheet(isPresented: $showAddSheet) { AddServerSheet() }
         // Measure once on the first appearance, so the list carries latencies
@@ -180,31 +184,54 @@ struct ContentView: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(loc("Search servers…"), text: $searchText)
-                .textFieldStyle(.plain)
-            if !searchText.isEmpty {
-                Button { searchText = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }.buttonStyle(.plain)
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+
+                TextField(loc("Search servers…"), text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .focused($searchFocused)
+
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(loc("Clear"))
+                }
             }
-            Divider().frame(height: 16)
+            .padding(.leading, 11)
+            .padding(.trailing, 6)
+            .frame(height: 32)
+            .background(.primary.opacity(0.055), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.08))
+                    .allowsHitTesting(false)
+            }
+
             viewMenu
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
     }
 
-    /// Width of the window, read from the layout. Below
-    /// `CompactLayout.threshold` the window switches to the narrow layout by
-    /// itself — there is nothing to turn on, the user just makes it smaller.
-    @State private var windowWidth: CGFloat = CompactLayout.threshold
-    private var isCompact: Bool { windowWidth < CompactLayout.threshold }
+    @State private var isCompact = false
 
     /// Sorting, grouping, filters and the ping mode, in one menu.
     ///
     /// They used to be two toggles in the search field and a picker under it,
     /// which is most of a narrow window's width spent on controls that are set
-    /// once. The label shows a badge while anything narrows the list, so a
+    /// once. The button highlights while anything narrows the list, so a
     /// filter tucked in here never hides servers silently.
     private var viewMenu: some View {
         @Bindable var store = store
@@ -263,13 +290,18 @@ struct ContentView: View {
                 }
             }
         } label: {
-            Image(systemName: narrowing
-                  ? "line.3.horizontal.decrease.circle.fill"
-                  : "line.3.horizontal.decrease.circle")
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(narrowing ? Color.accentColor : Color.secondary)
+                .frame(width: 32, height: 32)
+                .background(narrowing ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.055),
+                            in: Circle())
+                .contentShape(Circle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .accessibilityLabel(loc("Sort, group and filter the list"))
         .help(loc("Sort, group and filter the list"))
         // Both the filter and the sort are meaningless before a measurement:
         // on a fresh launch nothing has answered yet, so nothing is "alive".
@@ -461,8 +493,15 @@ struct ContentView: View {
                         pinger.test(store.allServers, tunActive: tunActive)
                     }
                 } label: {
-                    if isRefreshing { ProgressView().controlSize(.small) }
-                    else { Label(loc("Refresh"), systemImage: "arrow.clockwise") }
+                    if isRefreshing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: isCompact ? CompactLayout.toolbarIconWidth : nil,
+                                   height: isCompact ? CompactLayout.toolbarIconHeight : nil)
+                            .accessibilityLabel(loc("Refresh"))
+                    } else {
+                        Label(loc("Refresh"), systemImage: "arrow.clockwise")
+                    }
                 }
                 .glassButton()
                 .disabled(isRefreshing)
@@ -544,12 +583,17 @@ struct ContentView: View {
 
 /// A label that drops its title in the narrow window, where a row of five
 /// titled buttons no longer fits. The title stays for VoiceOver.
-struct VeilLabelStyle: LabelStyle {
+private struct VeilLabelStyle: LabelStyle {
     var iconOnly: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         if iconOnly {
-            Label(configuration).labelStyle(.iconOnly)
+            Label(configuration)
+                .labelStyle(.iconOnly)
+                .font(.system(size: 13, weight: .medium))
+                .imageScale(.medium)
+                .frame(width: CompactLayout.toolbarIconWidth,
+                       height: CompactLayout.toolbarIconHeight)
         } else {
             Label(configuration).labelStyle(.titleAndIcon)
         }
@@ -562,6 +606,8 @@ enum CompactLayout {
     /// and the filter chips move into the view menu.
     static let threshold: CGFloat = 560
     static let minimumWidth: CGFloat = 360
+    static let toolbarIconWidth: CGFloat = 18
+    static let toolbarIconHeight: CGFloat = 16
 }
 
 extension EnvironmentValues {
@@ -626,7 +672,9 @@ private struct ConnectionHeader: View {
                     .font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(1)
                 } else if let selected {
-                    Text(selected.name).font(.subheadline).foregroundStyle(.secondary)
+                    Text(selected.name)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else {
                     Text(loc("Select a server")).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -730,7 +778,7 @@ struct ServerRow: View {
             if annotation.pinned {
                 Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
             }
-            Text(server.name).lineLimit(1)
+            Text(server.name)
                 .foregroundStyle(annotation.hidden ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             // The user's own labels are drawn in the accent colour; the ones
             // read out of the name are plainer, because they are a reading
@@ -760,7 +808,6 @@ struct ServerRow: View {
             if let description = server.serverDescription {
                 Text(description)
                     .font(.caption2).foregroundStyle(.secondary)
-                    .lineLimit(1)
                     .help(Text(verbatim: "\(description) · \(server.proto.rawValue.uppercased())"))
             } else {
                 Text(server.proto.rawValue.uppercased())
@@ -770,6 +817,9 @@ struct ServerRow: View {
                 Image(systemName: "bolt.fill").font(.caption2).foregroundStyle(.green)
             }
         }
+        // Wrapping badges changes row heights and shifts the lazy list's
+        // estimated scroll position while the window is being resized.
+        .lineLimit(1)
         .padding(.horizontal, 14).padding(.vertical, 7)
         .padding(.leading, 18)
         .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
@@ -1093,8 +1143,10 @@ private struct ModeGlassSwitch: View {
     ]
     private let height: CGFloat = 28
     private let segWidth: CGFloat = 66
+    private let thumbInset: CGFloat = 2
 
     private var trackWidth: CGFloat { segWidth * 2 }
+    private var thumbWidth: CGFloat { segWidth - 2 * thumbInset }
     private var selectedIndex: Int { mode == .systemProxy ? 0 : 1 }
 
     var body: some View {
@@ -1105,8 +1157,8 @@ private struct ModeGlassSwitch: View {
 
             // Sliding glass thumb.
             thumb
-                .frame(width: segWidth, height: height - 4)
-                .offset(x: thumbOffset + 2)
+                .frame(width: thumbWidth, height: height - 2 * thumbInset)
+                .offset(x: thumbOffset)
                 .animation(dragX == nil ? .spring(response: 0.28, dampingFraction: 0.8) : nil,
                            value: selectedIndex)
 
@@ -1130,8 +1182,8 @@ private struct ModeGlassSwitch: View {
             DragGesture(minimumDistance: 1)
                 .onChanged { v in
                     // Centre the thumb under the finger, clamped to the track.
-                    let half = segWidth / 2
-                    dragX = min(max(v.location.x - half, 0), trackWidth - segWidth)
+                    let leadingEdge = v.location.x - thumbWidth / 2
+                    dragX = min(max(leadingEdge, thumbInset), trackWidth - thumbWidth - thumbInset)
                 }
                 .onEnded { v in
                     let target: TunnelMode = v.location.x > trackWidth / 2 ? .tun : .systemProxy
@@ -1144,7 +1196,7 @@ private struct ModeGlassSwitch: View {
     /// Where the thumb sits: follows the finger mid-drag, else snaps to segment.
     private var thumbOffset: CGFloat {
         if let dragX { return dragX }
-        return CGFloat(selectedIndex) * segWidth
+        return CGFloat(selectedIndex) * segWidth + thumbInset
     }
 
     @ViewBuilder
