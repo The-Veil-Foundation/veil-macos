@@ -5,6 +5,12 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Align the compact toolbar icons and keep the Proxy/TUN switch thumb inside its track.
+- Refresh the server search field and highlight the filter button when filters are active.
+- Keep server rows steady while resizing a narrow window.
+
 ## [1.14.2] — 2026-11-07
 
 ### Fixed
