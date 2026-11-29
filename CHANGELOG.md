@@ -5,8 +5,12 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.14.3] — 2026-11-29
+
 ### Fixed
 
+- Use separate latency colors for Proxy HEAD and Proxy GET, so a 500 ms HTTP
+  probe is shown in orange. TCP and ICMP keep the direct-probe scale.
 - Align the compact toolbar icons and keep the Proxy/TUN switch thumb inside its track.
 - Refresh the server search field and highlight the filter button when filters are active.
 - Keep server rows steady while resizing a narrow window.

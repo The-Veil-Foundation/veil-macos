@@ -765,6 +765,7 @@ struct ServerRow: View {
     let isActive: Bool
     let latency: Int??     // outer nil = untested; inner nil = unreachable
     let isTesting: Bool
+    var pingMode: PingMode = .proxyGet
     /// What the user attached to this node, if anything.
     var annotation = NodeAnnotation()
     /// Whether the row also shows the tags read out of the node's own name.
@@ -842,10 +843,10 @@ struct ServerRow: View {
     }
 
     private func latencyColor(_ ms: Int) -> Color {
-        switch ms {
-        case ..<150:  return .green
-        case ..<350:  return .orange
-        default:      return .red
+        switch pingMode.latencyBand(for: ms) {
+        case .fast:     return .green
+        case .moderate: return .orange
+        case .slow:     return .red
         }
     }
 }

@@ -6,6 +6,19 @@ import XCTest
 /// interface pin the probes use while the tunnel is up.
 final class PingProbeTests: XCTestCase {
 
+    func testLatencyBandsUseTheProbeMode() {
+        for (mode, moderate, slow): (PingMode, Int, Int) in [
+            (.tcp, 150, 350), (.icmp, 150, 350), (.proxyHead, 300, 800), (.proxyGet, 400, 1_200)
+        ] {
+            XCTAssertEqual(mode.latencyBand(for: moderate - 1), .fast)
+            XCTAssertEqual(mode.latencyBand(for: moderate), .moderate)
+            XCTAssertEqual(mode.latencyBand(for: slow - 1), .moderate)
+            XCTAssertEqual(mode.latencyBand(for: slow), .slow)
+        }
+        XCTAssertEqual(PingMode.proxyHead.latencyBand(for: 500), .moderate)
+        XCTAssertEqual(PingMode.proxyGet.latencyBand(for: 500), .moderate)
+    }
+
     private func vless() -> ProxyConfig {
         var node = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)
         node.uuid = "11111111-2222-3333-4444-555555555555"

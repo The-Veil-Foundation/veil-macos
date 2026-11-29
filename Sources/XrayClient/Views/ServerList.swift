@@ -190,6 +190,7 @@ struct ListSectionView: View {
                       isActive: isActive,
                       latency: pinger.latency(for: server.id),
                       isTesting: pinger.isTesting(server.id),
+                      pingMode: pinger.mode,
                       annotation: annotation,
                       autoTags: store.settings.autoTags)
         }

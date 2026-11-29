@@ -17,6 +17,7 @@ final class PingTester {
     private(set) var results: [UUID: Int?] = [:]
     /// Server ids currently being tested.
     private(set) var testing: Set<UUID> = []
+    private var resultGeneration = UUID()
 
     /// How servers are measured. The list keeps this in step with the setting.
     var mode: PingMode = .proxyGet
@@ -29,6 +30,7 @@ final class PingTester {
     func test(_ servers: [ProxyConfig], tunActive: Bool = false, timeout: TimeInterval = 3.0) {
         for s in servers { testing.insert(s.id) }
         let mode = self.mode
+        let generation = resultGeneration
         let url = probeURL
 
         #if os(macOS)
@@ -39,7 +41,7 @@ final class PingTester {
                                              interface: physical?.name)
             Task.detached(priority: .userInitiated) {
                 await ProxyProbe.measure(servers, request: request) { batch in
-                    await self.applyResults(batch)
+                    await self.applyResults(batch, mode: mode, generation: generation)
                 }
             }
             return
@@ -111,15 +113,18 @@ final class PingTester {
                         let snapshot = pending
                         pending.removeAll()
                         lastFlush = now
-                        await self.applyResults(snapshot)
+                        await self.applyResults(snapshot, mode: mode, generation: generation)
                     }
                 }
-                if !pending.isEmpty { await self.applyResults(pending) }
+                if !pending.isEmpty {
+                    await self.applyResults(pending, mode: mode, generation: generation)
+                }
             }
         }
     }
 
-    private func applyResults(_ batch: [UUID: Int?]) {
+    private func applyResults(_ batch: [UUID: Int?], mode: PingMode, generation: UUID) {
+        guard mode == self.mode, generation == resultGeneration else { return }
         results.merge(batch) { _, latest in latest }
         testing.subtract(batch.keys)
     }
@@ -138,6 +143,7 @@ final class PingTester {
     var isBusy: Bool { !testing.isEmpty }
 
     func clear() {
+        resultGeneration = UUID()
         results.removeAll()
         testing.removeAll()
     }
