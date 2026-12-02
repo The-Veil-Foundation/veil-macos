@@ -61,12 +61,10 @@ Requires macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
 
 ### Protocols
 
-Two cores, picked automatically per server — you never choose one by hand.
-
-| Core | Protocols | Transports & security |
-| --- | --- | --- |
-| **Xray-core** | VLESS, VMess, Trojan, Shadowsocks | Reality, TLS, `tcp` / `ws` / `grpc` / `http` / `xhttp`, XTLS `xtls-rprx-vision`, ML-KEM-768 post-quantum encryption |
-| **sing-box** | Hysteria2, TUIC, WireGuard, AnyTLS | QUIC-based and modern transports Xray does not speak |
+System Proxy and native TUN use sing-box for routing and protocol handling, including typical
+VLESS/REALITY nodes. Veil starts an Xray-core bridge for XHTTP, mKCP and VLESS encryption.
+With the native TUN inbound turned off, Veil picks a single core by protocol. The connection
+header shows the running cores and their versions.
 
 ### Two tunnel modes
 
@@ -132,12 +130,10 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
 
 ```
 SwiftUI app (Veil)
- ├─ Xray-core (subprocess)    VLESS/VMess/Trojan/SS — SOCKS + HTTP inbounds on 127.0.0.1
- ├─ sing-box (subprocess)     Hysteria2/TUIC/WireGuard/AnyTLS — same inbounds
- │    └─ your server outbound + direct/block, routing rules (core chosen per server)
- ├─ System Proxy mode         networksetup points the active service at the SOCKS/HTTP ports
- └─ TUN mode                  tun2socks utun device + split-default routes (0/1 + 128/1),
-                              server IP pinned to the physical gateway
+ ├─ System Proxy → sing-box SOCKS/HTTP inbounds
+ ├─ Native TUN   → privileged helper runs sing-box with a TUN inbound
+ │                 Both modes use the full routing profile and Xray-core bridges as needed.
+ └─ Legacy TUN   → tun2socks forwards traffic to the selected core
 ```
 
 ## Build from source
