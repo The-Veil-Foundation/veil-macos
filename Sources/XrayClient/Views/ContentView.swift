@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
+    @Environment(UpdateChecker.self) private var updater
     @Environment(Loc.self) private var loc
 
     @State private var showAddSheet = false
@@ -91,6 +92,7 @@ struct ContentView: View {
             ConnectionHeader()
             Divider()
             staleHelperBanner
+            updateBanner
             modeSwitcher
             if mode == .sources && store.settings.showSourcesTab {
                 SourcesView()
@@ -134,17 +136,12 @@ struct ContentView: View {
     @ViewBuilder
     private var staleHelperBanner: some View {
         if helperStale, store.settings.mode == .tun {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.shield.fill")
-                    .foregroundStyle(.orange)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("Helper needs reinstalling"))
-                        .font(.callout)
-                    Text(loc("The installed helper was pinned to an older build of Veil and refuses this one, so TUN cannot start."))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
+            statusBanner(
+                symbol: "exclamationmark.shield.fill",
+                title: loc("Helper needs reinstalling"),
+                detail: loc("The installed helper was pinned to an older build of Veil and refuses this one, so TUN cannot start."),
+                tint: .orange
+            ) {
                 if helperBusy {
                     ProgressView().controlSize(.small)
                 } else {
@@ -153,11 +150,47 @@ struct ContentView: View {
                         .controlSize(.small)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.orange.opacity(0.12))
-            Divider()
         }
+    }
+
+    @ViewBuilder
+    private var updateBanner: some View {
+        if let release = updater.pendingRelease {
+            statusBanner(
+                symbol: "arrow.down.circle.fill",
+                title: loc("A new version of Veil is available!"),
+                detail: "Veil \(release.version)",
+                tint: .accentColor
+            ) {
+                Button(loc("Update")) { openWindow(id: WindowID.update) }
+                    .glassProminentButton()
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusBanner<Actions: View>(
+        symbol: String, title: String, detail: String, tint: Color,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout)
+                Text(detail)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            actions()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.12))
+        Divider()
     }
 
     private func refreshHelperStaleness() async {
