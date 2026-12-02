@@ -7,7 +7,37 @@ All notable changes to Veil are recorded here. Versions follow
 
 ### Fixed
 
-- Prevent local DNS queries in native TUN from looping back into the tunnel's own DNS listener.
+- Prevent System DNS from looping back into native TUN. Keep hosts and mDNS
+  precedence, use backup network resolvers, and refresh DNS when the network changes.
+
+## [1.14.5] — 2026-12-02
+
+### Added
+
+- Show available app updates in the main window, with a button to open the
+  update window.
+
+## [1.14.4] — 2026-12-02
+
+### Fixed
+
+- Update sing-box to 1.14.7 to restore VLESS/REALITY compatibility with
+  Xray-core 26.9.8 and later. Update the bundled Xray-core to 26.11.9.
+- Refresh the privileged helper payload so native TUN uses the updated sing-box.
+
+### Added
+
+- Show the running cores and their versions in the connection header.
+
+## [1.14.3] — 2026-11-29
+
+### Fixed
+
+- Use separate latency colors for Proxy HEAD and Proxy GET, so a 500 ms HTTP
+  probe is shown in orange. TCP and ICMP keep the direct-probe scale.
+- Align the compact toolbar icons and keep the Proxy/TUN switch thumb inside its track.
+- Refresh the server search field and highlight the filter button when filters are active.
+- Keep server rows steady while resizing a narrow window.
 
 ## [1.14.2] — 2026-11-07
 

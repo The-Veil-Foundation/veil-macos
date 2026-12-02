@@ -146,7 +146,9 @@ final class AppControlBackend: ControlBackend {
         input.ports = connection.ports
         input.includeTun = store.settings.mode == .tun
         if input.includeTun {
-            input.physicalResolvers = PhysicalInterface.physicalResolvers()
+            input.physicalResolvers = PhysicalInterface.physicalDNS().resolvers
+            input.systemResolvers = input.physicalResolvers.isEmpty ? PhysicalInterface.systemResolvers() : input.physicalResolvers
+            input.systemGateways = PhysicalInterface.systemGateways()
         }
         input.subscriptionGroups = store.declaredGroups
         let data = try SingBoxProfileBuilder.jsonData(ProfileAssembler.profile(input))

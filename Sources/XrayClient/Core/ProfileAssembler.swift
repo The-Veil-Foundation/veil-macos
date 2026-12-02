@@ -101,13 +101,15 @@ enum ProfileAssembler {
             profile.tun = tun
             // The core sets DNS to the next address inside its own subnet.
             // Reject that entire subnet even if it appears in service DNS.
-            profile.physicalDNS = input.physicalResolvers.first { resolver in
-                guard !resolver.contains("/") else { return false }
+            var seenResolvers = Set<String>()
+            profile.physicalDNS = input.physicalResolvers.filter { resolver in
+                guard seenResolvers.insert(resolver).inserted, !resolver.contains("/") else { return false }
                 if let ipv4 = IPRange(resolver) {
                     return ipv4.network != 0
                         && !tun.address.compactMap(IPRange.init).contains { $0.contains(ipv4) }
                 }
-                guard let ipv6 = IPv6Address(resolver), ipv6 != .any else { return false }
+                let address = resolver.split(separator: "%", maxSplits: 1).first.map(String.init) ?? resolver
+                guard let ipv6 = IPv6Address(address), ipv6 != .any else { return false }
                 return !tun.address.contains { cidr in
                     let parts = cidr.split(separator: "/")
                     guard parts.count == 2, let network = IPv6Address(String(parts[0])),

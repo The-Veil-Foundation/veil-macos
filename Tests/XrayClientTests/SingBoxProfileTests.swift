@@ -402,20 +402,31 @@ final class SingBoxProfileTests: XCTestCase {
         }
     }
 
-    func testTunSystemDNSNeverDialsTheTunDNSAddress() throws {
+    func testTunSystemDNSPreservesHostsAndResolverFallback() throws {
         var input = ProfileAssembler.Input()
         input.includeTun = true
-        input.physicalResolvers = ["172.19.0.2", "fdfe:dcba:9876::2", "192.168.31.1"]
+        input.physicalResolvers = [
+            "172.19.0.2", "fdfe:dcba:9876::2", "192.168.31.1", "192.168.31.2", "192.168.31.1"
+        ]
         let profile = ProfileAssembler.profile(input)
+        XCTAssertEqual(profile.physicalDNS, ["192.168.31.1", "192.168.31.2"])
         let dns = try XCTUnwrap(SingBoxProfileBuilder.build(profile)["dns"] as? [String: Any])
         let servers = try XCTUnwrap(dns["servers"] as? [[String: Any]])
-        let local = try XCTUnwrap(servers.first { $0["tag"] as? String == DNSSettings.Builtin.local })
-        XCTAssertEqual(local["type"] as? String, "udp")
-        XCTAssertEqual(local["server"] as? String, "192.168.31.1")
+        let hosts = try XCTUnwrap(servers.first { $0["type"] as? String == "hosts" })
+        let primary = try XCTUnwrap(servers.first { $0["tag"] as? String == DNSSettings.Builtin.local })
+        XCTAssertEqual(primary["server"] as? String, "192.168.31.1")
         XCTAssertEqual(dns["final"] as? String, DNSSettings.Builtin.remote)
+
         let rules = try XCTUnwrap(dns["rules"] as? [[String: Any]])
-        XCTAssertEqual(rules.first?["server"] as? String, "veil-mdns")
-        XCTAssertEqual(rules.last?["server"] as? String, DNSSettings.Builtin.local)
+        let hostsRule = try XCTUnwrap(rules.first)
+        let hostMatchers = try XCTUnwrap(hostsRule["rules"] as? [[String: Any]])
+        XCTAssertEqual(hostMatchers.last?["preferred_by"] as? [String], [try XCTUnwrap(hosts["tag"] as? String)])
+        XCTAssertEqual(hostsRule["server"] as? String, hosts["tag"] as? String)
+        XCTAssertEqual(rules.dropFirst().first?["server"] as? String, "veil-mdns")
+        XCTAssertEqual(rules.first { $0["action"] as? String == "evaluate" }?["server"] as? String,
+                       DNSSettings.Builtin.local)
+        let backupTag = try XCTUnwrap(rules.last?["server"] as? String)
+        XCTAssertEqual(servers.first { $0["tag"] as? String == backupTag }?["server"] as? String, "192.168.31.2")
 
         input.physicalResolvers = ["172.19.0.2", "fdfe:dcba:9876::2"]
         let fallback = ProfileAssembler.profile(input)
@@ -427,7 +438,41 @@ final class SingBoxProfileTests: XCTestCase {
         if let binary = Self.singBoxBinary {
             try assertCoreAccepts(profile, binary: binary)
             try assertCoreAccepts(fallback, binary: binary)
+
+            var localByDefault = profile
+            localByDefault.dns.finalTag = DNSSettings.Builtin.local
+            try assertCoreAccepts(localByDefault, binary: binary)
         }
+    }
+
+    func testNativeTunProfileUsesTheNewNetworksDNS() {
+        let wifi = "State:/Network/Service/wifi/DNS"
+        let ethernet = "State:/Network/Service/ethernet/DNS"
+        let ipv4 = "State:/Network/Global/IPv4"
+        var system: [String: Any] = [
+            ipv4: ["PrimaryInterface": "en0", "PrimaryService": "wifi"],
+            wifi: ["ServerAddresses": ["192.168.1.1", "192.168.1.2"]],
+            ethernet: ["ServerAddresses": ["10.0.0.1", "10.0.0.2"]],
+            "State:/Network/Global/DNS": ["ServerAddresses": ["172.19.0.2"]]
+        ]
+
+        var input = ProfileAssembler.Input()
+        input.includeTun = true
+        let applied = PhysicalInterface.physicalDNS(from: system)
+        input.physicalResolvers = applied.resolvers
+        XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["192.168.1.1", "192.168.1.2"])
+
+        system[ipv4] = ["PrimaryInterface": "en1", "PrimaryService": "ethernet"]
+        let switched = PhysicalInterface.physicalDNS(from: system)
+        XCTAssertNotEqual(switched, applied)
+        input.physicalResolvers = switched.resolvers
+        XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["10.0.0.1", "10.0.0.2"])
+
+        system[ethernet] = ["ServerAddresses": ["10.0.0.3"]]
+        let changedDNS = PhysicalInterface.physicalDNS(from: system)
+        XCTAssertNotEqual(changedDNS, switched)
+        input.physicalResolvers = changedDNS.resolvers
+        XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["10.0.0.3"])
     }
 
     func testFakeIPProfilePassesSingBoxCheck() throws {

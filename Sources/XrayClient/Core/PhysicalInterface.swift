@@ -70,22 +70,68 @@ enum PhysicalInterface {
         return servers
     }
 
-    /// Read the physical service's DNS, since Global/DNS can name Veil's utun.
-    static func physicalResolvers() -> [String] {
-        guard let store = SCDynamicStoreCreate(nil, "Veil" as CFString, nil, nil) else { return [] }
-        var services = Set<String>()
-        return ["IPv4", "IPv6"].flatMap { family -> [String] in
-            guard let primary = SCDynamicStoreCopyValue(store, "State:/Network/Global/\(family)" as CFString)
-                    as? [String: Any],
-                  let interface = primary["PrimaryInterface"] as? String, !isTunnel(interface),
-                  let id = primary["PrimaryService"] as? String, services.insert(id).inserted
-            else { return [] }
-            return ["Setup", "State"].flatMap { source -> [String] in
-                let key = "\(source):/Network/Service/\(id)/DNS" as CFString
-                let dns = SCDynamicStoreCopyValue(store, key) as? [String: Any]
-                return dns?["ServerAddresses"] as? [String] ?? []
+    struct DNSConfiguration: Equatable, Sendable {
+        var services: [String]
+        var resolvers: [String]
+    }
+
+    private static let primaryKeys = ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"]
+    private static let serviceDNSPatterns = ["^(State|Setup):/Network/Service/[^/]+/DNS$"]
+
+    /// Global DNS can name Veil's own utun. Read DNS from the primary physical
+    /// services, keeping manual and DHCP addresses in preference order.
+    static func physicalDNS() -> DNSConfiguration {
+        guard let store = SCDynamicStoreCreate(nil, "Veil" as CFString, nil, nil),
+              let values = SCDynamicStoreCopyMultiple(store, primaryKeys as CFArray,
+                                                      serviceDNSPatterns as CFArray) as? [String: Any]
+        else { return DNSConfiguration(services: [], resolvers: []) }
+        return physicalDNS(from: values)
+    }
+
+    static func physicalDNS(from values: [String: Any]) -> DNSConfiguration {
+        var services: [String] = []
+        var resolvers: [String] = []
+        for key in primaryKeys {
+            guard let primary = values[key] as? [String: Any],
+                  let name = primary["PrimaryInterface"] as? String, !isTunnel(name),
+                  let id = primary["PrimaryService"] as? String, !services.contains(id)
+            else { continue }
+            services.append(id)
+            for source in ["Setup", "State"] {
+                let dns = values["\(source):/Network/Service/\(id)/DNS"] as? [String: Any]
+                for address in dns?["ServerAddresses"] as? [String] ?? [] where !resolvers.contains(address) {
+                    resolvers.append(address)
+                }
             }
         }
+        return DNSConfiguration(services: services, resolvers: resolvers)
+    }
+
+    private final class DNSObserver: Sendable {
+        let onChange: @Sendable () -> Void
+        init(_ onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    }
+
+    static func observeDNSChanges(_ onChange: @escaping @Sendable () -> Void) -> SCDynamicStore? {
+        let observer = DNSObserver(onChange)
+        defer { withExtendedLifetime(observer) {} }
+        var context = SCDynamicStoreContext(
+            version: 0,
+            info: Unmanaged.passUnretained(observer).toOpaque(),
+            retain: { info in
+                _ = Unmanaged<DNSObserver>.fromOpaque(info).retain()
+                return info
+            },
+            release: { info in Unmanaged<DNSObserver>.fromOpaque(info).release() },
+            copyDescription: nil
+        )
+        guard let store = SCDynamicStoreCreate(nil, "Veil DNS" as CFString, { _, _, info in
+            guard let info else { return }
+            Unmanaged<DNSObserver>.fromOpaque(info).takeUnretainedValue().onChange()
+        }, &context),
+        SCDynamicStoreSetNotificationKeys(store, primaryKeys as CFArray, serviceDNSPatterns as CFArray),
+        SCDynamicStoreSetDispatchQueue(store, .main) else { return nil }
+        return store
     }
 
     /// The default gateways macOS routes through, IPv4 and IPv6, as the

@@ -8,7 +8,9 @@ public enum VeilHelperInfo {
 
     /// Bumped whenever the protocol changes. The app refuses to talk to a
     /// helper that does not match and asks the user to reinstall it.
-    public static let protocolVersion = 7
+    // The helper installs its own copy of sing-box. Refresh that payload
+    // with the app so native TUN uses the updated REALITY client too.
+    public static let protocolVersion = 8
 
     /// Root-owned directory holding the helper, `tun2socks`, the pinned client
     /// requirement and the tunnel state. Nothing here is writable by the user,

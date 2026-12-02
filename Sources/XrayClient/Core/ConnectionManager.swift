@@ -24,6 +24,8 @@ enum ConnectionState: Equatable {
 
 #if os(macOS)
 import AppKit
+import SystemConfiguration
+import VeilHelperKit
 
 /// Top-level coordinator: owns the xray process, the active transport mode
 /// (system proxy or TUN), uptime tracking, and logs.
@@ -34,6 +36,28 @@ final class ConnectionManager {
     private(set) var activeServerID: UUID?
     private(set) var activeServerName: String = ""
     private(set) var logs: String = ""
+    struct RunningCore: Equatable, Sendable {
+        let name: String
+        let binary: URL?
+    }
+
+    var runningCores: [RunningCore] {
+        guard isConnected else { return [] }
+        if activeUsedProfile {
+            let router = activeMode == .tun
+                ? URL(fileURLWithPath: VeilHelperInfo.singBoxPath)
+                : CoreBinary.locate(for: .singbox)
+            let core = RunningCore(name: "sing-box", binary: router)
+            if hasXrayBridges {
+                return [core, RunningCore(name: "Xray-core", binary: CoreBinary.locate(for: .xray))]
+            }
+            return [core]
+        }
+        guard let engine = activeServer?.engine else { return [] }
+        return [RunningCore(name: engine == .singbox ? "sing-box" : "Xray-core",
+                            binary: CoreBinary.locate(for: engine))]
+    }
+
     /// When the current connection came up. Views render the running clock
     /// from this with `Text(_:style: .timer)`, which the system redraws on its
     /// own — a one-second app timer republished the whole main window every
@@ -75,6 +99,7 @@ final class ConnectionManager {
 
     private let xray = XrayProcess()
     private let bridges = BridgeManager()
+    private var hasXrayBridges = false
     private var activeMode: TunnelMode = .systemProxy
     /// True when the active connection is a full profile rather than the
     /// single-server + tun2socks path, so teardown knows what to undo.
@@ -91,6 +116,9 @@ final class ConnectionManager {
 
     /// Network path monitoring and recovery after sleep / network changes.
     private var networkMonitor: NWPathMonitor?
+    private var dnsMonitor: SCDynamicStore?
+    private var nativeDNSRefreshTask: Task<Void, Never>?
+    private var activePhysicalDNS: PhysicalInterface.DNSConfiguration?
     private var networkRecoveryTask: Task<Void, Never>?
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
@@ -356,9 +384,14 @@ final class ConnectionManager {
         input.ports = ports
         input.includeTun = (mode == .tun)
         if input.includeTun {
-            input.systemResolvers = PhysicalInterface.systemResolvers()
-            input.physicalResolvers = PhysicalInterface.physicalResolvers()
+            let physicalDNS = PhysicalInterface.physicalDNS()
+            input.physicalResolvers = physicalDNS.resolvers
+            input.systemResolvers = physicalDNS.resolvers.isEmpty ? PhysicalInterface.systemResolvers() : physicalDNS.resolvers
             input.systemGateways = PhysicalInterface.systemGateways()
+            let dns = settings.dns.sanitized()
+            activePhysicalDNS = dns.enabled && dns.servers.contains { $0.kind == .local } ? physicalDNS : nil
+        } else {
+            activePhysicalDNS = nil
         }
         input.subscriptionGroups = subscriptionGroups
         input.clashSecret = controlSecret
@@ -374,6 +407,7 @@ final class ConnectionManager {
         input.bridgePorts = bridges.sync(servers: needBridges,
                                          basePort: ports.socks + 1000,
                                          logLevel: settings.logLevel.rawValue)
+        hasXrayBridges = !input.bridgePorts.isEmpty
         return try SingBoxProfileBuilder.jsonData(ProfileAssembler.profile(input))
     }
 
@@ -552,6 +586,7 @@ final class ConnectionManager {
         if connectedSince == nil { connectedSince = Date() }
         holdActivity(true)
         startWatchdog()
+        scheduleNativeDNSRefresh()
         if notifyOnConnect {
             NotificationManager.notify(
                 title: wasReconnecting ? "Reconnected" : "Connected",
@@ -562,6 +597,9 @@ final class ConnectionManager {
     func disconnect() {
         networkRecoveryTask?.cancel()
         networkRecoveryTask = nil
+        nativeDNSRefreshTask?.cancel()
+        nativeDNSRefreshTask = nil
+        activePhysicalDNS = nil
         let wasConnected = (state == .connected)
         let name = activeServerName
         stopWatchdog()
@@ -807,6 +845,9 @@ final class ConnectionManager {
         let queue = DispatchQueue(label: "xray.network")
         monitor.start(queue: queue)
         networkMonitor = monitor
+        dnsMonitor = PhysicalInterface.observeDNSChanges { [weak self] in
+            Task { @MainActor in self?.scheduleNativeDNSRefresh() }
+        }
 
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification,
@@ -833,6 +874,7 @@ final class ConnectionManager {
         let wasSatisfied = isNetworkSatisfied
         isNetworkSatisfied = satisfied
         if satisfied {
+            scheduleNativeDNSRefresh()
             if state == .connected { startWatchdog() }
             if !wasSatisfied && activeServer != nil && !isSleeping {
                 appendLog("[info] network connectivity restored\n")
@@ -853,7 +895,23 @@ final class ConnectionManager {
     private func handleDidWake() {
         isSleeping = false
         appendLog("[info] system woke up\n")
+        scheduleNativeDNSRefresh()
         scheduleRecovery(forceTransportRefresh: true, reason: "wake", delay: 2.0)
+    }
+
+    private func scheduleNativeDNSRefresh() {
+        guard state == .connected, activeUsedProfile, activeMode == .tun,
+              activePhysicalDNS != nil, isNetworkSatisfied, !isSleeping else { return }
+        nativeDNSRefreshTask?.cancel()
+        nativeDNSRefreshTask = Task { [weak self] in
+            // A service switch updates the global and per-service keys separately.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self, self.state == .connected,
+                  self.isNetworkSatisfied, !self.isSleeping, let applied = self.activePhysicalDNS,
+                  PhysicalInterface.physicalDNS() != applied else { return }
+            self.appendLog("[info] physical System DNS changed — refreshing native TUN profile\n")
+            self.reconnect()
+        }
     }
 
     private func scheduleRecovery(forceTransportRefresh: Bool, reason: String, delay: TimeInterval) {
