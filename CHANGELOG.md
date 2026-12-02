@@ -5,6 +5,13 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.14.5] — 2026-12-02
+
+### Added
+
+- Show available app updates in the main window, with a button to open the
+  update window.
+
 ## [1.14.4] — 2026-12-02
 
 ### Fixed
