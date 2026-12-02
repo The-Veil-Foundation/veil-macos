@@ -5,17 +5,18 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
-### Fixed
-
-- Prevent System DNS from looping back into native TUN. Keep hosts and mDNS
-  precedence, use backup network resolvers, and refresh DNS when the network changes.
-
 ## [1.14.5] — 2026-12-02
 
 ### Added
 
 - Show available app updates in the main window, with a button to open the
   update window.
+
+### Fixed
+
+- Prevent System DNS from looping back into native TUN. Preserve hosts and
+  mDNS precedence, try backup DNS servers when the primary fails, and refresh
+  the resolver list when the network changes.
 
 ## [1.14.4] — 2026-12-02
 
@@ -30,6 +31,8 @@ All notable changes to Veil are recorded here. Versions follow
 - Show the running cores and their versions in the connection header.
 
 ## [1.14.3] — 2026-11-29
+
+The GitHub release was withdrawn. The version tag remains in the history.
 
 ### Fixed
 
