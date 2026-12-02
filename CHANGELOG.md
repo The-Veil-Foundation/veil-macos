@@ -5,6 +5,18 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.14.4] — 2026-12-02
+
+### Fixed
+
+- Update sing-box to 1.14.7 to restore VLESS/REALITY compatibility with
+  Xray-core 26.9.8 and later. Update the bundled Xray-core to 26.11.9.
+- Refresh the privileged helper payload so native TUN uses the updated sing-box.
+
+### Added
+
+- Show the running cores and their versions in the connection header.
+
 ## [1.14.3] — 2026-11-29
 
 ### Fixed

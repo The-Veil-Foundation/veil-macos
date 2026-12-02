@@ -24,6 +24,7 @@ enum ConnectionState: Equatable {
 
 #if os(macOS)
 import AppKit
+import VeilHelperKit
 
 /// Top-level coordinator: owns the xray process, the active transport mode
 /// (system proxy or TUN), uptime tracking, and logs.
@@ -34,6 +35,28 @@ final class ConnectionManager {
     private(set) var activeServerID: UUID?
     private(set) var activeServerName: String = ""
     private(set) var logs: String = ""
+    struct RunningCore: Equatable, Sendable {
+        let name: String
+        let binary: URL?
+    }
+
+    var runningCores: [RunningCore] {
+        guard isConnected else { return [] }
+        if activeUsedProfile {
+            let router = activeMode == .tun
+                ? URL(fileURLWithPath: VeilHelperInfo.singBoxPath)
+                : CoreBinary.locate(for: .singbox)
+            let core = RunningCore(name: "sing-box", binary: router)
+            if hasXrayBridges {
+                return [core, RunningCore(name: "Xray-core", binary: CoreBinary.locate(for: .xray))]
+            }
+            return [core]
+        }
+        guard let engine = activeServer?.engine else { return [] }
+        return [RunningCore(name: engine == .singbox ? "sing-box" : "Xray-core",
+                            binary: CoreBinary.locate(for: engine))]
+    }
+
     /// When the current connection came up. Views render the running clock
     /// from this with `Text(_:style: .timer)`, which the system redraws on its
     /// own — a one-second app timer republished the whole main window every
@@ -75,6 +98,7 @@ final class ConnectionManager {
 
     private let xray = XrayProcess()
     private let bridges = BridgeManager()
+    private var hasXrayBridges = false
     private var activeMode: TunnelMode = .systemProxy
     /// True when the active connection is a full profile rather than the
     /// single-server + tun2socks path, so teardown knows what to undo.
@@ -373,6 +397,7 @@ final class ConnectionManager {
         input.bridgePorts = bridges.sync(servers: needBridges,
                                          basePort: ports.socks + 1000,
                                          logLevel: settings.logLevel.rawValue)
+        hasXrayBridges = !input.bridgePorts.isEmpty
         return try SingBoxProfileBuilder.jsonData(ProfileAssembler.profile(input))
     }
 
