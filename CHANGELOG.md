@@ -5,6 +5,18 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.15.0] — 2026-12-07
+
+### Added
+
+- Add a setting that hides the Veil icon in the macOS menu bar without
+  touching the Dock icon setting.
+
+### Changed
+
+- Update the bundled sing-box to 1.14.8. Xray-core 26.11.9 and tun2socks 2.7.0
+  are already the current releases.
+
 ### Fixed
 
 - Put the system proxy settings Veil replaced back on disconnect instead of
