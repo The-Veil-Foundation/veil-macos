@@ -22,31 +22,34 @@ enum Keychain {
     private static let vaultAccount = "vault.v1"
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var cache: [String: String]?
+    nonisolated(unsafe) private static var vault = Vault(
+        read: readVault,
+        readLegacy: readLegacyItems,
+        write: writeVault,
+        deleteLegacy: { account in
+            let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+    )
 
     @discardableResult
     static func set(_ value: String, account: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        var vault = loadLocked()
-        guard vault[account] != value else { return true }
-        vault[account] = value
-        return saveLocked(vault)
+        return vault.set(value, account: account)
     }
 
     static func get(account: String) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        return loadLocked()[account]
+        return vault.get(account: account)
     }
 
     @discardableResult
     static func remove(account: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        var vault = loadLocked()
-        guard vault.removeValue(forKey: account) != nil else { return true }
-        return saveLocked(vault)
+        return vault.remove(account: account)
     }
 
     /// True when the keychain is actually usable. An unsigned or sandboxed-away
@@ -61,29 +64,80 @@ enum Keychain {
 
     // MARK: - The vault
 
-    /// Reads the vault once, then serves it from memory. Callers hold `lock`.
-    private static func loadLocked() -> [String: String] {
-        if let cache { return cache }
-        var vault = readItem(account: vaultAccount)
-            .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
-            ?? [:]
-        // Items written by Veil 1.5.1 and earlier were one per secret. Fold them
-        // in — each one costs the user at most one more password dialog, once.
-        let migrated = drainLegacyItems()
-        if !migrated.isEmpty {
-            vault.merge(migrated) { current, _ in current }
-            cache = vault
-            _ = saveLocked(vault)
-            return vault
+    struct Vault {
+        private let read: () -> [String: String]?
+        private let readLegacy: () -> [String: String]
+        private let write: ([String: String]) -> Bool
+        private let deleteLegacy: (String) -> Bool
+        private var persisted: [String: String]?
+        private var legacy: [String: String] = [:]
+
+        init(read: @escaping () -> [String: String]?, readLegacy: @escaping () -> [String: String],
+             write: @escaping ([String: String]) -> Bool, deleteLegacy: @escaping (String) -> Bool) {
+            self.read = read
+            self.readLegacy = readLegacy
+            self.write = write
+            self.deleteLegacy = deleteLegacy
         }
-        cache = vault
-        return vault
+
+        mutating func get(account: String) -> String? {
+            loadIfNeeded()
+            return persisted?[account] ?? legacy[account]
+        }
+
+        mutating func set(_ value: String, account: String) -> Bool {
+            loadIfNeeded()
+            guard let persisted else { return false }
+            if persisted[account] == value { return true }
+            var values = mergedValues
+            values[account] = value
+            return commit(values)
+        }
+
+        mutating func remove(account: String) -> Bool {
+            loadIfNeeded()
+            guard let persisted else { return false }
+            var values = mergedValues
+            guard values.removeValue(forKey: account) != nil else { return true }
+            if legacy[account] != nil, persisted[account] == nil {
+                guard commit(mergedValues) else { return false }
+            }
+            if legacy[account] != nil {
+                guard deleteLegacy(account) else { return false }
+                legacy.removeValue(forKey: account)
+            }
+            return commit(values)
+        }
+
+        private var mergedValues: [String: String] {
+            (persisted ?? [:]).merging(legacy) { current, _ in current }
+        }
+
+        private mutating func loadIfNeeded() {
+            guard persisted == nil, let values = read() else { return }
+            persisted = values
+            legacy = readLegacy()
+            if !legacy.isEmpty { _ = commit(mergedValues) }
+        }
+
+        private mutating func commit(_ values: [String: String]) -> Bool {
+            guard write(values) else { return false }
+            persisted = values
+            // Legacy entries still provide a fallback if the vault write fails.
+            legacy = legacy.filter { account, _ in !deleteLegacy(account) }
+            return true
+        }
     }
 
-    /// Callers hold `lock`.
-    private static func saveLocked(_ vault: [String: String]) -> Bool {
+    private static func readVault() -> [String: String]? {
+        let (status, data) = readItem(account: vaultAccount)
+        if status == errSecItemNotFound { return [:] }
+        guard let data else { return nil }
+        return try? JSONDecoder().decode([String: String].self, from: data)
+    }
+
+    private static func writeVault(_ vault: [String: String]) -> Bool {
         guard let data = try? JSONEncoder().encode(vault) else { return false }
-        cache = vault
 
         let query = baseQuery(account: vaultAccount)
         let status = SecItemUpdate(query as CFDictionary,
@@ -101,8 +155,8 @@ enum Keychain {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
-    /// Reads, then deletes, every pre-vault item of this service.
-    private static func drainLegacyItems() -> [String: String] {
+    /// Reads the pre-vault items for migration.
+    private static func readLegacyItems() -> [String: String] {
         var query = baseQuery(account: nil)
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         query[kSecReturnAttributes as String] = true
@@ -115,24 +169,21 @@ enum Keychain {
         for item in items {
             guard let account = item[kSecAttrAccount as String] as? String,
                   account != vaultAccount,
-                  let data = readItem(account: account),
+                  let data = readItem(account: account).data,
                   let value = String(data: data, encoding: .utf8) else { continue }
             found[account] = value
-            SecItemDelete(baseQuery(account: account) as CFDictionary)
         }
         return found
     }
 
-    private static func readItem(account: String) -> Data? {
+    private static func readItem(account: String) -> (status: OSStatus, data: Data?) {
         var query = baseQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else {
-            return nil
-        }
-        return item as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        return (status, status == errSecSuccess ? item as? Data : nil)
     }
 
     private static func baseQuery(account: String?) -> [String: Any] {

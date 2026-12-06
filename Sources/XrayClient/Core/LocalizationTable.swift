@@ -7,7 +7,21 @@ extension Loc {
     /// Swift optimizer, and release builds of this module ballooned to
     /// ~25 minutes as the table grew. The dictionary is built from these
     /// entries lazily on first use instead.
-    static let entries: [(key: String, lang: String, value: String)] = [
+    // Separate literals keep the compiler from type-checking the entire table as one expression.
+    typealias Entry = (key: String, lang: String, value: String)
+
+    static let entries: [Entry] = [
+        entriesPart1,
+        entriesPart2,
+        entriesPart3,
+        entriesPart4,
+        entriesPart5,
+        entriesPart6,
+        entriesPart7,
+        entriesPart8,
+    ].flatMap { $0 }
+
+    private static let entriesPart1: [Entry] = [
         ("Alive only", "ru", "Только живые"),
         ("Alive only", "zh", "仅显示可用"),
         ("Alive only", "es", "Solo activos"),
@@ -646,6 +660,39 @@ extension Loc {
         ("Close button hides to menu bar", "ja", "閉じるボタンでメニューバーに格納"),
         ("Close button hides to menu bar", "id", "Tombol tutup sembunyi ke bilah menu"),
         ("Close button hides to menu bar", "tr", "Kapat düğmesi menü çubuğuna gizler"),
+        ("Keep running after closing the window", "ru", "Продолжать работу после закрытия окна"),
+        ("Keep running after closing the window", "zh", "关闭窗口后继续运行"),
+        ("Keep running after closing the window", "es", "Seguir en ejecución al cerrar la ventana"),
+        ("Keep running after closing the window", "hi", "विंडो बंद करने के बाद भी चालू रखें"),
+        ("Keep running after closing the window", "ar", "متابعة التشغيل بعد إغلاق النافذة"),
+        ("Keep running after closing the window", "fr", "Continuer à fonctionner après la fermeture de la fenêtre"),
+        ("Keep running after closing the window", "pt", "Continuar em execução após fechar a janela"),
+        ("Keep running after closing the window", "de", "Nach dem Schließen des Fensters weiterlaufen"),
+        ("Keep running after closing the window", "ja", "ウインドウを閉じた後も実行を続ける"),
+        ("Keep running after closing the window", "id", "Tetap berjalan setelah jendela ditutup"),
+        ("Keep running after closing the window", "tr", "Pencere kapatıldıktan sonra çalışmaya devam et"),
+        ("Show the menu bar icon", "ru", "Показывать значок в строке меню"),
+        ("Show the menu bar icon", "zh", "显示菜单栏图标"),
+        ("Show the menu bar icon", "es", "Mostrar el icono en la barra de menús"),
+        ("Show the menu bar icon", "hi", "मेन्यू बार का आइकन दिखाएँ"),
+        ("Show the menu bar icon", "ar", "إظهار الأيقونة في شريط القوائم"),
+        ("Show the menu bar icon", "fr", "Afficher l’icône dans la barre des menus"),
+        ("Show the menu bar icon", "pt", "Mostrar o ícone na barra de menus"),
+        ("Show the menu bar icon", "de", "Menüleistensymbol anzeigen"),
+        ("Show the menu bar icon", "ja", "メニューバーにアイコンを表示"),
+        ("Show the menu bar icon", "id", "Tampilkan ikon di bilah menu"),
+        ("Show the menu bar icon", "tr", "Menü çubuğu simgesini göster"),
+        ("Required when the Dock icon is hidden.", "ru", "Значок в строке меню нужен, если значок в Dock скрыт."),
+        ("Required when the Dock icon is hidden.", "zh", "隐藏程序坞图标时，必须显示菜单栏图标。"),
+        ("Required when the Dock icon is hidden.", "es", "Es obligatorio si el icono del Dock está oculto."),
+        ("Required when the Dock icon is hidden.", "hi", "डॉक आइकन छिपा होने पर यह ज़रूरी है।"),
+        ("Required when the Dock icon is hidden.", "ar", "يلزم إظهارها عند إخفاء أيقونة Dock."),
+        ("Required when the Dock icon is hidden.", "fr", "Obligatoire lorsque l’icône du Dock est masquée."),
+        ("Required when the Dock icon is hidden.", "pt", "Obrigatório quando o ícone do Dock está oculto."),
+        ("Required when the Dock icon is hidden.", "de", "Erforderlich, wenn das Dock-Symbol ausgeblendet ist."),
+        ("Required when the Dock icon is hidden.", "ja", "Dock アイコンを隠している場合は表示が必要です。"),
+        ("Required when the Dock icon is hidden.", "id", "Wajib saat ikon Dock disembunyikan."),
+        ("Required when the Dock icon is hidden.", "tr", "Dock simgesi gizlendiğinde gereklidir."),
         ("Hide the Dock icon", "ru", "Скрыть значок в Dock"),
         ("Hide the Dock icon", "zh", "隐藏程序坞图标"),
         ("Hide the Dock icon", "es", "Ocultar el icono del Dock"),
@@ -734,6 +781,9 @@ extension Loc {
         ("Helper not installed", "ja", "ヘルパー未導入"),
         ("Helper not installed", "id", "Helper belum terpasang"),
         ("Helper not installed", "tr", "Yardımcı kurulu değil"),
+    ]
+
+    private static let entriesPart2: [Entry] = [
         ("Install", "ru", "Установить"),
         ("Install", "zh", "安装"),
         ("Install", "es", "Instalar"),
@@ -1493,6 +1543,9 @@ extension Loc {
         ("Expires", "ja", "有効期限"),
         ("Expires", "id", "Kedaluwarsa"),
         ("Expires", "tr", "Bitiş"),
+    ]
+
+    private static let entriesPart3: [Entry] = [
         ("Failed", "ru", "Ошибка"),
         ("Failed", "zh", "失败"),
         ("Failed", "es", "Error"),
@@ -2252,6 +2305,9 @@ extension Loc {
         ("Invert", "ja", "反転"),
         ("Invert", "id", "Balikkan"),
         ("Invert", "tr", "Tersine çevir"),
+    ]
+
+    private static let entriesPart4: [Entry] = [
         ("Protocols (sniffed)", "ru", "Протоколы (по анализу трафика)"),
         ("Protocols (sniffed)", "zh", "协议（嗅探）"),
         ("Protocols (sniffed)", "es", "Protocolos (detectados)"),
@@ -3011,6 +3067,9 @@ extension Loc {
         ("About Veil", "ja", "Veil について"),
         ("About Veil", "id", "Tentang Veil"),
         ("About Veil", "tr", "Veil hakkında"),
+    ]
+
+    private static let entriesPart5: [Entry] = [
         ("Add all services", "ru", "Добавить все сервисы"),
         ("Add all services", "zh", "添加所有服务"),
         ("Add all services", "es", "Añadir todos los servicios"),
@@ -3770,6 +3829,9 @@ extension Loc {
         ("TUN (All Apps)", "ja", "TUN（全アプリ）"),
         ("TUN (All Apps)", "id", "TUN (semua aplikasi)"),
         ("TUN (All Apps)", "tr", "TUN (tüm uygulamalar)"),
+    ]
+
+    private static let entriesPart6: [Entry] = [
         ("TUN helper", "ru", "Помощник TUN"),
         ("TUN helper", "zh", "TUN 助手"),
         ("TUN helper", "es", "Asistente de TUN"),
@@ -4529,6 +4591,9 @@ extension Loc {
         ("Move up", "ja", "上へ"),
         ("Move up", "id", "Naikkan"),
         ("Move up", "tr", "Yukarı taşı"),
+    ]
+
+    private static let entriesPart7: [Entry] = [
         ("Move down", "ru", "Ниже"),
         ("Move down", "zh", "下移"),
         ("Move down", "es", "Bajar"),
@@ -5288,6 +5353,9 @@ extension Loc {
         ("The port proxy-aware apps are pointed at in System Proxy mode.", "ja", "System Proxy モードでプロキシ対応アプリが向けられるポート。"),
         ("The port proxy-aware apps are pointed at in System Proxy mode.", "id", "Port yang dituju aplikasi yang mendukung proxy dalam mode System Proxy."),
         ("The port proxy-aware apps are pointed at in System Proxy mode.", "tr", "System Proxy kipinde vekil destekleyen uygulamaların yönlendirildiği port."),
+    ]
+
+    private static let entriesPart8: [Entry] = [
         ("How much the core writes to the log. Debug is for chasing a problem and is very noisy; warning is enough day to day.", "ru", "Сколько ядро пишет в журнал. Debug нужен для поиска проблемы и очень шумный; warning достаточно на каждый день."),
         ("How much the core writes to the log. Debug is for chasing a problem and is very noisy; warning is enough day to day.", "zh", "内核写入日志的详细程度。Debug 用于排查问题且非常嘈杂；日常用 warning 就够。"),
         ("How much the core writes to the log. Debug is for chasing a problem and is very noisy; warning is enough day to day.", "es", "Cuánto escribe el núcleo en el registro. Debug sirve para perseguir un problema y es muy ruidoso; warning basta en el día a día."),

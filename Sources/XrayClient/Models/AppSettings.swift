@@ -69,11 +69,12 @@ struct AppSettings: Codable, Equatable {
         guard current > 0, !presets.contains(current) else { return presets }
         return (presets + [current]).sorted()
     }
-    var closeToTray: Bool = true            // red button hides to menu bar
+    var closeToTray: Bool = true
     /// Keep Veil out of the Dock and the ⌘-Tab switcher, running from the menu
     /// bar alone. Flipping it swaps the activation policy live, so it takes
     /// effect without a relaunch.
     var hideDockIcon: Bool = false
+    var showMenuBarIcon: Bool = true
     var socksPort: Int = 10808
     var httpPort: Int = 10809
     var lastSelectedServerID: UUID?
@@ -213,6 +214,8 @@ struct AppSettings: Codable, Equatable {
         autoUpdateIntervalHours = get(.autoUpdateIntervalHours, 12)
         closeToTray = get(.closeToTray, true)
         hideDockIcon = get(.hideDockIcon, false)
+        // Keep the menu bar available whenever the Dock icon is hidden.
+        showMenuBarIcon = hideDockIcon || get(.showMenuBarIcon, true)
         socksPort = get(.socksPort, 10808)
         httpPort = get(.httpPort, 10809)
         lastSelectedServerID = try? c.decode(UUID.self, forKey: .lastSelectedServerID)

@@ -5,6 +5,35 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.15.0] — 2026-12-07
+
+### Added
+
+- Add a setting that hides the Veil icon in the macOS menu bar without
+  touching the Dock icon setting.
+
+### Changed
+
+- Update the bundled sing-box to 1.14.8. Xray-core 26.11.9 and tun2socks 2.7.0
+  are already the current releases.
+
+### Fixed
+
+- Put the system proxy settings Veil replaced back on disconnect instead of
+  switching every proxy off, undo a partially applied enable, and restore the
+  saved settings on the next launch if a crash or force-quit left the machine
+  pointing at a closed port.
+- Refuse a subscription response larger than 16 MB or a URL that is not
+  HTTP(S), so a broken panel or a hostile reply cannot be read into memory.
+- Install the helper payload from a root-owned staging directory and re-check
+  the app's cdhash before the copy, closing the window where a binary could be
+  swapped between the signature check and installation.
+- Build a status-menu server submenu when it is opened, not when the status
+  menu is built, so a large subscription no longer allocates an item per server
+  on the main thread.
+- Replace the SECURITY.md template with a policy that names the reported
+  versions, the private reporting channel and the trust boundaries.
+
 ## [1.14.5] — 2026-12-02
 
 ### Added

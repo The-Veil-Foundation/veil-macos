@@ -1,0 +1,72 @@
+name: CodeQL
+
+# Default setup only ever picked up the workflows in this repository, so the
+# Swift sources — the whole app and the privileged helper — were never
+# analysed. This runs both languages explicitly.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  security-events: write
+  packages: read
+  actions: read
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            os: ubuntu-latest
+            build-mode: none
+          - language: swift
+            os: macos-26
+            build-mode: manual
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # Same toolchain as Release: the default on the runner is a Swift
+      # version with a compiler regression for this module.
+      - name: Select Xcode 26.5 (Swift 6.3.2)
+        if: matrix.language == 'swift'
+        run: sudo xcode-select -s /Applications/Xcode_26.5.app
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # The package declares the three cores as resources, so the build fails
+      # until they are fetched. They are pinned and checksum-verified in
+      # Scripts/cores.lock.
+      - name: Fetch bundled cores
+        if: matrix.language == 'swift'
+        run: |
+          Scripts/fetch-xray.sh
+          Scripts/fetch-singbox.sh
+          Scripts/fetch-tun2socks.sh
+
+      - name: Build
+        if: matrix.language == 'swift'
+        run: swift build
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

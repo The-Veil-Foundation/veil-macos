@@ -39,6 +39,10 @@ final class UpdateChecker {
         var notes: String            // release body, Markdown as published
         var downloadURL: URL
         var downloadSize: Int64
+        /// SHA-256 of the asset, as GitHub publishes it (`sha256:<hex>`),
+        /// normalized to bare lowercase hex. Nil on releases that predate the
+        /// field.
+        var sha256: String?
         var pageURL: URL
         var publishedAt: Date?
     }
@@ -201,6 +205,7 @@ final class UpdateChecker {
                        notes: (json["body"] as? String) ?? "",
                        downloadURL: url,
                        downloadSize: Int64((asset["size"] as? Int) ?? 0),
+                       sha256: UpdateIntegrity.expectedDigest(from: asset["digest"] as? String),
                        pageURL: page,
                        publishedAt: published)
     }
@@ -268,6 +273,17 @@ final class UpdateChecker {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let destination = dir.appendingPathComponent(Self.assetName)
         try FileManager.default.moveItem(at: temp, to: destination)
+        // The archive is about to have its quarantine flag removed and be
+        // copied over the running app. Check it against the digest GitHub
+        // publishes before any of that happens.
+        if let digest = release.sha256 {
+            do {
+                try UpdateIntegrity.verify(file: destination, expected: digest)
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw UpdateError.integrity(error.localizedDescription)
+            }
+        }
         return destination
     }
 
@@ -445,12 +461,14 @@ final class UpdateChecker {
     enum UpdateError: LocalizedError {
         case network(String)
         case noAsset(String)
+        case integrity(String)
         case install(String)
 
         var errorDescription: String? {
             switch self {
             case .network(let message): return message
             case .noAsset(let version): return "Release \(version) has no \(UpdateChecker.assetName)"
+            case .integrity(let message): return message
             case .install(let message): return message
             }
         }

@@ -40,6 +40,7 @@ enum SubscriptionFetcher {
         case maxDevicesReached
         case httpStatus(Int)
         case undecodableBody
+        case tooLarge(Int64)
 
         var errorDescription: String? {
             switch self {
@@ -49,8 +50,27 @@ enum SubscriptionFetcher {
                 return "The subscription server answered with HTTP \(code)."
             case .undecodableBody:
                 return "The subscription response was not text."
+            case .tooLarge(let bytes):
+                return "The subscription response is \(bytes) bytes, larger than the "
+                    + "\(SubscriptionFetcher.maxBodyBytes)-byte limit."
             }
         }
+    }
+
+    /// A subscription is a few hundred kilobytes of nodes. Anything past this
+    /// is a broken panel, a captive portal or a hostile response, and it is
+    /// refused instead of being read into memory.
+    static let maxBodyBytes: Int64 = 16 * 1024 * 1024
+
+    /// Only the schemes a panel actually serves, and only with a host.
+    /// `file://localhost/…` is otherwise a valid URL that `URLSession` will
+    /// happily read.
+    static func subscriptionURL(_ urlString: String) -> URL? {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 
     /// - Parameters:
@@ -59,7 +79,10 @@ enum SubscriptionFetcher {
     static func fetch(_ urlString: String,
                       hwid: String? = nil,
                       userAgent: String? = nil) async throws -> Result {
-        guard let url = URL(string: urlString), url.host != nil else {
+        // Only the schemes a panel actually serves. Without this check
+        // `file://localhost/…` also reaches URLSession, and the body is read
+        // before anything has decided it is a subscription.
+        guard let url = Self.subscriptionURL(urlString) else {
             throw LinkParseError.malformed(urlString)
         }
 
@@ -90,7 +113,8 @@ enum SubscriptionFetcher {
             os=\(DeviceInfo.osName, privacy: .public) \(DeviceInfo.osVersion, privacy: .public)
             """)
 
-        let (data, response) = try await session.data(for: request)
+        let (fileURL, response) = try await session.download(for: request)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
 
         var metadata = SubscriptionMetadata()
         if let http = response as? HTTPURLResponse {
@@ -101,7 +125,21 @@ enum SubscriptionFetcher {
             guard (200..<300).contains(http.statusCode) else {
                 throw FetchError.httpStatus(http.statusCode)
             }
+            if let declared = http.value(forHTTPHeaderField: "Content-Length"),
+               let length = Int64(declared), length > maxBodyBytes {
+                throw FetchError.tooLarge(length)
+            }
         }
+
+        // The body went to a temporary file rather than into memory, so an
+        // oversized response costs disk, not the app. Check the real size
+        // before reading it in.
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+           let number = attributes[.size] as? NSNumber,
+           number.int64Value > SubscriptionFetcher.maxBodyBytes {
+            throw FetchError.tooLarge(number.int64Value)
+        }
+        let data = try Data(contentsOf: fileURL)
 
         // Panels have been known to send Latin-1 in the node names.
         guard let body = String(data: data, encoding: .utf8)

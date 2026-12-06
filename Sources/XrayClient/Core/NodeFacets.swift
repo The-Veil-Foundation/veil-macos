@@ -59,7 +59,7 @@ struct NodeFacets: Equatable {
         if let fromFlag = flagCode(in: name) { return fromFlag }
 
         let lowered = name.lowercased()
-        if let spelled = spelledOut.first(where: { lowered.contains($0.key) })?.value {
+        if let spelled = spelledPlace(in: lowered) {
             return spelled
         }
         for token in tokens(in: lowered) where token.count == 2 {
@@ -85,11 +85,59 @@ struct NodeFacets: Equatable {
 
     /// The trailing `-01` / `— 12` / `| 3` a provider appends to the members of
     /// one balancer.
+    ///
+    /// Parsed from the end rather than matched with a regular expression: this
+    /// runs once per node on every list draw, and compiling the pattern each
+    /// time was the second-largest cost after the place-name scan.
     static func trailingIndex(in name: String) -> Int? {
-        let pattern = #"[—–\-|]\s*(\d+)\s*$"#
-        guard let match = name.range(of: pattern, options: .regularExpression) else { return nil }
-        let digits = name[match].filter(\.isNumber)
-        return Int(digits)
+        var end = name.endIndex
+        while end > name.startIndex {
+            let previous = name.index(before: end)
+            guard name[previous].isWhitespace else { break }
+            end = previous
+        }
+        var start = end
+        while start > name.startIndex {
+            let previous = name.index(before: start)
+            guard name[previous].isNumber else { break }
+            start = previous
+        }
+        guard start < end else { return nil }
+
+        // The digits must be introduced by one of the separators providers use;
+        // a bare `NL 01` is a name, not a balancer index.
+        var marker = start
+        while marker > name.startIndex {
+            let previous = name.index(before: marker)
+            guard name[previous].isWhitespace else { break }
+            marker = previous
+        }
+        guard marker > name.startIndex else { return nil }
+        let separator = name[name.index(before: marker)]
+        guard separator == "—" || separator == "–"
+                || separator == "-" || separator == "|" else { return nil }
+        return Int(name[start..<end])
+    }
+
+    /// The first spelled-out place in `lowered`, preferring the longest name so
+    /// "New York" wins over a shorter key it contains.
+    ///
+    /// The table is indexed by its first word: a phrase can only occur when that
+    /// word does, so a name checks the handful of candidates for its own words
+    /// instead of scanning every country and city for every node.
+    private static func spelledPlace(in lowered: String) -> String? {
+        var best: (key: String, value: String)?
+        for token in tokens(in: lowered) {
+            guard let candidates = spelledOutByFirstWord[token] else { continue }
+            for candidate in candidates where lowered.contains(candidate.key) {
+                if let current = best {
+                    if candidate.key.count > current.key.count { best = candidate }
+                } else {
+                    best = candidate
+                }
+            }
+        }
+        return best?.value
     }
 
     private static func tokens(in lowered: String) -> [String] {
@@ -161,5 +209,17 @@ struct NodeFacets: Equatable {
         table.merge(cities) { existing, _ in existing }
 
         return table.sorted { $0.key.count > $1.key.count }.map { ($0.key, $0.value) }
+    }()
+
+    /// `spelledOut` bucketed by first word, so a node name only tests the
+    /// entries whose opening word it actually contains.
+    private static let spelledOutByFirstWord: [String: [(key: String, value: String)]] = {
+        var index: [String: [(key: String, value: String)]] = [:]
+        for entry in spelledOut {
+            let first = entry.key.split(separator: " ", maxSplits: 1).first
+                .map(String.init) ?? entry.key
+            index[first, default: []].append(entry)
+        }
+        return index
     }()
 }

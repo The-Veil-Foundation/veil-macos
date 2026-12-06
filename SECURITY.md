@@ -1,21 +1,59 @@
 # Security Policy
 
-## Supported Versions
+Veil is a macOS VPN client. It runs a privileged launchd helper for TUN mode
+and launches the bundled Xray-core, sing-box and tun2socks binaries.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+## Supported versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+Only the latest published release gets security fixes; there are no
+long-term-support branches.
 
-## Reporting a Vulnerability
+| Version | Supported |
+| ------- | --------- |
+| 1.14.x (current release) | yes |
+| older releases | no — update first |
 
-Use this section to tell people how to report a vulnerability.
+## Reporting a vulnerability
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Use GitHub's private vulnerability reporting, which opens a draft advisory
+only the maintainers can see:
+
+<https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new>
+
+Please do not open a public issue for a security problem, and do not include
+real subscription URLs, tokens, HWIDs or server addresses — the path of a
+subscription URL *is* the access token. Replace them with placeholders.
+
+What helps:
+
+- the Veil version (Settings → About) and the macOS version;
+- whether the connection used System Proxy or TUN mode;
+- the steps that reproduce the problem and what you expected instead;
+- matching log lines from Console, filtered by `dev.local.veil` or
+  `dev.local.veil.helper`, with any address or token removed.
+
+We aim to acknowledge a report within seven days and to agree on a disclosure
+timeline with you. This is a volunteer project: there is no bug bounty and no
+guaranteed fix date.
+
+## Scope
+
+In scope: the app, its privileged helper and installer, the local control and
+MCP socket, the update flow, and the bundled core binaries as shipped.
+
+Out of scope: vulnerabilities in the upstream projects themselves — report
+those to Xray-core, sing-box or tun2socks — and anything that already requires
+the user's account, their admin password, or root.
+
+## What Veil already does
+
+- No third-party Swift dependencies.
+- Bundled cores are pinned by version and SHA-256 in `Scripts/cores.lock` and
+  verified before packaging.
+- A downloaded update is checked against the SHA-256 GitHub publishes for the
+  release asset before it is unpacked. This does not replace signing, which
+  needs a paid Apple Developer membership the project does not have.
+- The local control API is a `0600` Unix socket that accepts same-uid peers
+  only. MCP mode uses no TCP port and no token.
+- The helper validates every configuration it runs: a size cap, an allowlist
+  of sections, no filesystem paths, and loopback-only controllers.
