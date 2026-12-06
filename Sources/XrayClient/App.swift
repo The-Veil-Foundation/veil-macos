@@ -100,7 +100,12 @@ struct XrayClientApp: App {
         // tear down the tunnel it had just brought up.
         let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
         Task {
-            await ConnectionManager.onTransport { TunManager.emergencyCleanup() }
+            await ConnectionManager.onTransport {
+                // Put back proxy settings a crash left pointing at a dead port
+                // before anything tries to use the network.
+                SystemProxy.restoreAfterCrash()
+                TunManager.emergencyCleanup()
+            }
             if let server = store.server(withID: autoConnectID), !connection.isConnected {
                 connection.connect(to: server)
             }

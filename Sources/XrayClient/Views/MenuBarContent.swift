@@ -41,11 +41,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
 
         if connection.isConnected || connection.state == .connecting {
-            menu.addItem(ActionItem(loc("Disconnect")) { connection.disconnect() })
+            menu.addItem(MenuBarActionItem(loc("Disconnect")) { connection.disconnect() })
             let status = connection.isConnected ? connection.activeServerName : loc("Connecting…")
             menu.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
         } else if let selected = store.server(withID: store.selectedServerID) {
-            menu.addItem(ActionItem(loc("Connect")) { connection.connect(to: selected) })
+            menu.addItem(MenuBarActionItem(loc("Connect")) { connection.connect(to: selected) })
             menu.addItem(NSMenuItem(title: selected.name, action: nil, keyEquivalent: ""))
         } else {
             menu.addItem(NSMenuItem(title: loc("Select a server"), action: nil, keyEquivalent: ""))
@@ -55,48 +55,98 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let subscriptions = store.subscriptions.filter { !$0.servers.isEmpty }
         for subscription in subscriptions {
             let item = NSMenuItem(title: subscription.name, action: nil, keyEquivalent: "")
-            let submenu = NSMenu(title: subscription.name)
-            for server in subscription.servers {
-                let action = ActionItem(server.name) {
-                    store.select(server.id)
+            item.submenu = ServerSubmenu(
+                title: subscription.name,
+                provider: { [weak self] in
+                    self?.store?.subscriptions
+                        .first { $0.id == subscription.id }?.servers ?? []
+                },
+                connection: connection,
+                choose: { [weak self] server in
+                    self?.store?.select(server.id)
                     connection.connect(to: server)
-                }
-                action.state = connection.activeServerID == server.id ? .on : .off
-                submenu.addItem(action)
-            }
-            item.submenu = submenu
+                })
             menu.addItem(item)
         }
 
         if !subscriptions.isEmpty {
             menu.addItem(.separator())
         }
-        menu.addItem(ActionItem(loc("Open Window")) { [weak self] in
+        menu.addItem(MenuBarActionItem(loc("Open Window")) { [weak self] in
             DockIcon.setHidden(store.settings.hideDockIcon)
             self?.openWindow?()
             DispatchQueue.main.async { DockIcon.activate() }
         })
-        menu.addItem(ActionItem(loc("Quit Veil"), keyEquivalent: "q") {
+        menu.addItem(MenuBarActionItem(loc("Quit Veil"), keyEquivalent: "q") {
             connection.disconnect()
             NSApp.terminate(nil)
         })
     }
+}
 
-    private final class ActionItem: NSMenuItem {
-        private let perform: () -> Void
+/// An item that runs a closure. File-scoped rather than nested so the lazily
+/// built server submenu can create the same kind of item.
+@MainActor
+private final class MenuBarActionItem: NSMenuItem {
+    private let perform: () -> Void
 
-        init(_ title: String, keyEquivalent: String = "", perform: @escaping () -> Void) {
-            self.perform = perform
-            super.init(title: title, action: #selector(invoke), keyEquivalent: keyEquivalent)
-            target = self
+    init(_ title: String, keyEquivalent: String = "", perform: @escaping () -> Void) {
+        self.perform = perform
+        super.init(title: title, action: #selector(invoke), keyEquivalent: keyEquivalent)
+        target = self
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("MenuBarActionItem is created in code")
+    }
+
+    @objc private func invoke() {
+        perform()
+    }
+}
+
+/// A subscription's submenu, filled when it is first opened rather than when
+/// the status menu is built. A provider can sell thousands of nodes; building
+/// an `NSMenuItem` for every one of them made opening the status menu allocate
+/// the whole list on the main thread.
+///
+/// The item states are refreshed on each open, so the check mark follows the
+/// active server without rebuilding the menu.
+@MainActor
+private final class ServerSubmenu: NSMenu, NSMenuDelegate {
+    private let provider: () -> [ProxyConfig]
+    private let connection: ConnectionManager
+    private let choose: (ProxyConfig) -> Void
+    private var builtIDs: [UUID] = []
+
+    init(title: String,
+         provider: @escaping () -> [ProxyConfig],
+         connection: ConnectionManager,
+         choose: @escaping (ProxyConfig) -> Void) {
+        self.provider = provider
+        self.connection = connection
+        self.choose = choose
+        super.init(title: title)
+        delegate = self
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("ServerSubmenu is created in code")
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let servers = provider()
+        let ids = servers.map(\.id)
+        if ids != builtIDs {
+            removeAllItems()
+            for server in servers {
+                let item = MenuBarActionItem(server.name) { [choose] in choose(server) }
+                addItem(item)
+            }
+            builtIDs = ids
         }
-
-        required init(coder: NSCoder) {
-            fatalError("ActionItem is created in code")
-        }
-
-        @objc private func invoke() {
-            perform()
+        for (item, server) in zip(items, servers) {
+            item.state = connection.activeServerID == server.id ? .on : .off
         }
     }
 }
