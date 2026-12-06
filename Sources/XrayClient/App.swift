@@ -272,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Teardown is queued off the main thread; it has to finish before the
         // process does, or the machine is left pointing at a dead proxy.
         ConnectionManager.waitForTransport()
+        store?.flushPendingSave()
         // Belt-and-suspenders: ensure any orphaned tunnel is torn down.
         TunManager.emergencyCleanup()
     }
