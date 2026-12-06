@@ -8,6 +8,7 @@ struct XrayClientApp: App {
     @State private var loc = Loc()
     @State private var control = ControlServer()
     @State private var updater = UpdateChecker()
+    @State private var menuBar = MenuBarController()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// Startup needs to be able to raise the update window when the previous
     /// install left a failure behind.
@@ -23,6 +24,12 @@ struct XrayClientApp: App {
                 .onAppear { startUp() }
         }
         .windowResizability(.contentSize)
+        .onChange(of: store.settings.showMenuBarIcon) { _, visible in
+            menuBar.setVisible(visible)
+        }
+        .onChange(of: connection.isConnected) { _, connected in
+            menuBar.setConnected(connected)
+        }
         .commands {
             VeilCommands(loc: loc, updater: updater, store: store)
         }
@@ -56,17 +63,6 @@ struct XrayClientApp: App {
                                  updater: updater)
         }
         .windowResizability(.contentSize)
-
-        // Menu bar control: switch servers / disconnect without opening the window.
-        MenuBarExtra {
-            MenuBarContent()
-                .environment(store)
-                .environment(connection)
-                .environment(loc)
-        } label: {
-            Image(systemName: connection.isConnected ? "shield.lefthalf.filled" : "shield.slash")
-        }
-        .menuBarExtraStyle(.menu)
     }
 
     /// Everything that has to happen once, when the main window first appears.
@@ -87,10 +83,12 @@ struct XrayClientApp: App {
         control.sync(settings: store.settings, store: store, connection: connection)
         // The HTTP API and its bearer token are gone; the socket needs neither.
         _ = Keychain.remove(account: KeychainAccount.legacyAPIToken)
-        appDelegate.closeToTray = store.settings.closeToTray
-        appDelegate.dockHidden = store.settings.hideDockIcon
+        appDelegate.store = store
         DockIcon.setHidden(store.settings.hideDockIcon)
         appDelegate.connection = connection
+        menuBar.configure(store: store, connection: connection, loc: loc) { [openWindow] in
+            openWindow(id: WindowID.main)
+        }
         // Keep the login-item registration in sync with the setting.
         LoginItem.setEnabled(store.settings.launchAtLogin)
         if store.settings.notifyOnConnect {
@@ -256,20 +254,15 @@ private struct VeilCommands: Commands {
 /// Handles "close to tray" and clean shutdown of the tunnel on quit so the
 /// network is never left routed through a dead tun2socks.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var closeToTray = true
-    /// Mirrors `AppSettings.hideDockIcon`. With no Dock tile the menu bar is
-    /// the only way back in, so quitting on the last closed window would leave
-    /// the user with a tunnel they cannot reach — stay alive regardless of
-    /// close-to-tray.
-    var dockHidden = false
+    weak var store: ServerStore?
     weak var connection: ConnectionManager?
     /// Set once the first window has run the start-up work.
     var didStartUp = false
     var refreshScheduler: NSBackgroundActivityScheduler?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running in the menu bar when close-to-tray is enabled.
-        return !(closeToTray || dockHidden)
+        guard let settings = store?.settings else { return false }
+        return !(settings.closeToTray || settings.hideDockIcon)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
