@@ -180,22 +180,26 @@ enum SingBoxProfileBuilder {
         return profile.servers.filter { wanted.contains($0.id) }
     }
 
-    /// Every tag the default selector can be pointed at: the nodes the
-    /// configuration declares and the groups that produced an outbound.
+    /// The tag each switchable thing in `profile` is addressed by: a group's
+    /// when the id names one, the node's otherwise.
     ///
-    /// This is what makes a server switch a selector move — `PUT
-    /// /proxies/proxy` — instead of a core restart, so it has to match what
-    /// `build` actually emits.
-    static func selectableTags(in profile: SingBoxProfile) -> [String] {
+    /// A balancer's derived group shares its server's id — picking that row
+    /// means the group, not its first node — so groups are resolved first.
+    /// This has to match what `OutboundGraph.target(for:)` does when the core
+    /// is started, or a switch would quietly mean something else than a
+    /// reconnect does.
+    static func selectableTargets(in profile: SingBoxProfile) -> [UUID: String] {
         let referenced = referencedServers(in: profile)
         let serverIDs = Set(referenced.map(\.id))
-        var tags = referenced.map { ProfileTags.server($0.id) }
+        var targets: [UUID: String] = [:]
         for group in profile.groups where !group.memberIDs.isEmpty {
-            let members = group.memberIDs.filter { serverIDs.contains($0) }
-            guard !members.isEmpty else { continue }
-            tags.append(ProfileTags.group(group.id))
+            guard group.memberIDs.contains(where: { serverIDs.contains($0) }) else { continue }
+            targets[group.id] = ProfileTags.group(group.id)
         }
-        return tags
+        for server in referenced where targets[server.id] == nil {
+            targets[server.id] = ProfileTags.server(server.id)
+        }
+        return targets
     }
 
     // MARK: - Inbounds

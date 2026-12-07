@@ -149,9 +149,9 @@ final class ConnectionManager {
     /// The server we're currently connected to, kept so the watchdog can
     /// transparently restart the tunnel without user input.
     private var activeServer: ProxyConfig?
-    /// Tags the running configuration declares as selector members. A switch to
-    /// one of them is a selector move, not a restart.
-    private var activeSelectableTags: Set<String> = []
+    /// Id → outbound tag for everything the running configuration can be
+    /// switched to. A switch to one of them is a selector move, not a restart.
+    private var activeSelectableTargets: [UUID: String] = [:]
     /// Loopback port of the running core's control API, or nil when no profile
     /// is up.
     private var activeControlPort: Int?
@@ -239,30 +239,18 @@ final class ConnectionManager {
 
     // MARK: - Switching by selection
 
-    /// The tag `id` is addressed by in the configuration: a group's when it
-    /// names one, the node's otherwise.
-    nonisolated static func outboundTag(for id: UUID, groupIDs: Set<UUID>) -> String {
-        groupIDs.contains(id) ? ProfileTags.group(id) : ProfileTags.server(id)
-    }
-
-    /// Ids the store treats as groups rather than nodes.
-    private var groupIDs: Set<UUID> {
-        Set(subscriptionGroups.map(\.id)).union(settings.serverGroups.map(\.id))
-    }
-
     /// True when the running core already carries `server` as a selector
     /// member, so the switch is a `PUT /proxies/proxy`.
     private func canSelectInsteadOfRestart(_ server: ProxyConfig) -> Bool {
         guard isConnected, activeUsedProfile, activeMode == mode,
-              activeControlPort != nil, !activeSelectableTags.isEmpty else { return false }
-        return activeSelectableTags.contains(
-            Self.outboundTag(for: server.id, groupIDs: groupIDs))
+              activeControlPort != nil else { return false }
+        return activeSelectableTargets[server.id] != nil
     }
 
     private func selectInsteadOfRestart(_ server: ProxyConfig) {
-        guard let port = activeControlPort else { return }
+        guard let port = activeControlPort,
+              let tag = activeSelectableTargets[server.id] else { return }
         let attempt = connectionAttempt
-        let tag = Self.outboundTag(for: server.id, groupIDs: groupIDs)
         let client = ControlAPIClient(port: port, secret: controlSecret)
         appendLog("[info] switching to \(server.name) (selector)\n")
 
@@ -500,7 +488,7 @@ final class ConnectionManager {
             profile.bridgePorts = [:]
         }
         hasXrayBridges = !profile.bridgePorts.isEmpty
-        activeSelectableTags = Set(SingBoxProfileBuilder.selectableTags(in: profile))
+        activeSelectableTargets = SingBoxProfileBuilder.selectableTargets(in: profile)
         return try SingBoxProfileBuilder.jsonData(profile)
     }
 
@@ -670,7 +658,7 @@ final class ConnectionManager {
         activeUsedProfile = false
         activeServerID = nil
         appliedRouting = nil
-        activeSelectableTags = []
+        activeSelectableTargets = [:]
         activeControlPort = nil
         state = .disconnected
         stopUptime()

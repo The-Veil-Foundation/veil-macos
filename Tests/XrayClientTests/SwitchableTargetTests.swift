@@ -12,13 +12,27 @@ final class SwitchableTargetTests: XCTestCase {
         return SubscriptionPayloadParser.parse(links).servers
     }
 
+    private func profile(_ input: ProfileAssembler.Input) -> SingBoxProfile {
+        var input = input
+        input.includeTun = true
+        input.cacheFilePath = "/tmp/veil-switch-test"
+        return ProfileAssembler.profile(input)
+    }
+
     func testANodeAndAGroupAreAddressedByTheirOwnTags() {
         let node = UUID()
         let group = UUID()
-        XCTAssertEqual(ConnectionManager.outboundTag(for: node, groupIDs: [group]),
-                       ProfileTags.server(node))
-        XCTAssertEqual(ConnectionManager.outboundTag(for: group, groupIDs: [group]),
-                       ProfileTags.group(group))
+        var input = ProfileAssembler.Input()
+        input.servers = servers(2)
+        input.subscriptionGroups = [ServerGroup(name: "Auto", kind: .selector,
+                                                memberIDs: input.servers.map(\.id))]
+        input.activeServerID = group
+        let targets = SingBoxProfileBuilder.selectableTargets(in: profile(input))
+        XCTAssertEqual(targets[input.servers[0].id], ProfileTags.server(input.servers[0].id))
+        XCTAssertEqual(targets[input.subscriptionGroups[0].id],
+                       ProfileTags.group(input.subscriptionGroups[0].id))
+        XCTAssertNil(targets[node])
+        XCTAssertNil(targets[group])
     }
 
     func testEveryGroupMemberIsSelectableWithoutARestart() throws {
@@ -28,17 +42,37 @@ final class SwitchableTargetTests: XCTestCase {
         input.servers = parsed
         input.subscriptionGroups = [group]
         input.activeServerID = group.id
-        input.includeTun = true
-        input.cacheFilePath = "/tmp/veil-switch-test"
 
-        let profile = ProfileAssembler.profile(input)
-        let tags = Set(SingBoxProfileBuilder.selectableTags(in: profile))
+        let targets = SingBoxProfileBuilder.selectableTargets(in: profile(input))
 
-        XCTAssertTrue(tags.contains(ProfileTags.group(group.id)))
+        XCTAssertEqual(targets[group.id], ProfileTags.group(group.id))
         for server in parsed {
-            XCTAssertTrue(tags.contains(ProfileTags.server(server.id)),
-                          "\(server.name) must be switchable without a restart")
+            XCTAssertEqual(targets[server.id], ProfileTags.server(server.id),
+                           "\(server.name) must be switchable without a restart")
         }
+    }
+
+    func testABalancerRowMeansItsGroupNotItsFirstNode() throws {
+        // A balancer arrives as one server carrying its alternates; the profile
+        // expands it into nodes plus a group that reuses the server's id.
+        // Picking that row must mean the group — picking the node would pin the
+        // first alternate and quietly change what connecting does.
+        var balancer = servers(1)[0]
+        var alternate = balancer
+        alternate.id = UUID()
+        alternate.name = "NL-02"
+        balancer.name = "NL"
+        balancer.alternates = [alternate]
+
+        var input = ProfileAssembler.Input()
+        input.servers = [balancer]
+        input.activeServerID = balancer.id
+
+        let expanded = profile(input)
+        let targets = SingBoxProfileBuilder.selectableTargets(in: expanded)
+
+        XCTAssertEqual(targets[balancer.id], ProfileTags.group(balancer.id))
+        XCTAssertEqual(targets[alternate.id], ProfileTags.server(alternate.id))
     }
 
     func testANodeNoRuleOrGroupNamesIsNotCarried() throws {
@@ -48,14 +82,11 @@ final class SwitchableTargetTests: XCTestCase {
         var input = ProfileAssembler.Input()
         input.servers = parsed
         input.activeServerID = parsed[0].id
-        input.includeTun = true
-        input.cacheFilePath = "/tmp/veil-switch-test"
 
-        let profile = ProfileAssembler.profile(input)
-        let tags = Set(SingBoxProfileBuilder.selectableTags(in: profile))
+        let targets = SingBoxProfileBuilder.selectableTargets(in: profile(input))
 
-        XCTAssertTrue(tags.contains(ProfileTags.server(parsed[0].id)))
-        XCTAssertFalse(tags.contains(ProfileTags.server(parsed[1].id)))
+        XCTAssertEqual(targets[parsed[0].id], ProfileTags.server(parsed[0].id))
+        XCTAssertNil(targets[parsed[1].id])
     }
 
     func testTheControlAPIIsOnLoopbackWithASecret() throws {
@@ -64,15 +95,12 @@ final class SwitchableTargetTests: XCTestCase {
         var input = ProfileAssembler.Input()
         input.servers = servers(2)
         input.activeServerID = input.servers[0].id
-        input.includeTun = true
-        input.cacheFilePath = "/tmp/veil-switch-test"
         input.settings.clashAPIEnabled = true
         input.settings.controlAPIPort = 19_090
         input.clashSecret = "per-launch"
 
         let json = try JSONSerialization.jsonObject(
-            with: try SingBoxProfileBuilder.jsonData(ProfileAssembler.profile(input)))
-            as? [String: Any]
+            with: try SingBoxProfileBuilder.jsonData(profile(input))) as? [String: Any]
         let experimental = try XCTUnwrap(json?["experimental"] as? [String: Any])
         let api = try XCTUnwrap(experimental["clash_api"] as? [String: Any])
         XCTAssertEqual(api["external_controller"] as? String, "127.0.0.1:19090")
