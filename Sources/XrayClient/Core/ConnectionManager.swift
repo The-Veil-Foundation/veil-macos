@@ -268,7 +268,10 @@ final class ConnectionManager {
 
         activeServer = server
         if !keepTransport { teardownTransport() }
-        xray.stop()
+        // Not on the main thread: waiting for the old core to release its port
+        // is the transport queue's job, and it does exactly that before the
+        // replacement starts.
+        xray.stop(wait: false)
 
         guard let binary = CoreBinary.locate(for: server.engine) else {
             let missing = server.engine == .singbox ? "sing-box" : "xray"
@@ -326,7 +329,11 @@ final class ConnectionManager {
         activeServer = server
         if !keepTransport { teardownTransport() }
         stopCoreLogPump()
-        xray.stop()
+        // The port has to be free before the replacement binds, and the
+        // transport queue waits for that when it starts the new core. Blocking
+        // the main thread here for up to half a second is what made a switch
+        // feel like the app had stopped.
+        xray.stop(wait: false)
 
         connectStarted = Date()
         state = .connecting
@@ -392,16 +399,23 @@ final class ConnectionManager {
         // a filename this side chose.
         input.cacheFilePath = mode == .tun ? "" : ProfileAssembler.userCachePath
 
-        let needBridges = ProfileAssembler.bridgedServers(input)
+        // Build the graph once. The bridge list falls out of the profile that
+        // is already in hand, and a switch that needs no bridge — the common
+        // case — goes straight to encoding instead of building it twice.
+        var profile = ProfileAssembler.profile(input)
+        let needBridges = SingBoxProfileBuilder.referencedServers(in: profile)
+            .filter { SingBoxOutbound.needsXrayBridge($0) }
         if !needBridges.isEmpty {
             appendLog("[info] \(needBridges.count) node(s) need the Xray bridge\n")
+            bridges.onLog = { [weak self] line in self?.appendLog(line) }
+            profile.bridgePorts = bridges.sync(servers: needBridges,
+                                               basePort: ports.socks + 1000,
+                                               logLevel: settings.logLevel.rawValue)
+        } else {
+            profile.bridgePorts = [:]
         }
-        bridges.onLog = { [weak self] line in self?.appendLog(line) }
-        input.bridgePorts = bridges.sync(servers: needBridges,
-                                         basePort: ports.socks + 1000,
-                                         logLevel: settings.logLevel.rawValue)
-        hasXrayBridges = !input.bridgePorts.isEmpty
-        return try SingBoxProfileBuilder.jsonData(ProfileAssembler.profile(input))
+        hasXrayBridges = !profile.bridgePorts.isEmpty
+        return try SingBoxProfileBuilder.jsonData(profile)
     }
 
     /// Queue the request before returning to the caller so a subsequent

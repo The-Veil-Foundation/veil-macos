@@ -5,6 +5,15 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Make switching servers quick in TUN mode: the helper calls the tunnel up as
+  soon as the route table sends traffic through it instead of sitting out a
+  fixed second on every restart, and it validates the core configuration once
+  per restart rather than twice.
+- Build the sing-box profile once per connect instead of twice, and stop the
+  previous core off the main thread so a switch no longer blocks the interface.
+
 ## [1.15.0] — 2026-12-07
 
 ### Added

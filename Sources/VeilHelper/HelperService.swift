@@ -215,11 +215,6 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// The configuration arrives as bytes and is written by the helper, into a
     /// filename the helper chose: root never opens a path the app named.
     private func launchCore(with config: Data) -> String? {
-        let binary = VeilHelperInfo.singBoxPath
-        guard FileManager.default.isExecutableFile(atPath: binary) else {
-            return "The routing core is not installed alongside the helper. Reinstall it in Settings."
-        }
-
         let sanitized: Data
         do {
             sanitized = try CoreConfigGuard.sanitize(
@@ -229,6 +224,20 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         } catch {
             log.error("refused core config: \(error.localizedDescription, privacy: .public)")
             return error.localizedDescription
+        }
+        return launchSanitizedCore(sanitized)
+    }
+
+    /// Writes a configuration that has already passed `CoreConfigGuard` and
+    /// starts the core from it.
+    ///
+    /// Split out of `launchCore` so a restart validates the configuration
+    /// once: the check walks the whole document, and a large profile made that
+    /// walk a visible part of every server switch.
+    private func launchSanitizedCore(_ sanitized: Data) -> String? {
+        let binary = VeilHelperInfo.singBoxPath
+        guard FileManager.default.isExecutableFile(atPath: binary) else {
+            return "The routing core is not installed alongside the helper. Reinstall it in Settings."
         }
 
         guard writeRootOwned(sanitized, to: VeilHelperInfo.coreConfigPath) else {
@@ -278,8 +287,9 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// bad config takes the tunnel down with it — so the new configuration is
     /// validated before anything is stopped.
     private func restartCore(with config: Data) -> String? {
+        let sanitized: Data
         do {
-            _ = try CoreConfigGuard.sanitize(
+            sanitized = try CoreConfigGuard.sanitize(
                 config,
                 cachePath: VeilHelperInfo.coreCachePath,
                 workingDirectory: VeilHelperInfo.coreWorkingDirectory)
@@ -287,7 +297,7 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
             return error.localizedDescription
         }
         stopCoreProcess()
-        return launchCore(with: config)
+        return launchSanitizedCore(sanitized)
     }
 
     private func stopCoreProcess() {
@@ -327,23 +337,33 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// beats sitting out a fixed delay. It is not the last signal, though —
     /// the interface is created *before* the routes that make it useful are
     /// installed, and a core that fails on `auto_route` is still alive and
-    /// still holding a `utunN` at that instant. Returning there is how "the
-    /// tunnel is up" ends up on screen over a tunnel that carries nothing, so
-    /// the device only starts a short grace period, and the answer is whether
-    /// the core is still running at the end of it.
+    /// still holding a `utunN` at that instant. So the answer is the routing
+    /// table, and the device only starts a short grace period as the backstop
+    /// for a configuration that does not take the default route.
+    ///
+    /// The table is what makes a server switch quick: sitting out the whole
+    /// grace period regardless is a second of nothing on every reconnect.
     private func survivesStartup(_ process: Process, newDeviceSince before: Set<String>) -> Bool {
         let deadline = Date().addingTimeInterval(5)
+        var device: String?
         var confirmBy: Date?
+        var lastRouteCheck = Date.distantPast
         while Date() < deadline {
             if !process.isRunning { return false }
-            if confirmBy == nil,
-               !NetworkOps.tunnelDevices().subtracting(before).isEmpty {
+            if device == nil, let new = NetworkOps.tunnelDevices().subtracting(before).first {
+                device = new
                 confirmBy = min(Date().addingTimeInterval(1), deadline)
+            }
+            if let device, Date().timeIntervalSince(lastRouteCheck) >= 0.15 {
+                // Reading the route table forks `route`, so it runs a few
+                // times a second rather than on every 50 ms tick.
+                lastRouteCheck = Date()
+                if NetworkOps.routesTrafficThrough(device) { return true }
             }
             if let confirmBy, Date() >= confirmBy { return true }
             Thread.sleep(forTimeInterval: 0.05)
         }
-        if confirmBy == nil {
+        if device == nil {
             // Still running but no device of its own: unusual, and not worth
             // calling a failure — the core is alive and says why in its log.
             log.info("core is up but no new tunnel device appeared")
@@ -355,7 +375,9 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if !process.isRunning { return true }
-            Thread.sleep(forTimeInterval: 0.1)
+            // 20 ms: a switch restarts the core, and every tick of this loop
+            // is time the user spends waiting for the new one.
+            Thread.sleep(forTimeInterval: 0.02)
         }
         return !process.isRunning
     }

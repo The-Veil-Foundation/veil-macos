@@ -48,6 +48,19 @@ enum NetworkOps {
         run(route, ["-n", "delete", "-host", ip]).status == 0
     }
 
+    /// True when the routing table sends ordinary internet traffic into
+    /// `device` — the last thing a core does before the tunnel is actually
+    /// usable, and the only honest answer to "is it up".
+    ///
+    /// Probed with a public address rather than the default route: sing-box
+    /// captures traffic with the two `/1` halves, which override `default`
+    /// without replacing it, so `route -n get default` still names the
+    /// physical interface while the tunnel is carrying everything.
+    static func routesTrafficThrough(_ device: String) -> Bool {
+        guard let output = run(route, ["-n", "get", "1.1.1.1"]).stdout else { return false }
+        return RouteOutput.interface(in: output) == device
+    }
+
     /// The two `/1` halves that override the default route without deleting it
     /// — a reversible way to capture all traffic.
     static let splitDefaultNets = ["0.0.0.0/1", "128.0.0.0/1"]
