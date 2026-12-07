@@ -180,6 +180,24 @@ enum SingBoxProfileBuilder {
         return profile.servers.filter { wanted.contains($0.id) }
     }
 
+    /// Every tag the default selector can be pointed at: the nodes the
+    /// configuration declares and the groups that produced an outbound.
+    ///
+    /// This is what makes a server switch a selector move — `PUT
+    /// /proxies/proxy` — instead of a core restart, so it has to match what
+    /// `build` actually emits.
+    static func selectableTags(in profile: SingBoxProfile) -> [String] {
+        let referenced = referencedServers(in: profile)
+        let serverIDs = Set(referenced.map(\.id))
+        var tags = referenced.map { ProfileTags.server($0.id) }
+        for group in profile.groups where !group.memberIDs.isEmpty {
+            let members = group.memberIDs.filter { serverIDs.contains($0) }
+            guard !members.isEmpty else { continue }
+            tags.append(ProfileTags.group(group.id))
+        }
+        return tags
+    }
+
     // MARK: - Inbounds
 
     private static func inbounds(_ profile: SingBoxProfile) -> [[String: Any]] {

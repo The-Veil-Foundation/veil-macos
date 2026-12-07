@@ -149,6 +149,12 @@ final class ConnectionManager {
     /// The server we're currently connected to, kept so the watchdog can
     /// transparently restart the tunnel without user input.
     private var activeServer: ProxyConfig?
+    /// Tags the running configuration declares as selector members. A switch to
+    /// one of them is a selector move, not a restart.
+    private var activeSelectableTags: Set<String> = []
+    /// Loopback port of the running core's control API, or nil when no profile
+    /// is up.
+    private var activeControlPort: Int?
     private var watchdogTask: Task<Void, Never>?
     /// Core output waiting to be shown, and the task that will show it.
     private var pendingLog = ""
@@ -206,14 +212,83 @@ final class ConnectionManager {
     /// Connect to a server. If already connected, switches by restarting only
     /// xray and re-pinning the route — the transport (TUN/proxy) stays up, so a
     /// switch is sub-second and never re-prompts for a password.
+    ///
+    /// When the target is already a member of the running configuration, the
+    /// switch is a selector move instead: no restart, no route flap, no
+    /// dropped connection. Everything else — a mode change, an edited rule, a
+    /// node the profile does not carry — still restarts the core.
     func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
         connectionAttempt = UUID()
         if let store { applyStore(store) }
+        let routingUnchanged = appliedRouting == settings.routingFingerprint
         appliedRouting = settings.routingFingerprint
+        if !forceTransportRefresh, routingUnchanged, canSelectInsteadOfRestart(server) {
+            selectInsteadOfRestart(server)
+            return
+        }
+        restartConnect(to: server, forceTransportRefresh: forceTransportRefresh)
+    }
+
+    private func restartConnect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
         if ConnectionManager.usesProfile(mode: mode, useNativeTun: settings.useNativeTun) {
             connectWithProfile(to: server, forceTransportRefresh: forceTransportRefresh)
         } else {
             connectLegacy(to: server, forceTransportRefresh: forceTransportRefresh)
+        }
+    }
+
+    // MARK: - Switching by selection
+
+    /// The tag `id` is addressed by in the configuration: a group's when it
+    /// names one, the node's otherwise.
+    nonisolated static func outboundTag(for id: UUID, groupIDs: Set<UUID>) -> String {
+        groupIDs.contains(id) ? ProfileTags.group(id) : ProfileTags.server(id)
+    }
+
+    /// Ids the store treats as groups rather than nodes.
+    private var groupIDs: Set<UUID> {
+        Set(subscriptionGroups.map(\.id)).union(settings.serverGroups.map(\.id))
+    }
+
+    /// True when the running core already carries `server` as a selector
+    /// member, so the switch is a `PUT /proxies/proxy`.
+    private func canSelectInsteadOfRestart(_ server: ProxyConfig) -> Bool {
+        guard isConnected, activeUsedProfile, activeMode == mode,
+              activeControlPort != nil, !activeSelectableTags.isEmpty else { return false }
+        return activeSelectableTags.contains(
+            Self.outboundTag(for: server.id, groupIDs: groupIDs))
+    }
+
+    private func selectInsteadOfRestart(_ server: ProxyConfig) {
+        guard let port = activeControlPort else { return }
+        let attempt = connectionAttempt
+        let tag = Self.outboundTag(for: server.id, groupIDs: groupIDs)
+        let client = ControlAPIClient(port: port, secret: controlSecret)
+        appendLog("[info] switching to \(server.name) (selector)\n")
+
+        Task { [weak self] in
+            do {
+                try await client.select(tag, in: ProfileTags.defaultSelector)
+                // Read it back: a selector that did not move would leave the
+                // user on the old server while the UI said otherwise.
+                let now = try await client.selected(in: ProfileTags.defaultSelector)
+                guard now == tag else { throw ControlAPIClient.Failure.malformedReply }
+                await MainActor.run {
+                    guard let self, self.connectionAttempt == attempt,
+                          self.state == .connected else { return }
+                    self.activeServer = server
+                    self.activeServerID = server.id
+                    self.activeServerName = server.name
+                    self.appendLog("[info] switched to \(server.name)\n")
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.connectionAttempt == attempt else { return }
+                    self.appendLog("[warn] could not switch by selector "
+                                   + "(\(error.localizedDescription)) — restarting the core\n")
+                    self.restartConnect(to: server)
+                }
+            }
         }
     }
 
@@ -395,6 +470,16 @@ final class ConnectionManager {
         }
         input.subscriptionGroups = subscriptionGroups
         input.clashSecret = controlSecret
+        // The control API is not only for dashboards: the app moves the
+        // selector through it to switch servers without restarting the core.
+        // With the setting off it still listens, on a private port, so the
+        // switch is available either way.
+        let controlPort = settings.clashAPIEnabled
+            ? settings.controlAPIPort
+            : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
+        input.settings.clashAPIEnabled = true
+        input.settings.controlAPIPort = controlPort
+        activeControlPort = controlPort
         // In TUN mode the helper picks the cache path itself — it will not open
         // a filename this side chose.
         input.cacheFilePath = mode == .tun ? "" : ProfileAssembler.userCachePath
@@ -415,6 +500,7 @@ final class ConnectionManager {
             profile.bridgePorts = [:]
         }
         hasXrayBridges = !profile.bridgePorts.isEmpty
+        activeSelectableTags = Set(SingBoxProfileBuilder.selectableTags(in: profile))
         return try SingBoxProfileBuilder.jsonData(profile)
     }
 
@@ -584,6 +670,8 @@ final class ConnectionManager {
         activeUsedProfile = false
         activeServerID = nil
         appliedRouting = nil
+        activeSelectableTags = []
+        activeControlPort = nil
         state = .disconnected
         stopUptime()
         appendLog("[info] disconnected\n")
