@@ -3,7 +3,7 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.15.1] — 2026-12-07
 
 ### Changed
 
