@@ -66,6 +66,9 @@ struct ControlAPISection: View {
                 }
                 Text(loc("Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch."))
                     .font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Text(loc("Veil still serves this API on a private loopback port while connected, to switch servers without reconnecting. Turning this on puts it on the port above for dashboards."))
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         } header: {
             Text(loc("Control API"))

@@ -3,7 +3,27 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.15.1] — 2026-12-07
+
+### Changed
+
+- Switch servers by moving the running core's selector instead of restarting
+  it, when the target is already part of the configuration. The tunnel and its
+  routes stay up, so a switch no longer drops connections or re-resolves
+  names. The core's control API is always served on a private loopback port
+  for this; the "Clash-compatible API" setting still decides whether it is
+  also reachable on the port above, for dashboards.
+  Everything else — a mode change, an edited rule, a node the profile does not
+  carry — still restarts the core.
+
+### Fixed
+
+- Make switching servers quick in TUN mode: the helper calls the tunnel up as
+  soon as the route table sends traffic through it instead of sitting out a
+  fixed second on every restart, and it validates the core configuration once
+  per restart rather than twice.
+- Build the sing-box profile once per connect instead of twice, and stop the
+  previous core off the main thread so a switch no longer blocks the interface.
 
 ## [1.15.0] — 2026-12-07
 

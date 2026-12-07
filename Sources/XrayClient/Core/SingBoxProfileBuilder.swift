@@ -180,6 +180,28 @@ enum SingBoxProfileBuilder {
         return profile.servers.filter { wanted.contains($0.id) }
     }
 
+    /// The tag each switchable thing in `profile` is addressed by: a group's
+    /// when the id names one, the node's otherwise.
+    ///
+    /// A balancer's derived group shares its server's id — picking that row
+    /// means the group, not its first node — so groups are resolved first.
+    /// This has to match what `OutboundGraph.target(for:)` does when the core
+    /// is started, or a switch would quietly mean something else than a
+    /// reconnect does.
+    static func selectableTargets(in profile: SingBoxProfile) -> [UUID: String] {
+        let referenced = referencedServers(in: profile)
+        let serverIDs = Set(referenced.map(\.id))
+        var targets: [UUID: String] = [:]
+        for group in profile.groups where !group.memberIDs.isEmpty {
+            guard group.memberIDs.contains(where: { serverIDs.contains($0) }) else { continue }
+            targets[group.id] = ProfileTags.group(group.id)
+        }
+        for server in referenced where targets[server.id] == nil {
+            targets[server.id] = ProfileTags.server(server.id)
+        }
+        return targets
+    }
+
     // MARK: - Inbounds
 
     private static func inbounds(_ profile: SingBoxProfile) -> [[String: Any]] {
