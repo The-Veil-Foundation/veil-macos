@@ -19,6 +19,8 @@ struct SubscriptionHeader: View {
     @State private var isHovered = false
     @State private var isRefreshing = false
     @State private var isMenuHovered = false
+    @State private var noteExpanded = false
+    @State private var isNoteHovered = false
 
     private var isPinned: Bool { subscription.pinned == true }
 
@@ -90,14 +92,25 @@ struct SubscriptionHeader: View {
             }
 
             if let note = subscription.note, !note.isEmpty {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(compact ? 2 : 4)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(note)
-                    .padding(.leading, compact ? 0 : 22)
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        noteExpanded.toggle()
+                    }
+                } label: {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(isNoteHovered ? Color.primary.opacity(0.82) : Color.secondary)
+                        .lineLimit(noteExpanded ? nil : (compact ? 1 : 2))
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { isNoteHovered = $0 }
+                .help(note)
+                .padding(.leading, compact ? 0 : 22)
             }
 
             trafficLine
