@@ -18,7 +18,7 @@ struct UpdateWindow: View {
 
     var body: some View {
         content
-            .windowTitle(windowTitle)
+            .navigationTitle(windowTitle)
     }
 
     @ViewBuilder

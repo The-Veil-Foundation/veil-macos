@@ -109,7 +109,6 @@ struct SettingsView: View {
         }
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
-        .windowTitle(loc("Settings"))
         .onAppear(perform: restorePane)
         .task { await refreshHelperStatus() }
     }

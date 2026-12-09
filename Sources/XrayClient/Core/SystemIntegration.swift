@@ -74,8 +74,15 @@ enum LoginItem {
 @MainActor
 enum NotificationManager {
 
+    /// `UNUserNotificationCenter.current()` throws an uncatchable Objective-C
+    /// exception when called outside a `.app` bundle (e.g. `swift run`).
+    private static var isAvailable: Bool {
+        Bundle.main.bundleIdentifier != nil
+    }
+
     /// Asks the user for permission (no-op if already decided).
     static func requestAuthorization() {
+        guard isAvailable else { return }
         UNUserNotificationCenter.current().requestAuthorization(
             options: [.alert, .sound]
         ) { _, _ in }
@@ -83,6 +90,7 @@ enum NotificationManager {
 
     /// Posts a local notification. Silently does nothing if not authorized.
     static func notify(title: String, body: String) {
+        guard isAvailable else { return }
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized
