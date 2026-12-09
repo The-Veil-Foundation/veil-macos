@@ -269,7 +269,7 @@ struct ContentView: View {
 
             viewMenu
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
+        .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 4)
     }
 
     @State private var isCompact = false
@@ -402,9 +402,11 @@ struct ContentView: View {
         let countries = store.settings.autoTags ? countriesInUse : []
         let tags = store.allTags
 
+        let showChips = !isCompact && (countries.count > 1 || !tags.isEmpty)
+
         VStack(alignment: .leading, spacing: 6) {
             // In the narrow window the chips live in the view menu instead.
-            if !isCompact, countries.count > 1 || !tags.isEmpty {
+            if showChips {
                 FlowLayout(spacing: 6) {
                     ForEach(countries, id: \.self) { code in
                         chip(title: NodeFacets.flag(for: code) + " " + NodeFacets.countryName(for: code),
@@ -420,7 +422,7 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.bottom, isCompact ? 0 : 6)
+        .padding(.horizontal, 12).padding(.bottom, showChips ? 4 : 0)
         // A filter whose chips are gone would narrow the list invisibly.
         .onChange(of: store.settings.autoTags) { _, on in
             if !on { selectedCountries = []; selectedTags = [] }
@@ -481,7 +483,9 @@ struct ContentView: View {
                                    selectionMode: selectionMode,
                                    selectedForDeletion: $selectedForDeletion)
                 }
-                .padding(12)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
             // Keep the keyboard-selected row visible as it moves.
