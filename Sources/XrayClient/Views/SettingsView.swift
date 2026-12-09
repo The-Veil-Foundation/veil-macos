@@ -87,46 +87,29 @@ struct SettingsView: View {
     }
 
     @State private var pane: Pane = .general
-    @State private var showSidebar = true
 
     var body: some View {
         // A sidebar rather than a strip of tabs: nine panes do not fit on a
         // titlebar, and the routing ones used to live in a second window
         // reached by a button, which is one window and one tab strip more than
         // the settings of one app need.
-        HStack(spacing: 0) {
-            if showSidebar {
-                List(selection: $pane) {
-                    Section {
-                        ForEach(Pane.app) { item in row(item) }
-                    }
-                    Section(loc("Routing")) {
-                        ForEach(Pane.routingPanes) { item in row(item) }
-                    }
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            List(selection: $pane) {
+                Section {
+                    ForEach(Pane.app) { item in row(item) }
                 }
-                .listStyle(.sidebar)
-                .frame(width: 184)
-                .transition(.move(edge: .leading).combined(with: .opacity))
-
-                Divider()
+                Section(loc("Routing")) {
+                    ForEach(Pane.routingPanes) { item in row(item) }
+                }
             }
-
+            .navigationSplitViewColumnWidth(184)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
             detail
                 .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(loc(pane.title))
         }
-        .clipped()
-        .navigationTitle(loc(pane.title))
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        showSidebar.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-            }
-        }
+        .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
         .onAppear(perform: restorePane)
