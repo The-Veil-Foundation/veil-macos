@@ -103,6 +103,7 @@ struct SettingsView: View {
                 }
             }
             .navigationSplitViewColumnWidth(184)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
                 .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
