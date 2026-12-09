@@ -102,14 +102,15 @@ struct SettingsView: View {
                     ForEach(Pane.routingPanes) { item in row(item) }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 168, ideal: 184, max: 220)
+            .navigationSplitViewColumnWidth(184)
         } detail: {
             detail
+                .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(loc(pane.title))
         }
+        .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
-        .windowTitle(loc("Settings"))
         .onAppear(perform: restorePane)
         .task { await refreshHelperStatus() }
     }
