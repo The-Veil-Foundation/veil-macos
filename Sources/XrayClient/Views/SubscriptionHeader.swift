@@ -8,6 +8,7 @@ struct SubscriptionHeader: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
     @Environment(Loc.self) private var loc
+    @Environment(\.compactLayout) private var compact
 
     let subscription: Subscription
     /// How many of its servers the current filter left visible.
@@ -22,17 +23,17 @@ struct SubscriptionHeader: View {
     private var isPinned: Bool { subscription.pinned == true }
 
     var body: some View {
-        HStack(spacing: 10) {
-            // The standard disclosure chevron: no invented affordance, and it
-            // turns rather than swapping glyphs.
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(subscription.isCollapsed ? 0 : 90))
-                .animation(.snappy(duration: 0.18), value: subscription.isCollapsed)
-                .frame(width: 14)
+        VStack(alignment: .leading, spacing: 5) {
+            // Title row: chevron, name, count, and right-aligned actions on one
+            // stable baseline so hovering never reflows the note below.
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(subscription.isCollapsed ? 0 : 90))
+                    .animation(.snappy(duration: 0.18), value: subscription.isCollapsed)
+                    .frame(width: 14)
 
-            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     if isPinned {
                         Image(systemName: "pin.fill")
@@ -55,17 +56,10 @@ struct SubscriptionHeader: View {
                             .help(loc("Fastest server in this group"))
                     }
                 }
-                if let note = subscription.note, !note.isEmpty {
-                    Text(note)
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
-                }
-                trafficLine
-            }
-            Spacer(minLength: 8)
-            HStack(spacing: 4) {
-                if isHovered || isRefreshing {
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 4) {
                     if !subscription.isManual {
                         HeaderIconButton(
                             systemImage: "arrow.clockwise",
@@ -78,6 +72,8 @@ struct SubscriptionHeader: View {
                                 isRefreshing = false
                             }
                         }
+                        .opacity(isHovered || isRefreshing ? 1 : 0)
+                        .allowsHitTesting(isHovered || isRefreshing)
                     }
                     HeaderIconButton(
                         systemImage: "speedometer",
@@ -85,10 +81,27 @@ struct SubscriptionHeader: View {
                     ) {
                         pinger.test(subscription.servers, tunActive: tunActive)
                     }
+                    .opacity(isHovered ? 1 : 0)
+                    .allowsHitTesting(isHovered)
+
+                    menu
                 }
-                menu
+                .animation(.easeOut(duration: 0.15), value: isHovered)
             }
-            .animation(.easeOut(duration: 0.15), value: isHovered)
+
+            if let note = subscription.note, !note.isEmpty {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(compact ? 2 : 4)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(note)
+                    .padding(.leading, compact ? 0 : 22)
+            }
+
+            trafficLine
+                .padding(.leading, compact ? 0 : 22)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .contentShape(Rectangle())
