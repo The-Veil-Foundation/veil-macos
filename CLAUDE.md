@@ -21,13 +21,15 @@ Scripts/fetch-tun2socks.sh
 
 swift build                  # compile check
 swift test                   # tests
+swift run XrayClient         # quick unbundled GUI launch (System Proxy / UI only)
 Scripts/run-app.sh release   # assemble Veil.app and launch it
 ```
 
-**`swift run` gives no window.** The SPM product is still named `XrayClient`, but it is
-packaged as `Veil.app` (executable renamed to `Veil`, bundle id `dev.local.veil`). Only
-`run-app.sh` builds a bundle macOS will show. The app is called **Veil** everywhere
-user-facing.
+`swift run XrayClient` opens the GUI window directly for quick UI/System Proxy development,
+while `Scripts/run-app.sh release` builds the full `Veil.app` bundle (executable renamed to
+`Veil`, bundle id `dev.local.veil`) required for the TUN helper, camera QR `Info.plist`
+permission, notifications, app icon, and the Liquid Glass SDK version stamp. The app is called
+**Veil** everywhere user-facing.
 
 `Scripts/package-app.sh [version] [arch]` is the CI equivalent: no `open`, takes a version
 argument and an optional architecture. `x86_64` cross-builds the Intel archive and names it
@@ -92,13 +94,12 @@ says connected. Pin it.
 
 It silently kills bridged XHTTP nodes.
 
-### Localization lives in a code table
+### Localization lives in `.lproj/Localizable.strings`
 
-`Core/LocalizationTable.swift` is a flat array of `(English key, language code, translation)`
-tuples. The English string is the key; a missing translation falls back to it. **Keep it an
-array of tuples** — it used to be one large dictionary literal, which is pathological for the
-Swift optimizer and pushed release builds of the module to ~25 minutes. Every user-facing
-string goes through `Loc`.
+`Sources/XrayClient/Resources/Localizations/<lang>.lproj/Localizable.strings` holds all
+translations, processed by SPM (`defaultLocalization: "en"`) and loaded by `Loc` via `Bundle`
+so language switching works live without restarting. Every user-facing string goes through
+`Loc`, and `LocalizationTests` verifies completeness across all 11 non-English languages.
 
 ### Swift 6 concurrency
 

@@ -30,19 +30,21 @@ enum AppLanguage: String, Codable, CaseIterable, Identifiable {
     var isRTL: Bool { self == .ar }
 }
 
-/// In-memory localization manager. SPM executables can't easily use .lproj
-/// bundles, so translations live in a code table with English fallback.
+/// Bundle-backed localization manager using `.lproj/Localizable.strings`
+/// resources with English fallback, supporting instant in-app language
+/// switching without restarting.
 @MainActor
 @Observable
 final class Loc {
     var language: AppLanguage = .system {
-        didSet { resolved = Loc.resolve(language) }
+        didSet { refresh() }
     }
     private var resolved: String = "en"
+    @ObservationIgnored private var bundle: Bundle?
 
     init(language: AppLanguage = .system) {
         self.language = language
-        self.resolved = Loc.resolve(language)
+        refresh()
     }
 
     var isRTL: Bool {
@@ -52,7 +54,28 @@ final class Loc {
     /// Look up a translation by its English key. Falls back to the key itself.
     func callAsFunction(_ key: String) -> String {
         if resolved == "en" { return key }
-        return Loc.table[key]?[resolved] ?? key
+        return bundle?.localizedString(forKey: key, value: key, table: nil) ?? key
+    }
+
+    private func refresh() {
+        let code = Loc.resolve(language)
+        resolved = code
+        bundle = code == "en" ? nil : Loc.localizationBundle(for: code)
+    }
+
+    private static func localizationBundle(for lang: String) -> Bundle? {
+        #if os(macOS)
+        let bases = [ResourceBundle.module, Bundle.main].compactMap { $0 }
+        #else
+        let bases = [Bundle.main]
+        #endif
+        for base in bases {
+            if let path = base.path(forResource: lang, ofType: "lproj"),
+               let localized = Bundle(path: path) {
+                return localized
+            }
+        }
+        return nil
     }
 
     /// Map `.system` to the best matching supported language code.
