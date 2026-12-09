@@ -1121,6 +1121,7 @@ struct LogPane: View {
 
 private struct LogPaneContent: View {
     @Environment(Loc.self) private var loc
+    @Environment(\.compactLayout) private var compact
     let text: String
     var onClear: (() -> Void)?
 
@@ -1146,87 +1147,34 @@ private struct LogPaneContent: View {
     var body: some View {
         let body = shown
         return VStack(spacing: 0) {
-            // Header toolbar.
-            HStack(spacing: 6) {
-                Image(systemName: "terminal")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text(loc("Logs"))
-                    .font(.system(size: 12, weight: .semibold))
-                // While a filter is on, both numbers: how much is on screen
-                // and how much the core actually wrote.
-                Text(verbatim: isFiltering ? "\(count(body))/\(count(text))"
-                                           : "\(count(text))")
-                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1.5)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
-                Spacer(minLength: 6)
-
-                // Capsule filter field matching the main search bar.
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    TextField(loc("Filter"), text: $query)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 11))
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
+            // Header toolbar: one row in wide mode, two compact rows in narrow mode.
+            Group {
+                if compact {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) {
+                            logTitle(shownBody: body)
+                            Spacer(minLength: 4)
+                            logActions(shownBody: body)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(loc("Clear"))
+                        HStack(spacing: 6) {
+                            filterField
+                                .frame(maxWidth: .infinity)
+                            levelPicker
+                        }
                     }
-                }
-                .padding(.horizontal, 8)
-                .frame(width: 146, height: 24)
-                .background(Color.primary.opacity(0.06), in: Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                )
-
-                Picker(selection: $minimum) {
-                    Text(loc("All levels")).tag(LogLevel.none)
-                    ForEach(LogLevel.allCases.filter { $0 != .none }) { level in
-                        Text(loc(level.title)).tag(level)
+                } else {
+                    HStack(spacing: 6) {
+                        logTitle(shownBody: body)
+                        Spacer(minLength: 6)
+                        filterField
+                            .frame(width: 146)
+                        levelPicker
+                        logActions(shownBody: body)
                     }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                }
-                .pickerStyle(.menu).labelsHidden().controlSize(.small)
-                .frame(width: 96)
-
-                LogHeaderIconButton(
-                    systemImage: copied ? "checkmark" : "doc.on.doc",
-                    title: loc("Copy all logs"),
-                    tint: copied ? .green : nil,
-                    isDisabled: text.isEmpty
-                ) {
-                    NSPasteboard.general.clearContents()
-                    // What the eye sees: copying a thousand hidden lines is
-                    // not what the button under a filtered pane means.
-                    NSPasteboard.general.setString(body, forType: .string)
-                    copied = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.2))
-                        copied = false
-                    }
-                }
-
-                LogHeaderIconButton(
-                    systemImage: "trash",
-                    title: loc("Clear logs"),
-                    isDisabled: text.isEmpty
-                ) {
-                    onClear?()
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            .padding(.horizontal, compact ? 10 : 12)
+            .padding(.vertical, 6)
             .logHeaderBackground()
 
             Rectangle()
@@ -1241,6 +1189,92 @@ private struct LogPaneContent: View {
                                        : loc("No logs yet."))
                         : body,
                         isPlaceholder: body.isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private func logTitle(shownBody: String) -> some View {
+        Image(systemName: "terminal")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+        Text(loc("Logs"))
+            .font(.system(size: 12, weight: .semibold))
+        // While a filter is on, both numbers: how much is on screen
+        // and how much the core actually wrote.
+        Text(verbatim: isFiltering ? "\(count(shownBody))/\(count(text))"
+                                   : "\(count(text))")
+            .font(.system(size: 10, weight: .medium)).monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(Capsule().fill(Color.primary.opacity(0.07)))
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField(loc("Filter"), text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11))
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(loc("Clear"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(Color.primary.opacity(0.06), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+    }
+
+    private var levelPicker: some View {
+        Picker(selection: $minimum) {
+            Text(loc("All levels")).tag(LogLevel.none)
+            ForEach(LogLevel.allCases.filter { $0 != .none }) { level in
+                Text(loc(level.title)).tag(level)
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+        }
+        .pickerStyle(.menu).labelsHidden().controlSize(.small)
+        .frame(width: 96)
+    }
+
+    @ViewBuilder
+    private func logActions(shownBody: String) -> some View {
+        LogHeaderIconButton(
+            systemImage: copied ? "checkmark" : "doc.on.doc",
+            title: loc("Copy all logs"),
+            tint: copied ? .green : nil,
+            isDisabled: text.isEmpty
+        ) {
+            NSPasteboard.general.clearContents()
+            // What the eye sees: copying a thousand hidden lines is
+            // not what the button under a filtered pane means.
+            NSPasteboard.general.setString(shownBody, forType: .string)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                copied = false
+            }
+        }
+
+        LogHeaderIconButton(
+            systemImage: "trash",
+            title: loc("Clear logs"),
+            isDisabled: text.isEmpty
+        ) {
+            onClear?()
         }
     }
 }
