@@ -308,14 +308,21 @@ final class XrayProfileTests: XCTestCase {
                           "xray is not fetched in this checkout")
 
         let a = vless("A", "1.1.1.2"), b = vless("B", "1.1.1.3"), peer = wireguard("Home")
+        var socks = ProxyConfig(name: "Socks", proto: .socks, address: "4.4.4.4", port: 1080)
+        socks.username = "u"; socks.password = "p"
+        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls; https.sni = "proxy.example.com"
+        https.username = "u"; https.password = "p"
         let fastest = ServerGroup(name: "Fast", kind: .urltest, memberIDs: [a.id, b.id])
         var profile = XrayProfile()
-        profile.servers = [a, b, peer]
+        profile.servers = [a, b, peer, socks, https]
         profile.groups = [fastest]
         profile.activeID = fastest.id
         profile.rules = [
             RoutingRule(name: "LAN", target: .direct, ips: RoutingPreset.privateCIDRs),
             RoutingRule(name: "Office", target: .server(peer.id), ips: ["172.16.4.0/24"]),
+            RoutingRule(name: "Socks", target: .server(socks.id), domains: ["socks.example"]),
+            RoutingRule(name: "HTTPS", target: .server(https.id), domains: ["https.example"]),
             RoutingRule(name: "Ads", target: .block, domains: ["doubleclick.net"]),
             RoutingRule(name: "Via B", target: .server(b.id), domains: ["example.org"])
         ]

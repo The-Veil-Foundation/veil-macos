@@ -108,8 +108,16 @@ enum NodeRepresentation {
         var parsed: ProxyConfig
         switch kind {
         case .link:
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             do {
-                parsed = try LinkParser.parse(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                parsed = try LinkParser.parse(trimmed)
+            } catch LinkParseError.unsupportedScheme(let scheme)
+                where scheme == "http" || scheme == "https" {
+                do {
+                    parsed = try LinkParser.parseHTTPProxy(trimmed)
+                } catch {
+                    throw Failure.notALink(error.localizedDescription)
+                }
             } catch {
                 throw Failure.notALink(error.localizedDescription)
             }
