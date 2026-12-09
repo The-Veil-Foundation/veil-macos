@@ -93,7 +93,7 @@ struct SettingsView: View {
         // titlebar, and the routing ones used to live in a second window
         // reached by a button, which is one window and one tab strip more than
         // the settings of one app need.
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: $pane) {
                 Section {
                     ForEach(Pane.app) { item in row(item) }
@@ -103,13 +103,13 @@ struct SettingsView: View {
                 }
             }
             .navigationSplitViewColumnWidth(184)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
                 .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(loc(pane.title))
         }
         .navigationSplitViewStyle(.balanced)
-        .toolbar(removing: .sidebarToggle)
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
         .onAppear(perform: restorePane)
