@@ -87,13 +87,14 @@ struct SettingsView: View {
     }
 
     @State private var pane: Pane = .general
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         // A sidebar rather than a strip of tabs: nine panes do not fit on a
         // titlebar, and the routing ones used to live in a second window
         // reached by a button, which is one window and one tab strip more than
         // the settings of one app need.
-        NavigationSplitView(columnVisibility: .constant(.all)) {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $pane) {
                 Section {
                     ForEach(Pane.app) { item in row(item) }
@@ -110,6 +111,17 @@ struct SettingsView: View {
                 .navigationTitle(loc(pane.title))
         }
         .navigationSplitViewStyle(.balanced)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+            }
+        }
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
         .onAppear(perform: restorePane)
