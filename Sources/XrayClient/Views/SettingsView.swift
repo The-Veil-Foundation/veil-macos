@@ -103,13 +103,13 @@ struct SettingsView: View {
                 }
             }
             .navigationSplitViewColumnWidth(184)
-            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
                 .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(loc(pane.title))
         }
         .navigationSplitViewStyle(.balanced)
+        .toolbar(removing: .sidebarToggle)
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
         .onAppear(perform: restorePane)
