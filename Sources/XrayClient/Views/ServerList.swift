@@ -53,23 +53,41 @@ struct ListSectionView: View {
         // defers sections, so each section must defer its own rows as well.
         LazyVStack(alignment: .leading, spacing: 0) {
             if let subscription {
-                SubscriptionHeader(subscription: subscription, count: section.servers.count)
+                SubscriptionHeader(subscription: subscription,
+                                   count: section.servers.count,
+                                   bestLatency: bestLatency)
             } else {
                 facetHeader
             }
             if !isCollapsed {
-                ForEach(section.groups) { group in
-                    groupRow(group)
+                Rectangle()
+                    .fill(Color.primary.opacity(0.06))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, 12)
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(section.groups) { group in
+                        groupRow(group)
+                    }
+                    ForEach(section.servers) { server in
+                        serverRow(server)
+                    }
+                    if section.hiddenCount > 0 {
+                        hiddenFooter
+                    }
                 }
-                ForEach(section.servers) { server in
-                    serverRow(server)
-                }
-                if section.hiddenCount > 0 {
-                    hiddenFooter
-                }
+                .padding(.vertical, 5)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
         .sheet(item: $qrServer) { server in QRDisplaySheet(server: server) }
         .sheet(item: $editing) { server in
             NodeAnnotationSheet(server: server)

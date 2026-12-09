@@ -17,69 +17,141 @@ struct AddServerSheet: View {
     @State private var errorMessage: String?
     @State private var showScanner = false
     @State private var requestAs: SubscriptionRequestProfile = .automatic
+    @FocusState private var editorFocused: Bool
 
     private var input: AddInput { AddInputClassifier.classify(text) }
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(loc("Add")).font(.title2).bold()
-            Text(loc("Paste a link, subscription URL or config"))
-                .font(.caption).foregroundStyle(.secondary)
-
-            TextEditor(text: $text)
-                .font(.system(.body, design: .monospaced))
-                .frame(minHeight: 120)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.3)))
-
-            if case .subscription = input {
-                TextField(loc("Name (optional)"), text: $nameText)
-                    .textFieldStyle(.roundedBorder)
-                // Custom stays on the Sources page, next to the field it needs.
-                Picker(loc("Request as"), selection: $requestAs) {
-                    ForEach(SubscriptionRequestProfile.allCases.filter { $0 != .custom }) { option in
-                        Text(loc(option.label)).tag(option)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("Add"))
+                        .font(.headline)
+                    Text(loc("Paste a link, subscription URL or config"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                HStack(spacing: 4) {
+                    sheetIconButton(systemImage: "qrcode", title: loc("From image…")) {
+                        importFromImage()
+                    }
+                    sheetIconButton(systemImage: "camera", title: loc("Scan camera")) {
+                        showScanner = true
                     }
                 }
-                .pickerStyle(.menu)
-                .fixedSize()
             }
 
-            detectionLine
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .focused($editorFocused)
+                    .padding(8)
+                    .frame(minHeight: 124, maxHeight: 180)
 
-            HStack(spacing: 8) {
-                Button {
-                    importFromImage()
-                } label: {
-                    Label(loc("From image…"), systemImage: "qrcode")
+                if text.isEmpty {
+                    Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · https://…/sub"))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .allowsHitTesting(false)
                 }
-                Button {
-                    showScanner = true
-                } label: {
-                    Label(loc("Scan camera"), systemImage: "camera")
-                }
-                Spacer()
-                if isLoading { ProgressView().controlSize(.small) }
             }
-            .controlSize(.small)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        editorFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.10),
+                        lineWidth: editorFocused ? 1 : 0.5
+                    )
+                    .allowsHitTesting(false)
+            )
+
+            if case .subscription = input {
+                HStack(spacing: 8) {
+                    TextField(loc("Name (optional)"), text: $nameText)
+                        .textFieldStyle(.plain)
+                        .font(.callout)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.primary.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        )
+                    // Custom stays on the Sources page, next to the field it needs.
+                    Picker(loc("Request as"), selection: $requestAs) {
+                        ForEach(SubscriptionRequestProfile.allCases.filter { $0 != .custom }) { option in
+                            Text(loc(option.label)).tag(option)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
 
             if let errorMessage {
-                Text(errorMessage).font(.caption).foregroundStyle(.red)
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+
+            HStack(spacing: 8) {
+                if !isEmpty {
+                    detectionLine
+                }
                 Spacer()
+                if isLoading {
+                    ProgressView().controlSize(.small)
+                }
                 Button(loc("Cancel")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
                 Button(loc("Add")) { Task { await commit() } }
+                    .buttonBorderShape(.capsule)
+                    .glassProminentButton()
                     .keyboardShortcut(.defaultAction)
                     .disabled(input == .unrecognized || isLoading)
             }
         }
-        .padding().frame(width: 480)
+        .padding(18)
+        .frame(width: 460)
+        .onAppear { editorFocused = true }
         .sheet(isPresented: $showScanner) {
             ScannerSheet { scanned in
                 append(scanned)
                 showScanner = false
             }
         }
+    }
+
+    private func sheetIconButton(
+        systemImage: String,
+        title: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 26)
+                .background(Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     /// Live feedback so the user can see the app understood the paste before
@@ -95,16 +167,16 @@ struct AddServerSheet: View {
                   : "\(loc("Servers found")): \(servers.count)",
                   systemImage: "checkmark.circle")
                 .font(.caption).foregroundStyle(.green)
+                .lineLimit(1)
         case .subscription(let url):
             Label("\(loc("Subscription")) · \(URL(string: url)?.host ?? url)",
                   systemImage: "arrow.down.circle")
                 .font(.caption).foregroundStyle(.green)
-        case .unrecognized where text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
-            Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · https://…/sub"))
-                .font(.caption).foregroundStyle(.secondary)
+                .lineLimit(1)
         case .unrecognized:
             Label(loc("Not a link or subscription URL"), systemImage: "exclamationmark.triangle")
                 .font(.caption).foregroundStyle(.orange)
+                .lineLimit(1)
         }
     }
 
@@ -183,8 +255,10 @@ struct ScannerSheet: View {
             Text(loc("Point the camera at a QR code")).font(.headline)
             CameraScannerView { value in onScan(value) }
                 .frame(width: 360, height: 270)
-                .cornerRadius(10)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             Button(loc("Cancel")) { dismiss() }
+                .buttonBorderShape(.capsule)
+                .glassButton()
         }
         .padding(16)
         .frame(width: 400)

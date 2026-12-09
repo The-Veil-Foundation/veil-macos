@@ -271,6 +271,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
         } header: {
@@ -351,11 +352,13 @@ struct SettingsView: View {
                     Button(loc("Remove")) {
                         runHelperTask { TunManager.uninstallHelper() }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassButton().tint(.red)
                 } else {
                     Button(helperStale ? loc("Reinstall") : loc("Install")) {
                         runHelperTask { try TunManager.installHelper() }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassProminentButton()
                 }
             }
@@ -451,12 +454,14 @@ struct SettingsView: View {
                     NSPasteboard.general.setString(hwid, forType: .string)
                     hwidCopied = true
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
                 Button(loc("Regenerate")) {
                     hwid = DeviceID.regenerate()
                     hwidDraft = ""
                     hwidCopied = false
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
             Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
@@ -468,6 +473,7 @@ struct SettingsView: View {
                     .font(.caption.monospaced())
                     .onSubmit { applyManualHwid() }
                 Button(loc("Apply")) { applyManualHwid() }
+                    .buttonBorderShape(.capsule)
                     .glassButton()
                     .disabled(DeviceID.normalizedManual(hwidDraft) == nil)
             }
@@ -514,6 +520,7 @@ struct SettingsView: View {
                     NSPasteboard.general.setString(report, forType: .string)
                     diagnosticsCopied = true
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
         } header: {
