@@ -46,7 +46,7 @@ struct XrayClientApp: App {
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
         }
-        .defaultSize(width: 620, height: 640)
+        .defaultSize(width: 820, height: 640)
 
         Window(loc("About Veil"), id: WindowID.about) {
             AboutWindow()

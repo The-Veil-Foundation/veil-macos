@@ -8,51 +8,122 @@ struct SubscriptionHeader: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
     @Environment(Loc.self) private var loc
+    @Environment(\.compactLayout) private var compact
 
     let subscription: Subscription
     /// How many of its servers the current filter left visible.
     var count: Int
+    /// Fastest measured latency among visible servers in this subscription.
+    var bestLatency: Int? = nil
+
+    @State private var isHovered = false
+    @State private var isRefreshing = false
+    @State private var isMenuHovered = false
+    @State private var noteExpanded = false
+    @State private var isNoteHovered = false
 
     private var isPinned: Bool { subscription.pinned == true }
 
     var body: some View {
-        HStack(spacing: 10) {
-            // The standard disclosure chevron: no invented affordance, and it
-            // turns rather than swapping glyphs.
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(subscription.isCollapsed ? 0 : 90))
-                .animation(.snappy(duration: 0.18), value: subscription.isCollapsed)
-                .frame(width: 16)
+        VStack(alignment: .leading, spacing: 5) {
+            // Title row: chevron, name, count, and right-aligned actions on one
+            // stable baseline so hovering never reflows the note below.
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(subscription.isCollapsed ? 0 : 90))
+                    .animation(.snappy(duration: 0.18), value: subscription.isCollapsed)
+                    .frame(width: 14)
 
-            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
                             .help(loc("Pinned to the top of the list"))
                     }
-                    Text(subscription.name).font(.headline)
+                    Text(subscription.name)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .lineLimit(1)
                     Text(verbatim: "\(count)")
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    if subscription.isCollapsed, let best = bestLatency {
+                        Text(verbatim: "\(best) ms")
+                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .help(loc("Fastest server in this group"))
+                    }
                 }
-                if let note = subscription.note, !note.isEmpty {
-                    Text(note)
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 4) {
+                    if !subscription.isManual {
+                        HeaderIconButton(
+                            systemImage: "arrow.clockwise",
+                            title: loc("Refresh now"),
+                            isBusy: isRefreshing
+                        ) {
+                            Task {
+                                isRefreshing = true
+                                await SubscriptionService.refresh(subscription, into: store)
+                                isRefreshing = false
+                            }
+                        }
+                        .opacity(isHovered || isRefreshing ? 1 : 0)
+                        .allowsHitTesting(isHovered || isRefreshing)
+                    }
+                    HeaderIconButton(
+                        systemImage: "speedometer",
+                        title: loc("Test ping (group)")
+                    ) {
+                        pinger.test(subscription.servers, tunActive: tunActive)
+                    }
+                    .opacity(isHovered ? 1 : 0)
+                    .allowsHitTesting(isHovered)
+
+                    menu
                 }
-                trafficLine
+                .animation(.easeOut(duration: 0.15), value: isHovered)
             }
-            Spacer()
-            menu
+
+            if let note = subscription.note, !note.isEmpty {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        noteExpanded.toggle()
+                    }
+                } label: {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(isNoteHovered ? Color.primary.opacity(0.82) : Color.secondary)
+                        .lineLimit(noteExpanded ? nil : (compact ? 1 : 2))
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { isNoteHovered = $0 }
+                .help(note)
+                .padding(.leading, compact ? 0 : 22)
+            }
+
+            trafficLine
+                .padding(.leading, compact ? 0 : 22)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .contentShape(Rectangle())
-        .onTapGesture { store.toggleCollapsed(id: subscription.id) }
+        .onHover { isHovered = $0 }
+        .onTapGesture {
+            withAnimation(.snappy(duration: 0.2)) {
+                store.toggleCollapsed(id: subscription.id)
+            }
+        }
         // Sources are dragged by their header, which is the only part of a
         // section that is always on screen.
         .draggable(subscription.id.uuidString) {
@@ -119,11 +190,20 @@ struct SubscriptionHeader: View {
             }
         } label: {
             Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isMenuHovered ? .primary : .secondary)
+                .frame(width: 26, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isMenuHovered ? Color.primary.opacity(0.09) : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .menuStyle(.button)
-        .buttonStyle(.accessoryBar)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { isMenuHovered = $0 }
     }
 
     // MARK: - Order
@@ -179,15 +259,60 @@ struct SubscriptionHeader: View {
                 }
                 .font(.caption2).foregroundStyle(.secondary)
                 if let frac = subscription.usageFraction {
-                    ProgressView(value: frac)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: 220)
-                        .tint(frac > 0.9 ? .red : .accentColor)
+                    let clamped = min(max(frac, 0), 1)
+                    let tint: Color = clamped > 0.92 ? .red : (clamped > 0.8 ? .orange : .accentColor)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.08))
+                            Capsule()
+                                .fill(tint)
+                                .frame(width: max(4, geo.size.width * clamped))
+                        }
+                    }
+                    .frame(maxWidth: 200, maxHeight: 3.5)
+                    .padding(.top, 1)
                 }
             }
         } else if let exp = subscription.expiresAt {
             Text(verbatim: "\(loc("Expires")) \(exp.formatted(date: .abbreviated, time: .omitted))")
                 .font(.caption2).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Uniform `26×24` icon button for subscription header quick actions, matching
+/// the ellipsis menu's exact footprint and hover pill.
+private struct HeaderIconButton: View {
+    let systemImage: String
+    let title: String
+    var isBusy: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isBusy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isHovered ? .primary : .secondary)
+                }
+            }
+            .frame(width: 26, height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(0.09) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .onHover { isHovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }

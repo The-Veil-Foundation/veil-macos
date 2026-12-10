@@ -87,13 +87,14 @@ struct SettingsView: View {
     }
 
     @State private var pane: Pane = .general
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         // A sidebar rather than a strip of tabs: nine panes do not fit on a
         // titlebar, and the routing ones used to live in a second window
         // reached by a button, which is one window and one tab strip more than
         // the settings of one app need.
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $pane) {
                 Section {
                     ForEach(Pane.app) { item in row(item) }
@@ -102,14 +103,27 @@ struct SettingsView: View {
                     ForEach(Pane.routingPanes) { item in row(item) }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 168, ideal: 184, max: 220)
+            .navigationSplitViewColumnWidth(184)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
+                .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(loc(pane.title))
+        }
+        .navigationSplitViewStyle(.balanced)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+            }
         }
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
-        .windowTitle(loc("Settings"))
         .onAppear(perform: restorePane)
         .task { await refreshHelperStatus() }
     }
@@ -271,6 +285,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
         } header: {
@@ -351,11 +366,13 @@ struct SettingsView: View {
                     Button(loc("Remove")) {
                         runHelperTask { TunManager.uninstallHelper() }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassButton().tint(.red)
                 } else {
                     Button(helperStale ? loc("Reinstall") : loc("Install")) {
                         runHelperTask { try TunManager.installHelper() }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassProminentButton()
                 }
             }
@@ -451,12 +468,14 @@ struct SettingsView: View {
                     NSPasteboard.general.setString(hwid, forType: .string)
                     hwidCopied = true
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
                 Button(loc("Regenerate")) {
                     hwid = DeviceID.regenerate()
                     hwidDraft = ""
                     hwidCopied = false
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
             Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
@@ -468,6 +487,7 @@ struct SettingsView: View {
                     .font(.caption.monospaced())
                     .onSubmit { applyManualHwid() }
                 Button(loc("Apply")) { applyManualHwid() }
+                    .buttonBorderShape(.capsule)
                     .glassButton()
                     .disabled(DeviceID.normalizedManual(hwidDraft) == nil)
             }
@@ -515,6 +535,7 @@ struct SettingsView: View {
                     NSPasteboard.general.setString(report, forType: .string)
                     diagnosticsCopied = true
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
         } header: {
