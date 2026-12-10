@@ -51,9 +51,13 @@ final class PingTester {
         let boundIndex: UInt32? = nil
         #endif
 
-        let targets = servers.map {
-            ($0.id, $0.allAddresses, $0.port, $0.pingStrategy, $0.sni, $0.alpn)
+        let candidates: [(parentID: UUID, node: ProxyConfig)] = servers.flatMap { server in
+            PingTester.probeCandidates(for: server).map { (server.id, $0) }
         }
+        let targets = candidates.map {
+            ($0.parentID, $0.node.address, $0.node.port, $0.node.pingStrategy, $0.node.sni, $0.node.alpn)
+        }
+        let counts = Dictionary(candidates.map { ($0.parentID, 1) }, uniquingKeysWith: +)
 
         Task.detached(priority: .userInitiated) {
             await withTaskGroup(of: (UUID, Int?).self) { group in
@@ -61,8 +65,7 @@ final class PingTester {
                 var iterator = targets.makeIterator()
 
                 func addNext(_ group: inout TaskGroup<(UUID, Int?)>) {
-                    guard let (id, hosts, port, strategy, sni, alpn) = iterator.next() else { return }
-                    let name = hosts.first ?? ""
+                    guard let (id, name, port, strategy, sni, alpn) = iterator.next() else { return }
                     group.addTask {
                         // Off the tunnel the name has to resolve off it too:
                         // with fake-IP DNS the system answer is an address
@@ -101,15 +104,18 @@ final class PingTester {
                 for _ in 0..<maxConcurrent { addNext(&group) }
 
                 // Batch results to reduce @Observable churn and keep scrolling smooth.
+                var aggregator = BalancerProbeAggregator(counts: counts)
                 var pending: [UUID: Int?] = [:]
                 var lastFlush = DispatchTime.now()
                 let flushIntervalNs: UInt64 = 150_000_000
 
                 while let (id, ms) = await group.next() {
-                    pending[id] = ms
+                    if let update = aggregator.record(parentID: id, latency: ms) {
+                        pending[id] = update
+                    }
                     addNext(&group)
                     let now = DispatchTime.now()
-                    if now.uptimeNanoseconds - lastFlush.uptimeNanoseconds >= flushIntervalNs {
+                    if !pending.isEmpty && now.uptimeNanoseconds - lastFlush.uptimeNanoseconds >= flushIntervalNs {
                         let snapshot = pending
                         pending.removeAll()
                         lastFlush = now
@@ -146,6 +152,31 @@ final class PingTester {
         resultGeneration = UUID()
         results.removeAll()
         testing.removeAll()
+    }
+
+    /// Returns up to `limit` evenly distributed candidate nodes to probe for
+    /// `server`. Plain servers return `[server]`; balancers return a spread
+    /// sample across `[server] + alternates` so one dead first member does not
+    /// mark the whole balancer as timed out.
+    nonisolated static func probeCandidates(for server: ProxyConfig, limit: Int = 8) -> [ProxyConfig] {
+        var own = server
+        own.alternates = nil
+        guard let alternates = server.alternates, !alternates.isEmpty else {
+            return [own]
+        }
+        let all = [own] + alternates.map { alt in
+            var copy = alt
+            copy.alternates = nil
+            return copy
+        }
+        guard all.count > limit, limit > 1 else { return Array(all.prefix(max(1, limit))) }
+        var picked: [ProxyConfig] = []
+        picked.reserveCapacity(limit)
+        for i in 0..<limit {
+            let index = i * (all.count - 1) / (limit - 1)
+            picked.append(all[index])
+        }
+        return picked
     }
 
     // MARK: - Low-level TCP connect timing
@@ -381,5 +412,36 @@ final class PingTester {
         guard replySeq == seq else { return nil }
 
         return elapsedMs(from: start)
+    }
+}
+
+/// Aggregates probe results when a balancer entry fans out into multiple
+/// candidate nodes. Reports the first reachable latency immediately, lowers it
+/// whenever a faster member replies, and only emits `nil` (timeout) once every
+/// candidate for that parent ID has failed.
+struct BalancerProbeAggregator: Sendable {
+    private var remaining: [UUID: Int]
+    private var best: [UUID: Int] = [:]
+
+    init(counts: [UUID: Int]) {
+        self.remaining = counts
+    }
+
+    /// Records one candidate's result. Returns `.some(ms)` when the UI should
+    /// update with a latency, `.some(nil)` when all candidates failed, or `nil`
+    /// when no UI update is needed.
+    mutating func record(parentID: UUID, latency: Int?) -> Int?? {
+        remaining[parentID] = max(0, (remaining[parentID] ?? 1) - 1)
+        if let ms = latency {
+            if best[parentID].map({ ms < $0 }) ?? true {
+                best[parentID] = ms
+                return .some(ms)
+            }
+            return nil
+        }
+        if (remaining[parentID] ?? 0) == 0, best[parentID] == nil {
+            return .some(nil)
+        }
+        return nil
     }
 }

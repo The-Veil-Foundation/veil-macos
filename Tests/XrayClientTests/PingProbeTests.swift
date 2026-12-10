@@ -110,6 +110,36 @@ final class PingProbeTests: XCTestCase {
         settings.pingURL = "https://cp.cloudflare.com/"
         XCTAssertEqual(settings.effectivePingURL.host, "cp.cloudflare.com")
     }
+
+    func testProbeCandidatesSpreadAcrossLargeBalancer() {
+        var head = ProxyConfig(name: "Auto", proto: .vless, address: "node-0.example.com", port: 443)
+        head.alternates = (1..<44).map { i in
+            ProxyConfig(name: "Alt \(i)", proto: .vless, address: "node-\(i).example.com", port: 443)
+        }
+
+        let sampled = PingTester.probeCandidates(for: head, limit: 8)
+        XCTAssertEqual(sampled.count, 8)
+        XCTAssertEqual(sampled.first?.address, "node-0.example.com")
+        XCTAssertEqual(sampled.last?.address, "node-43.example.com")
+        XCTAssertTrue(sampled.allSatisfy { !$0.isBalancer })
+    }
+
+    func testBalancerAggregatorReportsBestLatencyAndOnlyTimesOutWhenAllFail() {
+        let aliveID = UUID()
+        let deadID = UUID()
+        var agg = BalancerProbeAggregator(counts: [aliveID: 3, deadID: 2])
+
+        // First member of alive balancer fails: must not emit timeout yet.
+        XCTAssertEqual(agg.record(parentID: aliveID, latency: nil), nil)
+        // Second member responds: emit immediately.
+        XCTAssertEqual(agg.record(parentID: aliveID, latency: 320), .some(320))
+        // Third member responds faster: lower the latency.
+        XCTAssertEqual(agg.record(parentID: aliveID, latency: 180), .some(180))
+
+        // Dead balancer: first failure waits, second failure emits timeout.
+        XCTAssertEqual(agg.record(parentID: deadID, latency: nil), nil)
+        XCTAssertEqual(agg.record(parentID: deadID, latency: nil), .some(nil))
+    }
 }
 
 /// End to end: a local Shadowsocks server stands in for a node, and the probe
