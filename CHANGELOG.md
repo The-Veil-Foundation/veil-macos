@@ -3,6 +3,37 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.16.1] — 2026-12-10
+
+### Added
+
+- Add a `Show country filter chips` setting under Settings → General → Server
+  list so parsed country chips can be hidden independently while auto-tags are
+  enabled.
+
+### Changed
+
+- Replace the multi-row filter chips bar with a single horizontally scrollable
+  row and replace the Connection / Sources segmented control with a Liquid
+  Glass capsule switch.
+- Refresh the Sources screen and node editor sheet with inset cards, capsule
+  glass controls, a compact horizontal source picker, and live drag-and-drop
+  reordering.
+- Upgrade drag-and-drop on the main server list with rich card previews and
+  drop-target insertion indicators.
+
+### Fixed
+
+- Sample up to 8 evenly distributed members when pinging balancer entries
+  (across both proxy and direct ping modes) instead of probing only the first
+  node, fixing false timeouts when the first member of a working balancer is
+  unreachable.
+- Render Markdown headings, wrapped bullet lists, and code blocks cleanly in
+  the Software Update release notes instead of showing literal `###` and `-`
+  markers.
+- Fix a brief empty state when switching sources (such as opening Manual right
+  after duplicating a server) and select Manual immediately after duplicating.
+
 ## [1.16.0] — 2026-12-10
 
 ### Added
