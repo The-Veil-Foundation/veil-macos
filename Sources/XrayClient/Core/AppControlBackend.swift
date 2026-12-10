@@ -120,7 +120,7 @@ final class AppControlBackend: ControlBackend {
     func log() -> String { connection.logs }
 
     func diagnostics() -> String {
-        Diagnostics.report(store: store, logText: connection.logs)
+        Diagnostics.report(store: store, connection: connection, logText: connection.logs)
     }
 
     /// What the Apply now button does: hand the edited settings to the live

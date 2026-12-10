@@ -509,6 +509,7 @@ struct SettingsView: View {
                 Spacer()
                 Button(diagnosticsCopied ? loc("Copied") : loc("Copy")) {
                     let report = Diagnostics.report(store: store,
+                                                    connection: connection,
                                                     logText: connection.logs)
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(report, forType: .string)
