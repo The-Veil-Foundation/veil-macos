@@ -18,6 +18,7 @@ final class PingTester {
     /// Server ids currently being tested.
     private(set) var testing: Set<UUID> = []
     private var resultGeneration = UUID()
+    private var activeTasks: [UUID: Task<Void, Never>] = [:]
 
     /// How servers are measured. The list keeps this in step with the setting.
     var mode: PingMode = .proxyGet
@@ -39,10 +40,12 @@ final class PingTester {
             let request = ProxyProbe.Request(url: url, method: mode.httpMethod,
                                              timeout: max(timeout, 5),
                                              interface: physical?.name)
-            Task.detached(priority: .userInitiated) {
+            let taskID = UUID()
+            activeTasks[taskID] = Task.detached(priority: .userInitiated) {
                 await ProxyProbe.measure(servers, request: request) { batch in
                     await self.applyResults(batch, mode: mode, generation: generation)
                 }
+                await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
             }
             return
         }
@@ -59,12 +62,14 @@ final class PingTester {
         }
         let counts = Dictionary(candidates.map { ($0.parentID, 1) }, uniquingKeysWith: +)
 
-        Task.detached(priority: .userInitiated) {
+        let taskID = UUID()
+        activeTasks[taskID] = Task.detached(priority: .userInitiated) {
             await withTaskGroup(of: (UUID, Int?).self) { group in
                 let maxConcurrent = 16
                 var iterator = targets.makeIterator()
 
                 func addNext(_ group: inout TaskGroup<(UUID, Int?)>) {
+                    guard !Task.isCancelled else { return }
                     guard let (id, name, port, strategy, sni, alpn) = iterator.next() else { return }
                     group.addTask {
                         // Off the tunnel the name has to resolve off it too:
@@ -126,6 +131,7 @@ final class PingTester {
                     await self.applyResults(pending, mode: mode, generation: generation)
                 }
             }
+            await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
         }
     }
 
@@ -150,6 +156,8 @@ final class PingTester {
 
     func clear() {
         resultGeneration = UUID()
+        for task in activeTasks.values { task.cancel() }
+        activeTasks.removeAll()
         results.removeAll()
         testing.removeAll()
     }
