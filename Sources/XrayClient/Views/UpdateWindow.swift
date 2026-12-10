@@ -282,13 +282,13 @@ struct UpdateWindow: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: "\(loc("What's New in Veil")) \(release.version)")
                     .font(.title3).bold()
-                Text(markdown(release.notes))
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                ReleaseNotesMarkdownView(
+                    source: release.notes,
+                    emptyFallback: loc("No release notes.")
+                )
                 Link(loc("View full changelog"), destination: release.pageURL)
                     .font(.callout)
-                    .padding(.top, 2)
+                    .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -298,17 +298,6 @@ struct UpdateWindow: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-    }
-
-    /// Release bodies are Markdown as published on GitHub; anything the parser
-    /// rejects is shown as written rather than dropped.
-    private func markdown(_ source: String) -> AttributedString {
-        let text = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return AttributedString(loc("No release notes.")) }
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options))
-            ?? AttributedString(text)
     }
 
     // MARK: - Download in progress
@@ -426,5 +415,181 @@ extension View {
         } else {
             self.background(Color(nsColor: .textBackgroundColor))
         }
+    }
+}
+
+// MARK: - Block-level release notes Markdown
+
+/// Lightweight block parser for GitHub / CHANGELOG.md release notes.
+///
+/// SwiftUI's `AttributedString(markdown:)` only interprets inline syntax
+/// (bold, italic, code spans, links) and leaves headings (`### Added`) and
+/// bullet lists (`- ...`) as raw text. Splitting blocks first lets each
+/// heading, wrapped list item, paragraph and fenced code block render with
+/// proper hierarchy while keeping inline Markdown intact inside every block.
+enum ReleaseNotesMarkdown {
+    enum Block: Equatable {
+        case heading(level: Int, text: String)
+        case bullet(String)
+        case paragraph(String)
+        case codeBlock(String)
+    }
+
+    static func parse(_ source: String) -> [Block] {
+        let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var blocks: [Block] = []
+        var i = 0
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            if trimmed.isEmpty {
+                i += 1
+                continue
+            }
+
+            if trimmed.hasPrefix("```") {
+                var codeLines: [String] = []
+                i += 1
+                while i < lines.count && !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                    codeLines.append(lines[i])
+                    i += 1
+                }
+                if i < lines.count { i += 1 }
+                blocks.append(.codeBlock(codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            if let heading = parseHeading(trimmed) {
+                blocks.append(.heading(level: heading.level, text: heading.text))
+                i += 1
+                continue
+            }
+
+            if let first = parseBullet(trimmed) {
+                var parts = [first]
+                i += 1
+                while i < lines.count {
+                    let next = lines[i]
+                    let nextTrimmed = next.trimmingCharacters(in: .whitespaces)
+                    if nextTrimmed.isEmpty
+                        || nextTrimmed.hasPrefix("```")
+                        || parseHeading(nextTrimmed) != nil
+                        || parseBullet(nextTrimmed) != nil {
+                        break
+                    }
+                    parts.append(nextTrimmed)
+                    i += 1
+                }
+                blocks.append(.bullet(parts.joined(separator: " ")))
+                continue
+            }
+
+            var parts = [trimmed]
+            i += 1
+            while i < lines.count {
+                let next = lines[i]
+                let nextTrimmed = next.trimmingCharacters(in: .whitespaces)
+                if nextTrimmed.isEmpty
+                    || nextTrimmed.hasPrefix("```")
+                    || parseHeading(nextTrimmed) != nil
+                    || parseBullet(nextTrimmed) != nil {
+                    break
+                }
+                parts.append(nextTrimmed)
+                i += 1
+            }
+            blocks.append(.paragraph(parts.joined(separator: " ")))
+        }
+
+        return blocks
+    }
+
+    private static func parseHeading(_ trimmed: String) -> (level: Int, text: String)? {
+        let hashes = trimmed.prefix(while: { $0 == "#" })
+        guard (1...6).contains(hashes.count) else { return nil }
+        let after = trimmed.dropFirst(hashes.count)
+        guard after.first == " " else { return nil }
+        let title = after.dropFirst().trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { return nil }
+        return (hashes.count, title)
+    }
+
+    private static func parseBullet(_ trimmed: String) -> String? {
+        for marker in ["- ", "* ", "+ "] {
+            if trimmed.hasPrefix(marker) {
+                let content = trimmed.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
+                return content.isEmpty ? nil : content
+            }
+        }
+        return nil
+    }
+}
+
+private struct ReleaseNotesMarkdownView: View {
+    let source: String
+    let emptyFallback: String
+
+    private var blocks: [ReleaseNotesMarkdown.Block] {
+        ReleaseNotesMarkdown.parse(source)
+    }
+
+    var body: some View {
+        if blocks.isEmpty {
+            Text(emptyFallback)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                    blockView(block, isFirst: index == 0)
+                }
+            }
+            .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: ReleaseNotesMarkdown.Block, isFirst: Bool) -> some View {
+        switch block {
+        case .heading(let level, let text):
+            Text(inlineMarkdown(text))
+                .font(level <= 2 ? .headline : .subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.top, isFirst ? 2 : 8)
+                .fixedSize(horizontal: false, vertical: true)
+        case .bullet(let text):
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(verbatim: "•")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(inlineMarkdown(text))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 2)
+        case .paragraph(let text):
+            Text(inlineMarkdown(text))
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        case .codeBlock(let code):
+            Text(verbatim: code)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func inlineMarkdown(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options))
+            ?? AttributedString(text)
     }
 }
