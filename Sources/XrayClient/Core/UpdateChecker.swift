@@ -18,6 +18,27 @@ final class UpdateChecker {
     /// `owner/repo` the releases are published from.
     nonisolated static let repository = "The-Veil-Foundation/veil-macos"
 
+    /// Edge-cached update proxy (see `worker/`). Keeps users behind shared VPN
+    /// exit IPs from hitting GitHub's 60 req/hr limit and records only
+    /// anonymous `(version, macOS major, arch)` counts — no IP or device ID.
+    /// Falls back directly to the GitHub Releases API if unreachable.
+    nonisolated static let proxyLatestURL = URL(string: "https://veil-updates.faustyu.xyz/latest")!
+    nonisolated static var githubLatestURL: URL {
+        URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    }
+
+    /// Minimal, non-identifying User-Agent sent on update checks:
+    /// `Veil/<version> (macOS <major>; <arch>)`.
+    nonisolated static var updateUserAgent: String {
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        #if arch(x86_64)
+        let arch = "x86_64"
+        #else
+        let arch = "arm64"
+        #endif
+        return "Veil/\(AppVersion.current) (macOS \(major); \(arch))"
+    }
+
     /// The asset `release.yml` attaches to every tag. The Intel archive carries
     /// its architecture in the name, and the updater has to fetch the build it
     /// can actually run: installing the arm64 app on an Intel Mac produces
@@ -164,18 +185,11 @@ final class UpdateChecker {
 
     /// The newest release, or nil when it is not newer than what is running.
     private func fetchLatest() async throws -> Release? {
-        var request = URLRequest(
-            url: URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest")!)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue(DeviceInfo.defaultUserAgent, forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 20
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw UpdateError.network("No response from GitHub")
-        }
-        guard http.statusCode == 200 else {
-            throw UpdateError.network("GitHub answered \(http.statusCode)")
+        let data: Data
+        if let proxied = try? await fetchLatestData(from: Self.proxyLatestURL, timeout: 10) {
+            data = proxied
+        } else {
+            data = try await fetchLatestData(from: Self.githubLatestURL, timeout: 20)
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw UpdateError.network("Unreadable answer from GitHub")
@@ -208,6 +222,22 @@ final class UpdateChecker {
                        sha256: UpdateIntegrity.expectedDigest(from: asset["digest"] as? String),
                        pageURL: page,
                        publishedAt: published)
+    }
+
+    private func fetchLatestData(from url: URL, timeout: TimeInterval) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue(Self.updateUserAgent, forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = timeout
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw UpdateError.network("No response from update server")
+        }
+        guard http.statusCode == 200 else {
+            throw UpdateError.network("Update server answered \(http.statusCode)")
+        }
+        return data
     }
 
     // MARK: - Downloading
