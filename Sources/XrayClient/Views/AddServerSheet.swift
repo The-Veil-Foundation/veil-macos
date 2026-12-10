@@ -17,8 +17,27 @@ struct AddServerSheet: View {
     @State private var errorMessage: String?
     @State private var showScanner = false
     @State private var requestAs: SubscriptionRequestProfile = .automatic
+    @State private var httpRoleOverride: HTTPInputRole?
 
-    private var input: AddInput { AddInputClassifier.classify(text) }
+    private var ambiguousHTTP: String? { AddInputClassifier.ambiguousHTTPURL(text) }
+    private var autoInput: AddInput { AddInputClassifier.classify(text) }
+    private var input: AddInput {
+        AddInputClassifier.classify(text, httpPreference: httpRoleOverride)
+    }
+
+    private var httpRoleBinding: Binding<HTTPInputRole> {
+        Binding(
+            get: {
+                if let httpRoleOverride { return httpRoleOverride }
+                if case .servers = autoInput { return .proxy }
+                return .subscription
+            },
+            set: {
+                httpRoleOverride = $0
+                errorMessage = nil
+            }
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -30,6 +49,20 @@ struct AddServerSheet: View {
                 .font(.system(.body, design: .monospaced))
                 .frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.3)))
+                .onChange(of: text) { _, _ in
+                    httpRoleOverride = nil
+                    errorMessage = nil
+                }
+
+            if ambiguousHTTP != nil {
+                Picker("", selection: httpRoleBinding) {
+                    Text(loc("Subscription")).tag(HTTPInputRole.subscription)
+                    Text(loc("Proxy")).tag(HTTPInputRole.proxy)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
 
             if case .subscription = input {
                 TextField(loc("Name (optional)"), text: $nameText)
@@ -100,7 +133,7 @@ struct AddServerSheet: View {
                   systemImage: "arrow.down.circle")
                 .font(.caption).foregroundStyle(.green)
         case .unrecognized where text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
-            Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · https://…/sub"))
+            Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub"))
                 .font(.caption).foregroundStyle(.secondary)
         case .unrecognized:
             Label(loc("Not a link or subscription URL"), systemImage: "exclamationmark.triangle")

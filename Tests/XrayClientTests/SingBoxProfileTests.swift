@@ -379,6 +379,43 @@ final class SingBoxProfileTests: XCTestCase {
         try assertCoreAccepts(profile, binary: binary)
     }
 
+    func testSocksTLSNeedsXrayBridgeWhilePlainSocksAndHTTPDoNot() {
+        var socksTLS = ProxyConfig(name: "st", proto: .socks, address: "1.2.3.4", port: 1080)
+        socksTLS.security = .tls
+        XCTAssertTrue(SingBoxOutbound.needsXrayBridge(socksTLS))
+
+        let socksPlain = ProxyConfig(name: "s", proto: .socks, address: "1.2.3.4", port: 1080)
+        XCTAssertFalse(SingBoxOutbound.needsXrayBridge(socksPlain))
+
+        var https = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls
+        XCTAssertFalse(SingBoxOutbound.needsXrayBridge(https))
+    }
+
+    func testProfileWithSocksAndHTTPPassesSingBoxCheck() throws {
+        guard let binary = Self.singBoxBinary else {
+            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
+        }
+        var s5 = ProxyConfig(name: "S5", proto: .socks, address: "1.2.3.4", port: 1080)
+        s5.username = "u"; s5.password = "p"
+        var s4 = ProxyConfig(name: "S4", proto: .socks, address: "2.2.2.2", port: 1080)
+        s4.socksVersion = "4"
+        let http = ProxyConfig(name: "HTTP", proto: .http, address: "3.3.3.3", port: 8080)
+        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls; https.sni = "proxy.example.com"
+        https.username = "u"; https.password = "p"
+
+        var profile = SingBoxProfile()
+        profile.servers = [s5, s4, http, https]
+        profile.defaultTarget = .server(s5.id)
+        profile.rules = [
+            RoutingRule(name: "S4", target: .server(s4.id), domains: ["a.example"]),
+            RoutingRule(name: "HTTP", target: .server(http.id), domains: ["b.example"]),
+            RoutingRule(name: "HTTPS", target: .server(https.id), domains: ["c.example"])
+        ]
+        try assertCoreAccepts(profile, binary: binary)
+    }
+
     func testCustomLANRuleKeepsTheIPv4GatewayExcluded() throws {
         var input = ProfileAssembler.Input()
         let node = reality("DE")

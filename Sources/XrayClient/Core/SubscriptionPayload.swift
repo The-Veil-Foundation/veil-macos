@@ -374,6 +374,29 @@ enum SubscriptionPayloadParser {
             case .hysteria2, .tuic, .anytls:
                 // Not Xray protocols; a config claiming them is malformed.
                 continue
+            case .socks, .http:
+                if let servers = settings["servers"] as? [[String: Any]] {
+                    for peer in servers {
+                        guard let address = peer["address"] as? String,
+                              let port = intValue(peer["port"]) else { continue }
+                        var config = ProxyConfig(name: tag, proto: proto,
+                                                 address: address, port: port)
+                        if let user = (peer["users"] as? [[String: Any]])?.first {
+                            config.username = nonEmpty(user["user"] as? String)
+                            config.password = nonEmpty(user["pass"] as? String)
+                        }
+                        applyStream(stream, to: &config)
+                        result.append(config)
+                    }
+                } else if let address = settings["address"] as? String,
+                          let port = intValue(settings["port"]) {
+                    var config = ProxyConfig(name: tag, proto: proto,
+                                             address: address, port: port)
+                    config.username = nonEmpty(settings["user"] as? String)
+                    config.password = nonEmpty(settings["pass"] as? String)
+                    applyStream(stream, to: &config)
+                    result.append(config)
+                }
             }
         }
         return result
@@ -452,6 +475,7 @@ enum SubscriptionPayloadParser {
 
             var config = ProxyConfig(name: tag, proto: proto, address: address, port: port)
             config.uuid = nonEmpty(outbound["uuid"] as? String)
+            config.username = nonEmpty(outbound["username"] as? String)
             config.password = nonEmpty(outbound["password"] as? String)
             config.method = nonEmpty(outbound["method"] as? String)
             config.flow = nonEmpty(outbound["flow"] as? String)
@@ -460,6 +484,12 @@ enum SubscriptionPayloadParser {
             config.udpRelayMode = nonEmpty(outbound["udp_relay_mode"] as? String)
             config.upMbps = intValue(outbound["up_mbps"])
             config.downMbps = intValue(outbound["down_mbps"])
+            if proto == .socks {
+                config.socksVersion = nonEmpty(outbound["version"] as? String)
+            }
+            if proto == .http {
+                config.path = nonEmpty(outbound["path"] as? String)
+            }
 
             if let obfs = outbound["obfs"] as? [String: Any] {
                 config.obfs = nonEmpty(obfs["type"] as? String)
@@ -528,7 +558,12 @@ enum SubscriptionPayloadParser {
     }
 
     private static func defaultPort(_ proto: ProxyProtocol) -> Int {
-        proto == .wireguard ? 51820 : 443
+        switch proto {
+        case .wireguard: return 51820
+        case .socks:     return 1080
+        case .http:      return 8080
+        default:         return 443
+        }
     }
 
     // MARK: - Declared groups
