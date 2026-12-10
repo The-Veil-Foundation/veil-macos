@@ -140,6 +140,9 @@ final class ControlServer {
     private(set) var isRunning = false
     private(set) var lastError: String?
     private(set) var path = ""
+    /// False in a secondary Veil instance so it never steals or unlinks the
+    /// primary instance's `mcp.sock`.
+    var ownsSocket = true
 
     var onLog: ((String) -> Void)?
 
@@ -189,6 +192,7 @@ final class ControlServer {
 
     /// Listens while AI access is allowed, and not at all under No AI.
     func sync(settings: AppSettings, store: ServerStore, connection: ConnectionManager) {
+        guard ownsSocket else { return }
         guard !settings.noAI else {
             stop()
             // A quit does not run `stop`, so an earlier session may have left

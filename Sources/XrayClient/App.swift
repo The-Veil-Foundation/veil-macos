@@ -80,6 +80,8 @@ struct XrayClientApp: App {
         control.onLog = { [weak connection] line in
             connection?.appendLog(line)
         }
+        let isPrimary = appDelegate.instanceLock.acquire()
+        control.ownsSocket = isPrimary
         control.sync(settings: store.settings, store: store, connection: connection)
         // The HTTP API and its bearer token are gone; the socket needs neither.
         _ = Keychain.remove(account: KeychainAccount.legacyAPIToken)
@@ -98,17 +100,25 @@ struct XrayClientApp: App {
         // in place (which kills internet). Three XPC round trips, so off the
         // main thread — and auto-connect waits for it, or the cleanup could
         // tear down the tunnel it had just brought up.
-        let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
-        Task {
-            await ConnectionManager.onTransport {
-                // Put back proxy settings a crash left pointing at a dead port
-                // before anything tries to use the network.
-                SystemProxy.restoreAfterCrash()
-                TunManager.emergencyCleanup()
+        //
+        // Only the primary instance touches machine-wide state: a second Veil
+        // launched beside a live one would otherwise mistake the running
+        // connection for crash leftovers and tear it down.
+        if isPrimary {
+            let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
+            Task {
+                await ConnectionManager.onTransport {
+                    // Put back proxy settings a crash left pointing at a dead port
+                    // before anything tries to use the network.
+                    SystemProxy.restoreAfterCrash()
+                    TunManager.emergencyCleanup()
+                }
+                if let server = store.server(withID: autoConnectID), !connection.isConnected {
+                    connection.connect(to: server)
+                }
             }
-            if let server = store.server(withID: autoConnectID), !connection.isConnected {
-                connection.connect(to: server)
-            }
+        } else {
+            connection.appendLog("[info] another Veil instance is running — skipping crash cleanup and auto-connect\n")
         }
         SubscriptionFetcher.purgeLegacyCache()
         Task { await SubscriptionService.refreshDue(store) }
@@ -263,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var connection: ConnectionManager?
     /// Set once the first window has run the start-up work.
     var didStartUp = false
+    let instanceLock = InstanceLock()
     var refreshScheduler: NSBackgroundActivityScheduler?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -278,7 +289,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // process does, or the machine is left pointing at a dead proxy.
         ConnectionManager.waitForTransport()
         store?.flushPendingSave()
-        // Belt-and-suspenders: ensure any orphaned tunnel is torn down.
-        TunManager.emergencyCleanup()
+        if instanceLock.isPrimary {
+            // Belt-and-suspenders: ensure any orphaned tunnel is torn down.
+            TunManager.emergencyCleanup()
+            instanceLock.release()
+        }
     }
 }
