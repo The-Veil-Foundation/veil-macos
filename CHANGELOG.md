@@ -29,6 +29,9 @@ All notable changes to Veil are recorded here. Versions follow
   GUI process owns no child cores, stretch the healthy watchdog interval to 3m
   (5m in Low Power Mode), increase derived balancer probe intervals from 1m to
   3m, and set a 10m `idle_timeout` on sing-box `urltest` groups.
+- Move UI translations from a Swift table into standard `.lproj` resource
+  bundles and allow `swift run XrayClient` to open the GUI directly during
+  development.
 
 ### Fixed
 

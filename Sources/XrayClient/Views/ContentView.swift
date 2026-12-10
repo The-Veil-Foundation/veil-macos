@@ -125,6 +125,11 @@ struct ContentView: View {
             pingAllIfUntested()
         }
         .task { await refreshHelperStaleness() }
+        .onChange(of: connection.isConnected) { _, connected in
+            if connected && helperStale {
+                helperStale = false
+            }
+        }
     }
 
     // MARK: - Stale helper
