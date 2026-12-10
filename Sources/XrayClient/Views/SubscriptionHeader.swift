@@ -21,6 +21,7 @@ struct SubscriptionHeader: View {
     @State private var isMenuHovered = false
     @State private var noteExpanded = false
     @State private var isNoteHovered = false
+    @State private var isDropTargeted = false
 
     private var isPinned: Bool { subscription.pinned == true }
 
@@ -124,13 +125,57 @@ struct SubscriptionHeader: View {
                 store.toggleCollapsed(id: subscription.id)
             }
         }
+        .background(isDropTargeted ? Color.accentColor.opacity(0.08) : .clear)
+        .overlay(alignment: .top) {
+            if isDropTargeted {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 2.5)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 1)
+                    .allowsHitTesting(false)
+            }
+        }
         // Sources are dragged by their header, which is the only part of a
         // section that is always on screen.
         .draggable(subscription.id.uuidString) {
-            Label(subscription.name, systemImage: "square.stack.3d.up").padding(6)
+            HStack(spacing: 8) {
+                Image(systemName: subscription.isManual ? "tray" : "square.stack.3d.up")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                Text(subscription.name)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(verbatim: "\(count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 0.75)
+            )
         }
         .dropDestination(for: String.self) { items, _ in
-            move(items.compactMap(UUID.init(uuidString:)))
+            withAnimation(.snappy(duration: 0.2)) {
+                move(items.compactMap(UUID.init(uuidString:)))
+            }
+        } isTargeted: { targeted in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isDropTargeted = targeted
+            }
         }
     }
 
