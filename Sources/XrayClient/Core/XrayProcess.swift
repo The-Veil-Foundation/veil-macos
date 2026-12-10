@@ -20,6 +20,7 @@ enum ResourceBundle {
         var candidates = [
             Bundle.main.resourceURL,
             Bundle(for: BundleFinder.self).resourceURL,
+            Bundle(for: BundleFinder.self).bundleURL.deletingLastPathComponent(),
             Bundle.main.bundleURL,
         ]
 

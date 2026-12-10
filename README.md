@@ -148,8 +148,9 @@ Scripts/fetch-tun2socks.sh
 Scripts/run-app.sh release   # build, package into Veil.app, launch
 ```
 
-> A plain `swift run` shows no window — macOS needs the `.app` bundle that `run-app.sh`
-> assembles (Info.plist, icon, ad-hoc codesign).
+> `swift run XrayClient` launches the window directly for quick UI/System Proxy development,
+> while `run-app.sh` builds the full `Veil.app` bundle needed for TUN, camera QR,
+> notifications, the app icon, and Liquid Glass styling.
 
 ```bash
 swift test
