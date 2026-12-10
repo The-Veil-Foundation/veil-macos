@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The second mode of the main window: where servers come from, rather than
 /// which one is in use.
@@ -11,9 +12,12 @@ import SwiftUI
 struct SourcesView: View {
     @Environment(ServerStore.self) private var store
     @Environment(Loc.self) private var loc
+    @Environment(\.compactLayout) private var compact
 
     @State private var selectedSourceID: UUID?
     @State private var selectedServer: ProxyConfig?
+    @State private var refreshingID: UUID?
+    @State private var draggingSourceID: UUID?
     /// Custom User-Agents being typed, by subscription, until Return.
     @State private var agentDraft: [UUID: String] = [:]
 
@@ -24,57 +28,146 @@ struct SourcesView: View {
     }
 
     var body: some View {
-        HSplitView {
-            sourceList
-                .frame(minWidth: 200, idealWidth: 240, maxWidth: 320)
-            detail
-                .frame(minWidth: 340, maxWidth: .infinity)
+        Group {
+            if sources.isEmpty {
+                emptyState
+            } else if compact {
+                VStack(spacing: 8) {
+                    compactSourcePicker
+                    detail
+                }
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    sourceSidebar
+                        .frame(width: 224)
+                    detail
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+            }
         }
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(item: $selectedServer) { server in
             NodeEditorSheet(server: server,
-                            isEditable: selectedSource?.isManual == true)
+                            isEditable: selectedSource?.isManual == true) { manualID in
+                if let manualID { selectedSourceID = manualID }
+            }
         }
     }
 
-    // MARK: - Sources
+    // MARK: - Empty state
 
-    private var sourceList: some View {
-        List(selection: $selectedSourceID) {
-            ForEach(sources) { source in
-                HStack(spacing: 6) {
-                    Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(source.name).lineLimit(1)
-                        Text(String(format: loc("%d servers"), source.servers.count))
-                            .font(.caption2).foregroundStyle(.secondary)
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "tray")
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(loc("No sources yet"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Source sidebar & compact picker
+
+    private var sourceSidebar: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(sources) { source in
+                    let countText = String(format: loc("%d servers"), source.servers.count)
+                    SourceSidebarRow(
+                        source: source,
+                        isSelected: selectedSource?.id == source.id,
+                        countText: countText,
+                        onSelect: { selectedSourceID = source.id }
+                    )
+                    .opacity(draggingSourceID == source.id ? 0.35 : 1)
+                    .onDrag {
+                        draggingSourceID = source.id
+                        return NSItemProvider(object: source.id.uuidString as NSString)
+                    } preview: {
+                        SourceSidebarDragPreview(source: source, countText: countText)
                     }
-                    Spacer()
-                    if source.pinned == true {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                .tag(source.id)
-                .contextMenu {
-                    Button(source.pinned == true ? loc("Unpin") : loc("Pin")) {
-                        store.togglePinned(subscriptionID: source.id)
-                    }
-                    Button(loc("Make a fastest-node group")) { makeAutoGroup(for: source) }
-                        .help(loc("One group over this source, re-measured as it changes."))
-                    if !source.isManual {
-                        Button(loc("Refresh now")) {
-                            Task { await SubscriptionService.refresh(source, into: store) }
-                        }
-                        Button(loc("Copy subscription link")) { copyURL(of: source) }
-                        Divider()
-                        Button(loc("Remove"), role: .destructive) {
-                            store.removeSubscription(id: source.id)
-                        }
-                    }
+                    .onDrop(
+                        of: [.plainText],
+                        delegate: SourceReorderDropDelegate(
+                            targetID: source.id,
+                            draggingID: $draggingSourceID,
+                            store: store
+                        )
+                    )
+                    .contextMenu { sourceContextMenu(for: source) }
                 }
             }
-            .onMove { from, to in store.moveSubscriptions(fromOffsets: from, toOffset: to) }
+            .padding(6)
+            .animation(.snappy(duration: 0.2), value: sources.map(\.id))
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+        .padding(.bottom, 10)
+    }
+
+    private var compactSourcePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(sources) { source in
+                    let isSelected = selectedSource?.id == source.id
+                    Button { selectedSourceID = source.id } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
+                                .font(.system(size: 11))
+                            Text(source.name)
+                                .font(.caption.weight(isSelected ? .semibold : .regular))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isSelected ? Color.primary : .secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill(isSelected
+                                ? Color.accentColor.opacity(0.22)
+                                : Color.primary.opacity(0.055))
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                isSelected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                                lineWidth: 0.5
+                            )
+                        )
+                        .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { sourceContextMenu(for: source) }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+        }
+    }
+
+    @ViewBuilder
+    private func sourceContextMenu(for source: Subscription) -> some View {
+        Button(source.pinned == true ? loc("Unpin") : loc("Pin")) {
+            store.togglePinned(subscriptionID: source.id)
+        }
+        Button(loc("Make a fastest-node group")) { makeAutoGroup(for: source) }
+            .help(loc("One group over this source, re-measured as it changes."))
+        if !source.isManual {
+            Button(loc("Refresh now")) { refresh(source) }
+            Button(loc("Copy subscription link")) { copyURL(of: source) }
+            Divider()
+            Button(loc("Remove"), role: .destructive) {
+                store.removeSubscription(id: source.id)
+            }
         }
     }
 
@@ -84,38 +177,60 @@ struct SourcesView: View {
     private var detail: some View {
         if let source = selectedSource {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    sourceSummary(source)
-                    Divider()
-                    nodeList(source)
+                VStack(alignment: .leading, spacing: 10) {
+                    sourceSummaryCard(source)
+                    nodeListCard(source)
                 }
-                .padding(16)
+                .padding(.horizontal, compact ? 12 : 0)
+                .padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(source.id)
         } else {
-            VStack(spacing: 8) {
-                Image(systemName: "tray").font(.largeTitle).foregroundStyle(.tertiary)
-                Text(loc("No sources yet")).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            emptyState
         }
     }
 
-    private func sourceSummary(_ source: Subscription) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(source.name).font(.title3).bold()
-                Spacer()
-                Button(loc("Make a fastest-node group")) { makeAutoGroup(for: source) }
-                    .help(loc("One group over this source, re-measured as it changes."))
-                if !source.isManual {
-                    Button(loc("Refresh now")) {
-                        Task { await SubscriptionService.refresh(source, into: store) }
+    private func sourceSummaryCard(_ source: Subscription) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(source.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Button { makeAutoGroup(for: source) } label: {
+                        Image(systemName: "bolt.horizontal.circle")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .controlSize(.small)
+                    .help(loc("Make a fastest-node group"))
+                    .accessibilityLabel(loc("Make a fastest-node group"))
+
+                    if !source.isManual {
+                        Button { refresh(source) } label: {
+                            if refreshingID == source.id {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Label(loc("Refresh now"), systemImage: "arrow.clockwise")
+                            }
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                        .controlSize(.small)
+                        .disabled(refreshingID == source.id)
                     }
                 }
             }
 
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
                 if !source.isManual {
                     row(loc("Address"), source.hasStoredURL == true || source.url != nil
                         ? loc("Stored in the Keychain")
@@ -142,31 +257,57 @@ struct SourcesView: View {
             }
             .font(.callout)
 
-            if !source.isManual { requestAsControls(source) }
+            if !source.isManual {
+                Divider().opacity(0.35)
+                requestAsControls(source)
+            }
 
             if let skipped = source.lastSkipped, !skipped.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Label(loc("Not everything in this source could be used"),
-                          systemImage: "exclamationmark.triangle")
-                        .font(.callout)
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.orange)
                     ForEach(skipped, id: \.label) { note in
                         Text(verbatim: "· \(note.label) × \(note.count)")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
                     Text(loc("These entries were dropped while reading the source. A server that is missing from the list is listed here with the reason."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.12)))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.orange.opacity(0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(0.24), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                )
             }
 
             if !source.isManual {
                 Text(loc("A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
     }
 
     /// Which client Veil presents itself as to this panel. Changing it
@@ -184,7 +325,7 @@ struct SourcesView: View {
         let customAgent = Binding<String>(
             get: { agentDraft[id] ?? store.subscriptions.first { $0.id == id }?.userAgentOverride ?? "" },
             set: { agentDraft[id] = $0 })
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 6) {
             Picker(loc("Request as"), selection: profile) {
                 ForEach(SubscriptionRequestProfile.allCases) { option in
                     Text(loc(option.label)).tag(option)
@@ -192,10 +333,21 @@ struct SourcesView: View {
             }
             .pickerStyle(.menu)
             .fixedSize()
+
             if profile.wrappedValue == .custom {
                 TextField(loc("User-Agent"), text: customAgent)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .padding(.horizontal, 10)
                     .frame(maxWidth: 320)
+                    .frame(height: 28)
+                    .background(Color.primary.opacity(0.04),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    )
                     .onSubmit {
                         if let draft = agentDraft.removeValue(forKey: id) {
                             let value = draft.trimmingCharacters(in: .whitespaces)
@@ -204,59 +356,88 @@ struct SourcesView: View {
                         refetch(id)
                     }
             }
+
             Text(loc("Panels choose what to send by the client asking. Pick Xray config to get the servers and balancer groups Happ gets, or sing-box config for what sing-box apps get."))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func refresh(_ source: Subscription) {
+        refreshingID = source.id
+        Task {
+            await SubscriptionService.refresh(source, into: store)
+            if refreshingID == source.id { refreshingID = nil }
         }
     }
 
     private func refetch(_ id: UUID) {
         guard let current = store.subscriptions.first(where: { $0.id == id }) else { return }
-        Task { await SubscriptionService.refresh(current, into: store) }
+        refresh(current)
     }
 
     private func row(_ label: String, _ value: String) -> some View {
         GridRow {
-            Text(label).foregroundStyle(.secondary)
-            Text(value).textSelection(.enabled)
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.caption)
+                .textSelection(.enabled)
         }
     }
 
-    private func nodeList(_ source: Subscription) -> some View {
-        LazyVStack(alignment: .leading, spacing: 6) {
-            Text(loc("Servers")).font(.headline)
+    private func nodeListCard(_ source: Subscription) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(loc("Servers"))
+                    .font(.subheadline.weight(.semibold))
+                Text(verbatim: "\(source.servers.count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.06))
+                .frame(height: 0.5)
+                .padding(.horizontal, 12)
+
             if source.servers.isEmpty {
                 Text(loc("This source has no servers in it."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(source.servers) { server in
-                VStack(spacing: 6) {
-                    nodeRow(server, isManual: source.isManual)
-                    Divider()
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(14)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(source.servers) { server in
+                        SourceNodeRow(
+                            name: store.annotation(for: server.id).nameOverride ?? server.name,
+                            proto: server.proto.rawValue.uppercased(),
+                            endpoint: "\(server.address):\(server.port)",
+                            actionLabel: source.isManual ? loc("Edit") : loc("Inspect"),
+                            onOpen: { selectedServer = server }
+                        )
+                    }
                 }
+                .padding(6)
             }
         }
-    }
-
-    private func nodeRow(_ server: ProxyConfig, isManual: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(server.proto.rawValue.uppercased())
-                .font(.caption2).monospaced()
-                .frame(width: 66, alignment: .leading)
-                .foregroundStyle(.secondary)
-            Text(store.annotation(for: server.id).nameOverride ?? server.name)
-                .lineLimit(1)
-            Spacer()
-            Text(verbatim: "\(server.address):\(server.port)")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Button(isManual ? loc("Edit") : loc("Inspect")) {
-                selectedServer = server
-            }
-            .buttonStyle(.link)
-        }
-        .padding(.vertical, 3)
-        .contentShape(Rectangle())
-        .onTapGesture { selectedServer = server }
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
     }
 
     /// A group that follows this source: every node it has and every node it
@@ -276,6 +457,172 @@ struct SourcesView: View {
     }
 }
 
+private struct SourceSidebarRow: View {
+    let source: Subscription
+    let isSelected: Bool
+    let countText: String
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(source.name)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(countText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            if source.pinned == true {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+            } else if isHovered {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(rowBackground)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onTapGesture(perform: onSelect)
+        .onHover { isHovered = $0 }
+    }
+
+    private var rowBackground: Color {
+        if isSelected {
+            return Color.accentColor.opacity(isHovered ? 0.19 : 0.14)
+        }
+        return isHovered ? Color.primary.opacity(0.055) : .clear
+    }
+}
+
+private struct SourceSidebarDragPreview: View {
+    let source: Subscription
+    let countText: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(source.name)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(countText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(width: 212)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 0.75)
+        )
+    }
+}
+
+@MainActor
+private struct SourceReorderDropDelegate: DropDelegate {
+    let targetID: UUID
+    @Binding var draggingID: UUID?
+    let store: ServerStore
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged = draggingID, dragged != targetID else { return }
+        guard let from = store.subscriptions.firstIndex(where: { $0.id == dragged }),
+              let to = store.subscriptions.firstIndex(where: { $0.id == targetID }),
+              from != to else { return }
+        let destination = to > from ? to + 1 : to
+        withAnimation(.snappy(duration: 0.2)) {
+            store.moveSubscriptions(fromOffsets: IndexSet(integer: from), toOffset: destination)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        return true
+    }
+}
+
+private struct SourceNodeRow: View {
+    let name: String
+    let proto: String
+    let endpoint: String
+    let actionLabel: String
+    let onOpen: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(proto)
+                .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .frame(minWidth: 58)
+                .background(Color.primary.opacity(0.055), in: Capsule())
+
+            Text(name)
+                .font(.system(size: 12.5))
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 8)
+
+            Text(verbatim: endpoint)
+                .font(.caption2.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Button(actionLabel, action: onOpen)
+                .buttonBorderShape(.capsule)
+                .glassButton()
+                .controlSize(.mini)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.055) : .clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onTapGesture(perform: onOpen)
+        .onHover { isHovered = $0 }
+    }
+}
+
 // MARK: - One node, in the form the user wants it
 
 /// Shows a node as its `wg-quick` file, its outbound JSON, or its share link —
@@ -288,19 +635,23 @@ struct NodeEditorSheet: View {
 
     let server: ProxyConfig
     var isEditable: Bool
+    var onDuplicated: ((UUID?) -> Void)? = nil
 
     @State private var kind: NodeRepresentation.Kind = .json
     @State private var text = ""
     @State private var message: String?
     @State private var isBad = false
     @State private var isChecking = false
+    @State private var copied = false
 
     private var kinds: [NodeRepresentation.Kind] { NodeRepresentation.kinds(for: server) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(server.name).font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(server.name)
+                    .font(.headline)
+                    .lineLimit(1)
                 Spacer()
                 Picker("", selection: $kind) {
                     ForEach(kinds) { kind in
@@ -317,11 +668,20 @@ struct NodeEditorSheet: View {
             }
 
             TextEditor(text: $text)
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(8)
                 .frame(minHeight: 260)
                 .disabled(!isEditable)
-                .overlay(RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.secondary.opacity(0.25)))
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                )
 
             if let message {
                 Text(message)
@@ -331,26 +691,42 @@ struct NodeEditorSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
-                Button(loc("Copy")) {
+            HStack(spacing: 8) {
+                Button(copied ? loc("Copied") : loc("Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
                 }
+                .buttonBorderShape(.capsule)
+                .glassButton()
+
                 if !isEditable {
                     Button(loc("Duplicate and edit")) { duplicate() }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
                         .help(loc("Copies this server into Manual, where it can be changed. The subscription's own copy is left alone."))
                 }
                 Spacer()
                 if isChecking { ProgressView().controlSize(.small) }
                 if isEditable {
                     Button(loc("Check")) { Task { await check() } }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
                     Button(loc("Save")) { Task { await save() } }
+                        .buttonBorderShape(.capsule)
+                        .glassProminentButton()
                         .keyboardShortcut(.defaultAction)
                 }
                 Button(loc("Close")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
             }
         }
-        .padding(16)
+        .padding(18)
         .frame(width: 560)
         .onAppear {
             kind = kinds.first ?? .json
@@ -407,6 +783,8 @@ struct NodeEditorSheet: View {
         copy.id = UUID()
         copy.name = server.name + " " + loc("(copy)")
         store.addManualServer(copy)
+        let manualID = store.subscriptions.first(where: \.isManual)?.id
+        onDuplicated?(manualID)
         dismiss()
     }
 }

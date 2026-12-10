@@ -39,6 +39,7 @@ struct ListSectionView: View {
     @State private var qrServer: ProxyConfig?
     @State private var editing: ProxyConfig?
     @State private var showHiddenHere = false
+    @State private var dropTargetServerID: UUID?
 
     /// The subscription this section stands for, when it stands for one.
     private var subscription: Subscription? {
@@ -219,11 +220,51 @@ struct ListSectionView: View {
                 if !isLocked { toggleSelection(server.id) }
             } else { handleTap(server) }
         }
+        .overlay(alignment: .top) {
+            if dropTargetServerID == server.id {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(.horizontal, 12)
+                    .allowsHitTesting(false)
+            }
+        }
         .draggable(server.id.uuidString) {
-            Text(server.name).padding(6)
+            HStack(spacing: 8) {
+                Text(annotation.nameOverride ?? server.name)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(server.proto.rawValue.uppercased())
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 0.75)
+            )
         }
         .dropDestination(for: String.self) { items, _ in
-            move(items.compactMap(UUID.init(uuidString:)), before: server.id)
+            withAnimation(.snappy(duration: 0.2)) {
+                move(items.compactMap(UUID.init(uuidString:)), before: server.id)
+            }
+        } isTargeted: { targeted in
+            withAnimation(.easeOut(duration: 0.12)) {
+                if targeted {
+                    dropTargetServerID = server.id
+                } else if dropTargetServerID == server.id {
+                    dropTargetServerID = nil
+                }
+            }
         }
         .contextMenu { rowMenu(server, isLocked: isLocked, annotation: annotation) }
     }
