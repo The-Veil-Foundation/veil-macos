@@ -10,7 +10,7 @@ long-term-support branches.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.14.x (current release) | yes |
+| 1.16.x (current release) | yes |
 | older releases | no — update first |
 
 ## Reporting a vulnerability
@@ -57,3 +57,9 @@ the user's account, their admin password, or root.
   only. MCP mode uses no TCP port and no token.
 - The helper validates every configuration it runs: a size cap, an allowlist
   of sections, no filesystem paths, and loopback-only controllers.
+- Update checks query `https://veil-updates.faustyu.xyz/latest` (open-source
+  Cloudflare Worker in `worker/`, with automatic fallback to the GitHub
+  Releases API) using only `User-Agent: Veil/<version> (macOS <major>; <arch>)`
+  for aggregate daily version counts. No IP addresses, cookies, HWIDs or device
+  identifiers are ever stored, and turning off automatic update checks stops
+  these requests completely.
