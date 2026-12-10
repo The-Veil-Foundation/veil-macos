@@ -617,23 +617,30 @@ struct ContentView: View {
                     isDisabled: isRefreshing
                 ) {
                     Task {
+                        let hadPing = pinger.isBusy || pinger.hasResults
                         isRefreshing = true
                         await SubscriptionService.refreshAll(store)
                         isRefreshing = false
                         // A refresh can replace every node, so the latencies on
                         // screen now belong to servers that may be gone.
                         pinger.clear()
-                        pinger.test(store.allServers, tunActive: tunActive)
+                        if hadPing {
+                            pinger.test(store.allServers, tunActive: tunActive)
+                        }
                     }
                 }
 
                 DockIconButton(
                     systemImage: "speedometer",
                     title: loc("Test Ping"),
-                    isActive: pinger.isBusy,
+                    isActive: pinger.isBusy || pinger.hasResults,
                     isDisabled: store.allServers.isEmpty
                 ) {
-                    pinger.test(store.allServers, tunActive: tunActive)
+                    if pinger.isBusy || pinger.hasResults {
+                        pinger.clear()
+                    } else {
+                        pinger.test(store.allServers, tunActive: tunActive)
+                    }
                 }
 
                 if hasManualServers {
