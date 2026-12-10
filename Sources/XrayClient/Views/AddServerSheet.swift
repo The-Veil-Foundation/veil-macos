@@ -17,10 +17,29 @@ struct AddServerSheet: View {
     @State private var errorMessage: String?
     @State private var showScanner = false
     @State private var requestAs: SubscriptionRequestProfile = .automatic
+    @State private var httpRoleOverride: HTTPInputRole?
     @FocusState private var editorFocused: Bool
 
-    private var input: AddInput { AddInputClassifier.classify(text) }
+    private var ambiguousHTTP: String? { AddInputClassifier.ambiguousHTTPURL(text) }
+    private var autoInput: AddInput { AddInputClassifier.classify(text) }
+    private var input: AddInput {
+        AddInputClassifier.classify(text, httpPreference: httpRoleOverride)
+    }
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private var httpRoleBinding: Binding<HTTPInputRole> {
+        Binding(
+            get: {
+                if let httpRoleOverride { return httpRoleOverride }
+                if case .servers = autoInput { return .proxy }
+                return .subscription
+            },
+            set: {
+                httpRoleOverride = $0
+                errorMessage = nil
+            }
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -50,9 +69,13 @@ struct AddServerSheet: View {
                     .focused($editorFocused)
                     .padding(8)
                     .frame(minHeight: 124, maxHeight: 180)
+                    .onChange(of: text) { _, _ in
+                        httpRoleOverride = nil
+                        errorMessage = nil
+                    }
 
                 if text.isEmpty {
-                    Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · https://…/sub"))
+                    Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub"))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 13)
@@ -72,6 +95,16 @@ struct AddServerSheet: View {
                     )
                     .allowsHitTesting(false)
             )
+
+            if ambiguousHTTP != nil {
+                Picker("", selection: httpRoleBinding) {
+                    Text(loc("Subscription")).tag(HTTPInputRole.subscription)
+                    Text(loc("Proxy")).tag(HTTPInputRole.proxy)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
 
             if case .subscription = input {
                 HStack(spacing: 8) {

@@ -13,7 +13,63 @@ import VeilHelperKit
 @MainActor
 enum Diagnostics {
 
+    /// Maximum number of trailing log lines included per log section so an
+    /// exported report stays pasteable into a GitHub issue.
+    static let maxLogLines = 200
+
+    #if os(macOS)
+    /// Snapshot of host-level macOS probes so `Diagnostics.report` can be
+    /// exercised deterministically in tests without touching XPC or binaries.
+    struct HostSnapshot: Sendable {
+        var singBoxVersion: String?
+        var xrayVersion: String?
+        var helperSingBoxVersion: String?
+        var helperInstalled: Bool
+        var helperProtocol: Int?
+        var tunnelUp: Bool
+        var nativeCoreRunning: Bool
+        var nativeCoreLog: String?
+        var physicalInterface: String?
+
+        static func live() -> HostSnapshot {
+            let coreStatus = PrivilegedHelper.isInstalled
+                ? TunManager.nativeCoreStatus
+                : (running: false, log: nil)
+            let helperCoreURL = URL(fileURLWithPath: VeilHelperInfo.singBoxPath)
+            let helperCoreVer = FileManager.default.isExecutableFile(atPath: helperCoreURL.path)
+                ? CoreBinary.version(at: helperCoreURL)
+                : nil
+            return HostSnapshot(
+                singBoxVersion: CoreBinary.locate(for: .singbox).flatMap { CoreBinary.version(at: $0) },
+                xrayVersion: CoreBinary.locate(for: .xray).flatMap { CoreBinary.version(at: $0) },
+                helperSingBoxVersion: helperCoreVer,
+                helperInstalled: PrivilegedHelper.isInstalled,
+                helperProtocol: PrivilegedHelper.installedVersion,
+                tunnelUp: PrivilegedHelper.tunnelIsUp,
+                nativeCoreRunning: coreStatus.running,
+                nativeCoreLog: coreStatus.log,
+                physicalInterface: PhysicalInterface.current()?.name
+            )
+        }
+    }
+
+    static func report(store: ServerStore,
+                       connection: ConnectionManager? = nil,
+                       logText: String = "",
+                       host: HostSnapshot? = nil) -> String {
+        render(store: store, connection: connection, logText: logText, host: host ?? .live())
+    }
+    #else
     static func report(store: ServerStore, logText: String = "") -> String {
+        render(store: store, logText: logText)
+    }
+    #endif
+
+    #if os(macOS)
+    private static func render(store: ServerStore,
+                               connection: ConnectionManager?,
+                               logText: String,
+                               host: HostSnapshot) -> String {
         var lines: [String] = []
 
         lines.append("# Veil diagnostics")
@@ -21,7 +77,96 @@ enum Diagnostics {
         lines.append("")
 
         lines.append("## Build")
-        lines.append("app: Veil \(AppVersion.current)")
+        lines.append("app: Veil \(AppVersion.current) (\(architecture))")
+        lines.append("os: \(DeviceInfo.osName) \(DeviceInfo.osVersion)")
+        lines.append("model: \(DeviceInfo.model)")
+        lines.append("hwid: \(Redaction.fingerprint(DeviceID.hwid))")
+        lines.append("keychain: \(Keychain.isAvailable ? "available" : "unavailable")")
+        lines.append("sing-box: \(host.singBoxVersion ?? "missing")")
+        lines.append("xray: \(host.xrayVersion ?? "missing")")
+        if let helperCore = host.helperSingBoxVersion {
+            lines.append("helper sing-box: \(helperCore)")
+        }
+        lines.append("")
+
+        if let connection {
+            lines.append("## Connection")
+            lines.append("state: \(connection.state.label)")
+            lines.append("mode: \(connection.mode.rawValue)")
+            let cores = connection.runningCores.map(\.name)
+            lines.append("running cores: \(cores.isEmpty ? "none" : cores.joined(separator: ", "))")
+            if let activeID = connection.activeServerID,
+               let server = store.server(withID: activeID) {
+                var shape = "\(server.proto.rawValue) / \(server.network.rawValue) / \(server.security.rawValue)"
+                if server.isBalancer {
+                    shape += " (balancer \((server.alternates?.count ?? 0) + 1))"
+                }
+                lines.append("active node: \(shape)")
+            }
+            if let since = connection.connectedSince {
+                let seconds = max(0, Int(Date().timeIntervalSince(since)))
+                lines.append("uptime: \(seconds)s")
+            }
+            lines.append("physical interface: \(host.physicalInterface ?? "none")")
+            lines.append("")
+        }
+
+        lines.append("## Settings")
+        lines.append("mode: \(store.settings.mode.rawValue)")
+        lines.append("native tun: \(store.settings.useNativeTun)")
+        lines.append("tun stack: \(store.settings.tunStack.isEmpty ? "auto (gvisor)" : store.settings.tunStack)")
+        lines.append("strict route: \(store.settings.tunStrictRoute)")
+        lines.append("ipv6: \(store.settings.ipv6Enabled)")
+        lines.append("dns in tunnel: \(store.settings.dns.enabled) (fake-ip: \(store.settings.dns.fakeIPEnabled))")
+        lines.append("socks port: \(store.settings.socksPort)")
+        lines.append("http port: \(store.settings.httpPort)")
+        lines.append("log level: \(store.settings.logLevel.rawValue)")
+        lines.append("ping mode: \(store.settings.pingMode.rawValue)")
+        lines.append("balancer strategy: \(store.settings.balancerStrategy.rawValue)")
+        lines.append("groups: \(store.settings.serverGroups.count)")
+        lines.append("community lists: \(store.settings.communityLists.count)")
+        appendCommonSettings(store, into: &lines)
+
+        lines.append("## Helper")
+        lines.append("installed: \(host.helperInstalled)")
+        lines.append("protocol: \(host.helperProtocol.map(String.init) ?? "unreachable") "
+                     + "(app expects \(VeilHelperInfo.protocolVersion))")
+        lines.append("tunnel up: \(host.tunnelUp)")
+        lines.append("native core running: \(host.nativeCoreRunning)")
+        lines.append("")
+
+        appendSubscriptionsAndProtocols(store, into: &lines)
+
+        let secrets = knownSecrets(store)
+        let trimmedAppLog = tailLines(ConnectionManager.withoutANSI(logText), maxLines: maxLogLines)
+        if !trimmedAppLog.isEmpty {
+            lines.append("## Log (redacted)")
+            lines.append(Redaction.text(trimmedAppLog, knownSecrets: secrets))
+            lines.append("")
+        }
+        if let rawCoreLog = host.nativeCoreLog {
+            let cleanedCoreLog = tailLines(ConnectionManager.withoutANSI(rawCoreLog), maxLines: maxLogLines)
+            if !cleanedCoreLog.isEmpty && !trimmedAppLog.contains(cleanedCoreLog) {
+                lines.append("## Native core log (redacted)")
+                lines.append(Redaction.text(cleanedCoreLog, knownSecrets: secrets))
+            }
+        }
+
+        // Belt and braces: the whole report goes through redaction as well, so
+        // a field added later cannot leak by being forgotten here.
+        return Redaction.text(lines.joined(separator: "\n"),
+                              knownSecrets: secrets)
+    }
+    #else
+    private static func render(store: ServerStore, logText: String) -> String {
+        var lines: [String] = []
+
+        lines.append("# Veil diagnostics")
+        lines.append("generated: \(ISO8601DateFormatter().string(from: Date()))")
+        lines.append("")
+
+        lines.append("## Build")
+        lines.append("app: Veil \(AppVersion.current) (\(architecture))")
         lines.append("os: \(DeviceInfo.osName) \(DeviceInfo.osVersion)")
         lines.append("model: \(DeviceInfo.model)")
         lines.append("hwid: \(Redaction.fingerprint(DeviceID.hwid))")
@@ -29,18 +174,39 @@ enum Diagnostics {
         lines.append("")
 
         lines.append("## Settings")
-        #if os(macOS)
-        lines.append("mode: \(store.settings.mode.rawValue)")
-        lines.append("socks port: \(store.settings.socksPort)")
-        lines.append("http port: \(store.settings.httpPort)")
-        #else
         lines.append("mode: network extension")
         lines.append("mtu: \(store.settings.tunnelMTU)")
         lines.append("ipv6: \(store.settings.ipv6Enabled)")
-        lines.append("dns in tunnel: \(store.settings.dns.enabled)")
+        lines.append("dns in tunnel: \(store.settings.dns.enabled) (fake-ip: \(store.settings.dns.fakeIPEnabled))")
         lines.append("groups: \(store.settings.serverGroups.count)")
         lines.append("community lists: \(store.settings.communityLists.count)")
+        appendCommonSettings(store, into: &lines)
+
+        appendSubscriptionsAndProtocols(store, into: &lines)
+
+        let secrets = knownSecrets(store)
+        let trimmed = tailLines(logText, maxLines: maxLogLines)
+        if !trimmed.isEmpty {
+            lines.append("## Log (redacted)")
+            lines.append(Redaction.text(trimmed, knownSecrets: secrets))
+        }
+
+        return Redaction.text(lines.joined(separator: "\n"),
+                              knownSecrets: secrets)
+    }
+    #endif
+
+    private static var architecture: String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "x86_64"
+        #else
+        return "unknown"
         #endif
+    }
+
+    private static func appendCommonSettings(_ store: ServerStore, into lines: inout [String]) {
         lines.append("routing preset: \(store.settings.routingPreset.rawValue)")
         lines.append("custom rules: \(store.settings.customRules.count)")
         lines.append("block ads: \(store.settings.blockAds)")
@@ -50,16 +216,9 @@ enum Diagnostics {
         lines.append("send hwid: \(store.settings.sendHwid)")
         lines.append("user-agent override: \(store.settings.userAgentOverride.isEmpty ? "no" : "yes")")
         lines.append("")
+    }
 
-        #if os(macOS)
-        lines.append("## Helper")
-        lines.append("installed: \(PrivilegedHelper.isInstalled)")
-        lines.append("protocol: \(PrivilegedHelper.installedVersion.map(String.init) ?? "unreachable") "
-                     + "(app expects \(VeilHelperInfo.protocolVersion))")
-        lines.append("tunnel up: \(PrivilegedHelper.tunnelIsUp)")
-        lines.append("")
-        #endif
-
+    private static func appendSubscriptionsAndProtocols(_ store: ServerStore, into lines: inout [String]) {
         lines.append("## Subscriptions (\(store.subscriptions.count))")
         for sub in store.subscriptions {
             lines.append("- \(sub.name)")
@@ -75,6 +234,10 @@ enum Diagnostics {
             if let fraction = sub.usageFraction {
                 lines.append("  traffic used: \(Int(fraction * 100))%")
             }
+            if let skipped = sub.lastSkipped, !skipped.isEmpty {
+                let summary = skipped.map { "\($0.label)×\($0.count)" }.joined(separator: ", ")
+                lines.append("  skipped: \(summary)")
+            }
         }
         lines.append("")
 
@@ -86,16 +249,17 @@ enum Diagnostics {
             lines.append("\(proto.rawValue): \(count)")
         }
         lines.append("")
+    }
 
-        if !logText.isEmpty {
-            lines.append("## Log (redacted)")
-            lines.append(Redaction.text(logText, knownSecrets: knownSecrets(store)))
-        }
-
-        // Belt and braces: the whole report goes through redaction as well, so
-        // a field added later cannot leak by being forgotten here.
-        return Redaction.text(lines.joined(separator: "\n"),
-                              knownSecrets: knownSecrets(store))
+    /// Keeps at most the last `maxLines` non-empty trailing lines of a log.
+    static func tailLines(_ text: String, maxLines: Int) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, maxLines > 0 else { return "" }
+        let all = trimmed.split(separator: "\n", omittingEmptySubsequences: false)
+        guard all.count > maxLines else { return trimmed }
+        let omitted = all.count - maxLines
+        return "[... \(omitted) earlier lines omitted ...]\n"
+            + all.suffix(maxLines).joined(separator: "\n")
     }
 
     /// Literal values that must never appear in the output, whatever produced

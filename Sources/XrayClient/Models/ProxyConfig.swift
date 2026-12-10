@@ -1,7 +1,7 @@
 import Foundation
 
 /// Supported proxy protocols. VLESS/VMess/Trojan/SS run on the Xray core;
-/// Hysteria2/TUIC are QUIC-based and run on the sing-box core.
+/// Hysteria2/TUIC/AnyTLS/WireGuard/SOCKS/HTTP run on the sing-box core on macOS.
 enum ProxyProtocol: String, Codable, CaseIterable {
     case vless
     case vmess
@@ -11,6 +11,8 @@ enum ProxyProtocol: String, Codable, CaseIterable {
     case tuic
     case wireguard
     case anytls
+    case socks
+    case http
 }
 
 /// Which bundled core engine drives a given protocol.
@@ -57,11 +59,21 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
 
     // Auth / identity
     var uuid: String?          // vless / vmess user id
-    var password: String?      // trojan password / shadowsocks password
+    var username: String?      // socks / http proxy username
+    var password: String?      // trojan / shadowsocks / socks / http password
     var method: String?        // shadowsocks cipher (e.g. aes-256-gcm)
     var alterId: Int?          // vmess legacy alterId
     var flow: String?          // vless flow, e.g. xtls-rprx-vision
     var encryption: String?    // vless encryption (usually "none")
+    var socksVersion: String?  // socks: "5" | "4" | "4a" (nil defaults to "5")
+
+    /// Effective SOCKS version (`"4"`, `"4a"`, or `"5"`).
+    var effectiveSocksVersion: String {
+        switch socksVersion {
+        case "4", "4a", "5": return socksVersion!
+        default:             return "5"
+        }
+    }
 
     // Transport
     var network: TransportNetwork = .tcp
@@ -145,8 +157,10 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
     /// model is a better fit for the desktop routing setup.
     var engine: CoreEngine {
         switch proto {
-        case .vless, .vmess, .trojan, .shadowsocks:        return .xray
-        case .hysteria2, .tuic, .wireguard, .anytls:       return .singbox
+        case .vless, .vmess, .trojan, .shadowsocks:
+            return .xray
+        case .hysteria2, .tuic, .wireguard, .anytls, .socks, .http:
+            return .singbox
         }
     }
 
@@ -154,8 +168,12 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
     /// second core, so entries where this is false cannot be connected there.
     var xraySupported: Bool {
         switch proto {
-        case .vless, .vmess, .trojan, .shadowsocks, .wireguard: return true
-        case .hysteria2, .tuic, .anytls:                        return false
+        case .vless, .vmess, .trojan, .shadowsocks, .wireguard, .http:
+            return true
+        case .socks:
+            return effectiveSocksVersion == "5"
+        case .hysteria2, .tuic, .anytls:
+            return false
         }
     }
 
@@ -173,9 +191,12 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
     /// running on the sing-box core, speaks ordinary TLS over TCP.
     var pingStrategy: PingStrategy {
         switch proto {
-        case .hysteria2, .tuic:                              return .quic
-        case .wireguard:                                     return .icmp
-        case .vless, .vmess, .trojan, .shadowsocks, .anytls: return .tcp
+        case .hysteria2, .tuic:
+            return .quic
+        case .wireguard:
+            return .icmp
+        case .vless, .vmess, .trojan, .shadowsocks, .anytls, .socks, .http:
+            return .tcp
         }
     }
 

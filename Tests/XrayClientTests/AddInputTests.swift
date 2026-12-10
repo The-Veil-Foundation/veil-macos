@@ -108,4 +108,64 @@ final class AddInputTests: XCTestCase {
     func testHostWithoutSchemeIsRejected() {
         XCTAssertEqual(AddInputClassifier.classify("panel.example.com/sub"), .unrecognized)
     }
+
+    func testSocksAndTelegramSocksClassifyAsServers() {
+        for link in [
+            "socks://1.2.3.4:1080#S",
+            "socks5://u:p@1.2.3.4:1080#S5",
+            "socks4://1.2.3.4:1080#S4",
+            "tg://socks?server=1.2.3.4&port=1080&user=u&pass=p#TG"
+        ] {
+            guard case .servers(let servers, _) = AddInputClassifier.classify(link) else {
+                return XCTFail("expected servers for \(link)")
+            }
+            XCTAssertEqual(servers.first?.proto, .socks)
+        }
+    }
+
+    func testHTTPProxyAutoDetectionAndPreferenceOverride() {
+        for link in [
+            "http://user:pass@1.2.3.4:8080",
+            "http://1.2.3.4:8080",
+            "https://1.2.3.4:8443"
+        ] {
+            guard case .servers(let servers, _) = AddInputClassifier.classify(link) else {
+                return XCTFail("expected proxy server for \(link)")
+            }
+            XCTAssertEqual(servers.first?.proto, .http)
+        }
+
+        // Subscription-like and bare-host URLs auto-classify as subscriptions
+        XCTAssertEqual(AddInputClassifier.classify("https://proxy.example.com"),
+                       .subscription("https://proxy.example.com"))
+
+        // Explicit proxy override treats bare URL as HTTPS proxy
+        guard case .servers(let overridden, _) = AddInputClassifier.classify(
+            "https://proxy.example.com", httpPreference: .proxy
+        ) else {
+            return XCTFail("expected overridden proxy")
+        }
+        XCTAssertEqual(overridden.first?.proto, .http)
+        XCTAssertEqual(overridden.first?.port, 443)
+        XCTAssertEqual(overridden.first?.security, .tls)
+
+        // Explicit subscription override treats proxy-shaped URL as subscription
+        XCTAssertEqual(
+            AddInputClassifier.classify("http://1.2.3.4:8080", httpPreference: .subscription),
+            .subscription("http://1.2.3.4:8080")
+        )
+    }
+
+    func testMultiLineMixedPasteHasNoAmbiguousHTTPURL() {
+        let mixed = """
+        socks5://1.2.3.4:1080#S
+        http://u:p@2.3.4.5:8080#H
+        \(vless)
+        """
+        XCTAssertNil(AddInputClassifier.ambiguousHTTPURL(mixed))
+        guard case .servers(let servers, _) = AddInputClassifier.classify(mixed) else {
+            return XCTFail("expected servers")
+        }
+        XCTAssertEqual(servers.count, 3)
+    }
 }

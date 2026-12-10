@@ -186,6 +186,8 @@ enum XrayConfigBuilder {
         case .trojan:       out = trojanOutbound(cfg)
         case .shadowsocks:  out = shadowsocksOutbound(cfg)
         case .wireguard:    out = wireguardOutbound(cfg)
+        case .socks:        out = socksOutbound(cfg)
+        case .http:         out = httpOutbound(cfg)
         case .hysteria2, .tuic, .anytls:
             // Handled by the sing-box core, never here. ConnectionManager routes
             // them to SingBoxConfigBuilder; this is only reachable if called
@@ -306,6 +308,37 @@ enum XrayConfigBuilder {
         if let reserved = cfg.reserved, !reserved.isEmpty { settings["reserved"] = reserved }
 
         return ["protocol": "wireguard", "settings": settings]
+    }
+
+    private static func socksOutbound(_ cfg: ProxyConfig) -> [String: Any] {
+        proxyOutbound("socks", cfg: cfg)
+    }
+
+    private static func httpOutbound(_ cfg: ProxyConfig) -> [String: Any] {
+        proxyOutbound("http", cfg: cfg)
+    }
+
+    private static func proxyOutbound(_ protocolName: String, cfg: ProxyConfig) -> [String: Any] {
+        var server: [String: Any] = [
+            "address": cfg.address,
+            "port": cfg.port
+        ]
+        let hasUser = !(cfg.username ?? "").isEmpty
+        let hasPass = !(cfg.password ?? "").isEmpty
+        if hasUser || hasPass {
+            server["users"] = [[
+                "user": cfg.username ?? "",
+                "pass": cfg.password ?? ""
+            ]]
+        }
+        var out: [String: Any] = [
+            "protocol": protocolName,
+            "settings": ["servers": [server]]
+        ]
+        if cfg.security != .none || cfg.network != .tcp {
+            out["streamSettings"] = streamSettings(cfg)
+        }
+        return out
     }
 
     // MARK: - Stream settings (transport + security)
