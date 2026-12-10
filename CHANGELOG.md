@@ -3,6 +3,14 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.16.1] — 2026-12-10
+
+### Fixed
+
+- Render Markdown headings, wrapped bullet lists, and code blocks cleanly in
+  the Software Update release notes instead of showing literal `###` and `-`
+  markers.
+
 ## [1.16.0] — 2026-12-10
 
 ### Added
