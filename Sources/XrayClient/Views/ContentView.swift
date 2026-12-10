@@ -27,6 +27,8 @@ struct ContentView: View {
     /// True when a helper is installed but pinned to a different build of Veil.
     @State private var helperStale = false
     @State private var helperBusy = false
+    /// Set only on keyboard navigation so mouse clicks never jump the list.
+    @State private var keyboardScrollTargetID: UUID?
 
     /// True when the active tunnel is TUN — ping probes need host-routes then.
     private var tunActive: Bool {
@@ -75,7 +77,9 @@ struct ContentView: View {
             // No selection yet: down picks the first, up picks the last.
             nextIdx = delta > 0 ? 0 : list.count - 1
         }
-        store.select(list[nextIdx].id)
+        let target = list[nextIdx].id
+        store.select(target)
+        keyboardScrollTargetID = target
     }
 
     /// Connects to the currently-selected server (Enter / Return).
@@ -514,12 +518,14 @@ struct ContentView: View {
                 .padding(.bottom, 12)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
-            // Keep the keyboard-selected row visible as it moves.
-            .onChange(of: store.selectedServerID) { _, id in
+            // Keep the keyboard-selected row visible as it moves without
+            // jumping the scroll position on ordinary mouse clicks.
+            .onChange(of: keyboardScrollTargetID) { _, id in
                 guard let id else { return }
                 withAnimation(.easeOut(duration: 0.15)) {
-                    proxy.scrollTo(id, anchor: .center)
+                    proxy.scrollTo(id)
                 }
+                keyboardScrollTargetID = nil
             }
         }
         // Make the list the keyboard focus target and wire arrow keys + Enter.
@@ -937,6 +943,7 @@ private struct ConnectionLogPane: View {
 
 struct ServerRow: View {
     @Environment(Loc.self) private var loc
+    @Environment(\.compactLayout) private var compact
     let server: ProxyConfig
     let isSelected: Bool
     let isActive: Bool
@@ -974,21 +981,25 @@ struct ServerRow: View {
                 .font(.system(size: 13, weight: isActive || isSelected ? .medium : .regular))
                 .foregroundStyle(annotation.hidden ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .truncationMode(.tail)
+                .layoutPriority(1)
 
             // The user's own labels are drawn in the accent colour; the ones
             // read out of the name are plainer, because they are a reading
-            // rather than a decision. Only the first few fit on a row.
-            ForEach(Array(AutoTags.all(for: server, annotation: annotation,
-                                       derived: autoTags).prefix(3)),
-                    id: \.self) { tag in
-                let isOwn = annotation.tags.contains(tag)
-                Text(tag)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(isOwn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                    .padding(.horizontal, 5.5).padding(.vertical, 1.5)
-                    .background(Capsule().fill(isOwn
-                                               ? Color.accentColor.opacity(0.16)
-                                               : Color.primary.opacity(0.06)))
+            // rather than a decision. Only the first few fit on a row, and in
+            // compact mode they stay hidden so the server name stays readable.
+            if !compact {
+                ForEach(Array(AutoTags.all(for: server, annotation: annotation,
+                                           derived: autoTags).prefix(3)),
+                        id: \.self) { tag in
+                    let isOwn = annotation.tags.contains(tag)
+                    Text(tag)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(isOwn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, 5.5).padding(.vertical, 1.5)
+                        .background(Capsule().fill(isOwn
+                                                   ? Color.accentColor.opacity(0.16)
+                                                   : Color.primary.opacity(0.06)))
+                }
             }
             if server.isBalancer {
                 Text(verbatim: "\((server.alternates?.count ?? 0) + 1)")
@@ -1002,19 +1013,21 @@ struct ServerRow: View {
                 .frame(minWidth: 50, alignment: .trailing)
             // The panel's own line about the server replaces the protocol
             // name, as it does in the clients Remnawave wrote it for.
-            if let description = server.serverDescription {
-                Text(description)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .help(Text(verbatim: "\(description) · \(server.proto.rawValue.uppercased())"))
-            } else {
-                Text(server.proto.rawValue.uppercased())
-                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .frame(minWidth: 56)
-                    .background(Color.primary.opacity(0.055), in: Capsule())
+            if !compact {
+                if let description = server.serverDescription {
+                    Text(description)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .help(Text(verbatim: "\(description) · \(server.proto.rawValue.uppercased())"))
+                } else {
+                    Text(server.proto.rawValue.uppercased())
+                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .frame(minWidth: 56)
+                        .background(Color.primary.opacity(0.055), in: Capsule())
+                }
             }
             if isActive {
                 Image(systemName: "bolt.fill")
