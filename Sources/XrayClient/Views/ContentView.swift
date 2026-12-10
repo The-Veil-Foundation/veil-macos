@@ -287,7 +287,7 @@ struct ContentView: View {
     /// filter tucked in here never hides servers silently.
     private var viewMenu: some View {
         @Bindable var store = store
-        let countries = store.settings.autoTags ? countriesInUse : []
+        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? countriesInUse : []
         let tags = store.allTags
         let narrowing = aliveOnly || !selectedTags.isEmpty || !selectedCountries.isEmpty
 
@@ -385,14 +385,10 @@ struct ContentView: View {
         // With the Sources page switched off there is one tab left, and a
         // segmented control with one segment is a label.
         if store.settings.showSourcesTab {
-            Picker("", selection: $mode) {
-                ForEach(MainMode.allCases) { mode in
-                    Text(loc(mode.title)).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+            MainModeSwitch(selection: $mode)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
         }
     }
 
@@ -404,33 +400,48 @@ struct ContentView: View {
         // Both rows are read out of the node names, so they answer to the same
         // switch: turning name-reading off and still being shown a row of
         // countries the app guessed is the setting not doing what it says.
-        let countries = store.settings.autoTags ? countriesInUse : []
+        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? countriesInUse : []
         let tags = store.allTags
 
         let showChips = !isCompact && (countries.count > 1 || !tags.isEmpty)
 
-        VStack(alignment: .leading, spacing: 6) {
+        Group {
             // In the narrow window the chips live in the view menu instead.
             if showChips {
-                FlowLayout(spacing: 6) {
-                    ForEach(countries, id: \.self) { code in
-                        chip(title: NodeFacets.flag(for: code) + " " + NodeFacets.countryName(for: code),
-                             isOn: selectedCountries.contains(code)) {
-                            toggle(code, in: &selectedCountries)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if countries.count > 1 {
+                            ForEach(countries, id: \.self) { code in
+                                chip(title: NodeFacets.flag(for: code) + " " + NodeFacets.countryName(for: code),
+                                     isOn: selectedCountries.contains(code)) {
+                                    toggle(code, in: &selectedCountries)
+                                }
+                            }
+                        }
+                        if countries.count > 1 && !tags.isEmpty {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.14))
+                                .frame(width: 1, height: 14)
+                                .padding(.horizontal, 2)
+                        }
+                        ForEach(tags, id: \.self) { tag in
+                            chip(title: tag, isOn: selectedTags.contains(tag)) {
+                                toggle(tag, in: &selectedTags)
+                            }
                         }
                     }
-                    ForEach(tags, id: \.self) { tag in
-                        chip(title: tag, isOn: selectedTags.contains(tag)) {
-                            toggle(tag, in: &selectedTags)
-                        }
-                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 1)
                 }
+                .padding(.bottom, 4)
             }
         }
-        .padding(.horizontal, 12).padding(.bottom, showChips ? 4 : 0)
         // A filter whose chips are gone would narrow the list invisibly.
         .onChange(of: store.settings.autoTags) { _, on in
             if !on { selectedCountries = []; selectedTags = [] }
+        }
+        .onChange(of: store.settings.showCountryChips) { _, on in
+            if !on { selectedCountries = [] }
         }
     }
 
@@ -455,10 +466,20 @@ struct ContentView: View {
         Button(action: action) {
             Text(title)
                 .font(.caption)
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(isOn
-                    ? Color.accentColor.opacity(0.25)
-                    : Color.secondary.opacity(0.12)))
+                .foregroundStyle(isOn ? Color.primary : .secondary)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(
+                    Capsule().fill(isOn
+                        ? Color.accentColor.opacity(0.22)
+                        : Color.primary.opacity(0.055))
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        isOn ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
+                        lineWidth: 0.5
+                    )
+                )
+                .fixedSize()
         }
         .buttonStyle(.plain)
     }
@@ -1581,5 +1602,63 @@ private struct ModeGlassSwitch: View {
         guard newMode != mode else { return }
         mode = newMode
         onChange(newMode)
+    }
+}
+
+/// Capsule glass tab switch between Connection and Sources, matching
+/// `ModeGlassSwitch` instead of the stock rectangular macOS segmented picker.
+private struct MainModeSwitch: View {
+    @Environment(Loc.self) private var loc
+    @Binding var selection: MainMode
+    @Namespace private var pillNamespace
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(MainMode.allCases) { item in
+                let isSelected = selection == item
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        selection = item
+                    }
+                } label: {
+                    Text(loc(item.title))
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.primary : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 24)
+                        .background {
+                            if isSelected {
+                                activePill
+                                    .matchedGeometryEffect(id: "mainModePill", in: pillNamespace)
+                            }
+                        }
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+    }
+
+    @ViewBuilder
+    private var activePill: some View {
+        if #available(macOS 26.0, *) {
+            Capsule(style: .continuous)
+                .fill(.clear)
+                .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+        } else {
+            Capsule(style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+        }
     }
 }

@@ -190,6 +190,13 @@ struct SettingsView: View {
             }
             .onChange(of: store.settings.autoTags) { _, _ in store.save() }
 
+            if store.settings.autoTags {
+                Toggle(isOn: $store.settings.showCountryChips) {
+                    HintLabel(loc("Show country filter chips"), loc("Shows parsed countries as filter chips above the server list."))
+                }
+                .onChange(of: store.settings.showCountryChips) { _, _ in store.save() }
+            }
+
             Toggle(isOn: $store.settings.showSourcesTab) {
                 HintLabel(loc("Show the Sources tab"), loc("The page that says where the servers came from, what each source returned and what it could not use. Hide it once your subscriptions are set up; everything on it stays available here."))
             }

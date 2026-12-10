@@ -548,3 +548,5 @@
 "until" = "bis";
 "v2fly (official)" = "v2fly (offiziell)";
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
+"Show country filter chips" = "Länderfilter-Chips anzeigen";
+"Shows parsed countries as filter chips above the server list." = "Zeigt erkannte Länder als Filter-Chips über der Serverliste an.";
