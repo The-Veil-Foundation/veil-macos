@@ -141,4 +141,69 @@ final class NodeRepresentationTests: XCTestCase {
         node.mtu = 1420
         return node
     }
+
+    func testSocksAndHTTPRepresentationsRoundTrip() throws {
+        var socks = ProxyConfig(name: "S4", proto: .socks, address: "1.2.3.4", port: 1080)
+        socks.socksVersion = "4"
+        socks.username = "u"
+        let sJSON = NodeRepresentation.text(.json, for: socks)
+        let sFromJSON = try NodeRepresentation.parse(.json, text: sJSON, keeping: socks)
+        XCTAssertEqual(sFromJSON.proto, .socks)
+        XCTAssertEqual(sFromJSON.socksVersion, "4")
+        XCTAssertEqual(sFromJSON.username, "u")
+
+        let sLink = NodeRepresentation.text(.link, for: socks)
+        let sFromLink = try NodeRepresentation.parse(.link, text: sLink, keeping: socks)
+        XCTAssertEqual(sFromLink.socksVersion, "4")
+        XCTAssertEqual(sFromLink.username, "u")
+
+        var https = ProxyConfig(name: "HS", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls
+        https.sni = "proxy.example.com"
+        https.username = "u"
+        https.password = "p"
+        let hJSON = NodeRepresentation.text(.json, for: https)
+        let hFromJSON = try NodeRepresentation.parse(.json, text: hJSON, keeping: https)
+        XCTAssertEqual(hFromJSON.proto, .http)
+        XCTAssertEqual(hFromJSON.security, .tls)
+        XCTAssertEqual(hFromJSON.username, "u")
+        XCTAssertEqual(hFromJSON.password, "p")
+
+        // Bare https:// link edited in the inspector is parsed via parseHTTPProxy fallback
+        let hFromBare = try NodeRepresentation.parse(.link, text: "https://proxy.example.com", keeping: https)
+        XCTAssertEqual(hFromBare.proto, .http)
+        XCTAssertEqual(hFromBare.security, .tls)
+        XCTAssertEqual(hFromBare.port, 443)
+    }
+
+    func testSubscriptionPayloadParsesXrayAndSingBoxSocksAndHTTP() {
+        let xrayBody = """
+        {"outbounds":[
+          {"protocol":"socks","tag":"xs","settings":{"servers":[{"address":"1.2.3.4","port":1080,"users":[{"user":"u1","pass":"p1"}]}]}},
+          {"protocol":"http","tag":"xh","settings":{"address":"2.3.4.5","port":8080,"user":"u2","pass":"p2"},"streamSettings":{"security":"tls","tlsSettings":{"serverName":"2.3.4.5"}}}
+        ]}
+        """
+        let xParsed = SubscriptionPayloadParser.parse(xrayBody)
+        XCTAssertEqual(xParsed.servers.count, 2)
+        XCTAssertEqual(xParsed.servers[0].proto, .socks)
+        XCTAssertEqual(xParsed.servers[0].username, "u1")
+        XCTAssertEqual(xParsed.servers[0].password, "p1")
+        XCTAssertEqual(xParsed.servers[1].proto, .http)
+        XCTAssertEqual(xParsed.servers[1].username, "u2")
+        XCTAssertEqual(xParsed.servers[1].password, "p2")
+        XCTAssertEqual(xParsed.servers[1].security, .tls)
+
+        let sbBody = """
+        {"outbounds":[
+          {"type":"socks","tag":"ss4","server":"3.4.5.6","server_port":1080,"version":"4a","username":"u3"},
+          {"type":"http","tag":"sh","server":"4.5.6.7","server_port":443,"path":"/p","tls":{"enabled":true,"server_name":"4.5.6.7"}}
+        ]}
+        """
+        let sbParsed = SubscriptionPayloadParser.parse(sbBody)
+        XCTAssertEqual(sbParsed.servers.count, 2)
+        XCTAssertEqual(sbParsed.servers[0].socksVersion, "4a")
+        XCTAssertEqual(sbParsed.servers[0].username, "u3")
+        XCTAssertEqual(sbParsed.servers[1].path, "/p")
+        XCTAssertEqual(sbParsed.servers[1].security, .tls)
+    }
 }

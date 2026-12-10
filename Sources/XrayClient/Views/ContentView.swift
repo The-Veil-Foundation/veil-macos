@@ -90,24 +90,26 @@ struct ContentView: View {
             // Its own view, so a change of connection state redraws the header
             // and not the server list beneath it.
             ConnectionHeader()
-            Divider()
             staleHelperBanner
             updateBanner
             modeSwitcher
             if mode == .sources && store.settings.showSourcesTab {
                 SourcesView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             } else {
                 searchBar
                 listControls
                 serverList
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if !showLog { footer }
+                    }
             }
             if showLog {
                 // Reads the log itself: read here, every line the core printed
                 // would re-run this whole body — filters, chips and list.
                 ConnectionLogPane()
+                footer
             }
-            Divider()
-            footer
         }
         // A resize only needs to invalidate the list when the layout changes.
         .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: {
@@ -146,6 +148,7 @@ struct ContentView: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Button(loc("Reinstall")) { reinstallHelper() }
+                        .buttonBorderShape(.capsule)
                         .glassProminentButton()
                         .controlSize(.small)
                 }
@@ -163,6 +166,7 @@ struct ContentView: View {
                 tint: .accentColor
             ) {
                 Button(loc("Update")) { openWindow(id: WindowID.update) }
+                    .buttonBorderShape(.capsule)
                     .glassProminentButton()
                     .controlSize(.small)
             }
@@ -174,12 +178,13 @@ struct ContentView: View {
         symbol: String, title: String, detail: String, tint: Color,
         @ViewBuilder actions: () -> Actions
     ) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout)
+                Text(title).font(.callout.weight(.medium))
                 Text(detail)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -188,9 +193,18 @@ struct ContentView: View {
             actions()
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(tint.opacity(0.12))
-        Divider()
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(tint.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(tint.opacity(0.24), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
     }
 
     private func refreshHelperStaleness() async {
@@ -255,7 +269,7 @@ struct ContentView: View {
 
             viewMenu
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
+        .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 4)
     }
 
     @State private var isCompact = false
@@ -388,9 +402,11 @@ struct ContentView: View {
         let countries = store.settings.autoTags ? countriesInUse : []
         let tags = store.allTags
 
+        let showChips = !isCompact && (countries.count > 1 || !tags.isEmpty)
+
         VStack(alignment: .leading, spacing: 6) {
             // In the narrow window the chips live in the view menu instead.
-            if !isCompact, countries.count > 1 || !tags.isEmpty {
+            if showChips {
                 FlowLayout(spacing: 6) {
                     ForEach(countries, id: \.self) { code in
                         chip(title: NodeFacets.flag(for: code) + " " + NodeFacets.countryName(for: code),
@@ -406,7 +422,7 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.bottom, isCompact ? 0 : 6)
+        .padding(.horizontal, 12).padding(.bottom, showChips ? 4 : 0)
         // A filter whose chips are gone would narrow the list invisibly.
         .onChange(of: store.settings.autoTags) { _, on in
             if !on { selectedCountries = []; selectedTags = [] }
@@ -459,7 +475,7 @@ struct ContentView: View {
     private var serverList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     if store.subscriptions.isEmpty {
                         emptyState
                     }
@@ -467,7 +483,9 @@ struct ContentView: View {
                                    selectionMode: selectionMode,
                                    selectedForDeletion: $selectedForDeletion)
                 }
-                .padding(12)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
             // Keep the keyboard-selected row visible as it moves.
@@ -508,14 +526,64 @@ struct ContentView: View {
     }
 
     private var footer: some View {
-        VStack(spacing: 0) {
-            if selectionMode { deletionBar }
-            HStack(spacing: 12) {
-                Button { showAddSheet = true } label: {
-                    Label(loc("Add"), systemImage: "plus")
+        Group {
+            if selectionMode {
+                deletionBar
+            } else {
+                dockBar
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background {
+            if !showLog {
+                LinearGradient(
+                    colors: [
+                        .clear,
+                        Color(nsColor: .windowBackgroundColor).opacity(0.8)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: selectionMode)
+    }
+
+    @ViewBuilder
+    private var dockBar: some View {
+        let content = HStack(spacing: 8) {
+            // Primary action: matches the 32pt height of the adjacent glass capsules.
+            Button { showAddSheet = true } label: {
+                Group {
+                    if isCompact {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 32, height: 32)
+                    } else {
+                        Label(loc("Add"), systemImage: "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 13)
+                            .frame(height: 32)
+                    }
                 }
-                .glassButton()
-                Button {
+                .foregroundStyle(.white)
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .dockPrimaryCapsule()
+            .help(loc("Add"))
+
+            // Grouped secondary list actions inside one continuous 32pt glass pill.
+            HStack(spacing: 2) {
+                DockIconButton(
+                    systemImage: "arrow.clockwise",
+                    title: loc("Refresh"),
+                    isBusy: isRefreshing,
+                    isDisabled: isRefreshing
+                ) {
                     Task {
                         isRefreshing = true
                         await SubscriptionService.refreshAll(store)
@@ -525,53 +593,67 @@ struct ContentView: View {
                         pinger.clear()
                         pinger.test(store.allServers, tunActive: tunActive)
                     }
-                } label: {
-                    if isRefreshing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: isCompact ? CompactLayout.toolbarIconWidth : nil,
-                                   height: isCompact ? CompactLayout.toolbarIconHeight : nil)
-                            .accessibilityLabel(loc("Refresh"))
-                    } else {
-                        Label(loc("Refresh"), systemImage: "arrow.clockwise")
-                    }
                 }
-                .glassButton()
-                .disabled(isRefreshing)
 
-                Button {
+                DockIconButton(
+                    systemImage: "speedometer",
+                    title: loc("Test Ping"),
+                    isActive: pinger.isBusy,
+                    isDisabled: store.allServers.isEmpty
+                ) {
                     pinger.test(store.allServers, tunActive: tunActive)
-                } label: {
-                    Label(loc("Test Ping"), systemImage: "speedometer")
                 }
-                .glassButton()
-                .disabled(store.allServers.isEmpty)
 
                 if hasManualServers {
-                    Button {
+                    DockIconButton(
+                        systemImage: selectionMode ? "checkmark.circle.fill" : "checkmark.circle",
+                        title: loc("Select"),
+                        isActive: selectionMode
+                    ) {
                         selectionMode.toggle()
                         selectedForDeletion.removeAll()
-                    } label: {
-                        Label(loc("Select"), systemImage: selectionMode ? "checkmark.circle.fill" : "checkmark.circle")
                     }
-                    .glassButton()
                 }
-
-                Spacer()
-
-                Toggle(isOn: $showLog) { Label(loc("Log"), systemImage: "text.alignleft") }
-                    .glassToggle()
-                // Settings is a scene now, so this opens the same window ⌘,
-                // does instead of a second, sheet-shaped copy of it.
-                Button {
-                    openWindow(id: WindowID.settings)
-                } label: {
-                    Label(loc("Settings"), systemImage: "gearshape")
-                }
-                .glassButton()
             }
-            .labelStyle(VeilLabelStyle(iconOnly: isCompact))
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(3)
+            .frame(height: 32)
+            .dockCapsule()
+
+            Spacer(minLength: 8)
+
+            // Quiet utility capsule on the right: Log toggle + Settings (32pt height).
+            HStack(spacing: 2) {
+                DockIconButton(
+                    systemImage: "text.alignleft",
+                    title: loc("Log"),
+                    isActive: showLog
+                ) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        showLog.toggle()
+                    }
+                }
+
+                Rectangle()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(width: 1, height: 14)
+                    .padding(.horizontal, 2)
+
+                DockIconButton(
+                    systemImage: "gearshape",
+                    title: loc("Settings")
+                ) {
+                    openWindow(id: WindowID.settings)
+                }
+            }
+            .padding(3)
+            .frame(height: 32)
+            .dockCapsule()
+        }
+
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) { content }
+        } else {
+            content
         }
     }
 
@@ -583,13 +665,18 @@ struct ContentView: View {
             .flatMap { $0.servers.map(\.id) })
             .subtracting(activeID.map { [$0] } ?? [])
         let allSelected = !manualIDs.isEmpty && selectedForDeletion == manualIDs
-        return HStack(spacing: 12) {
+        return HStack(spacing: 8) {
             Button(allSelected ? loc("Deselect All") : loc("Select All")) {
                 selectedForDeletion = allSelected ? [] : manualIDs
             }
+            .buttonBorderShape(.capsule)
             .glassButton()
             Text(verbatim: "\(selectedForDeletion.count)")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(.primary.opacity(0.08), in: Capsule())
             Spacer()
             Button(role: .destructive) {
                 // Never delete the active server even if somehow selected.
@@ -599,16 +686,19 @@ struct ContentView: View {
             } label: {
                 Label(loc("Delete Selected"), systemImage: "trash")
             }
+            .buttonBorderShape(.capsule)
             .glassProminentButton().tint(.red)
             .disabled(selectedForDeletion.isEmpty)
             Button(loc("Cancel")) {
                 selectionMode = false
                 selectedForDeletion.removeAll()
             }
+            .buttonBorderShape(.capsule)
             .glassButton()
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color.primary.opacity(0.04))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .dockCapsule()
     }
 }
 
@@ -663,32 +753,58 @@ private struct ConnectionHeader: View {
         let selected = store.server(withID: store.selectedServerID)
         // The narrow window has no room for status, mode and button on one
         // line, so the controls drop to a row of their own.
-        if compact {
-            return AnyView(VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) { status(selected: selected); Spacer(minLength: 0) }
-                HStack(spacing: 10) {
+        return Group {
+            if compact {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) { status(selected: selected); Spacer(minLength: 0) }
+                    HStack(spacing: 10) {
+                        modePicker
+                        Spacer(minLength: 0)
+                        connectButton(selected: selected)
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    status(selected: selected)
+                    Spacer(minLength: 8)
                     modePicker
-                    Spacer(minLength: 0)
                     connectButton(selected: selected)
                 }
             }
-            .padding(12))
         }
-        return AnyView(HStack(spacing: 14) {
-            status(selected: selected)
-            Spacer()
-            modePicker
-            connectButton(selected: selected)
-        }
-        .padding(14))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(connection.isConnected ? Color.green.opacity(0.06) : Color.primary.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    connection.isConnected ? Color.green.opacity(0.22) : Color.primary.opacity(0.08),
+                    lineWidth: 0.5
+                )
+                .allowsHitTesting(false)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .animation(.easeOut(duration: 0.2), value: connection.isConnected)
     }
 
     @ViewBuilder
     private func status(selected: ProxyConfig?) -> some View {
             ZStack {
-                Circle().fill(statusColor.opacity(0.18)).frame(width: 44, height: 44)
+                Circle()
+                    .fill(statusColor.opacity(connection.isConnected ? 0.16 : 0.12))
+                    .frame(width: 42, height: 42)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(statusColor.opacity(connection.isConnected ? 0.35 : 0.16), lineWidth: 0.75)
+                    )
+                    .shadow(color: connection.isConnected ? statusColor.opacity(0.28) : .clear, radius: 8)
                 Image(systemName: connection.isConnected ? "shield.lefthalf.filled" : "shield.slash")
-                    .font(.system(size: 20))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(statusColor)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -748,6 +864,7 @@ private struct ConnectionHeader: View {
             Button(role: .destructive) { connection.disconnect() } label: {
                 Label(loc("Disconnect"), systemImage: "stop.fill").frame(minWidth: 96)
             }
+            .buttonBorderShape(.capsule)
             .controlSize(.large).glassProminentButton().tint(.red)
         } else {
             Button {
@@ -755,6 +872,7 @@ private struct ConnectionHeader: View {
             } label: {
                 Label(loc("Connect"), systemImage: "bolt.fill").frame(minWidth: 96)
             }
+            .buttonBorderShape(.capsule)
             .controlSize(.large).glassProminentButton()
             .disabled(selected == nil)
         }
@@ -820,16 +938,33 @@ struct ServerRow: View {
     /// Whether the row also shows the tags read out of the node's own name.
     var autoTags = false
 
+    @State private var isHovered = false
+
     var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(isActive ? Color.green : Color.secondary.opacity(0.3))
-                .frame(width: 7, height: 7)
-            if annotation.pinned {
-                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
+        HStack(spacing: 9) {
+            ZStack {
+                if isActive {
+                    Circle()
+                        .fill(Color.green.opacity(0.28))
+                        .frame(width: 12, height: 12)
+                }
+                Circle()
+                    .fill(isActive ? Color.green : Color.secondary.opacity(0.32))
+                    .frame(width: isActive ? 7 : 6, height: isActive ? 7 : 6)
             }
+            .frame(width: 12)
+
+            if annotation.pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+            }
+
             Text(server.name)
+                .font(.system(size: 13, weight: isActive || isSelected ? .medium : .regular))
                 .foregroundStyle(annotation.hidden ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .truncationMode(.tail)
+
             // The user's own labels are drawn in the accent colour; the ones
             // read out of the name are plainer, because they are a reading
             // rather than a decision. Only the first few fit on a row.
@@ -838,41 +973,72 @@ struct ServerRow: View {
                     id: \.self) { tag in
                 let isOwn = annotation.tags.contains(tag)
                 Text(tag)
-                    .font(.caption2)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(isOwn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .padding(.horizontal, 5.5).padding(.vertical, 1.5)
                     .background(Capsule().fill(isOwn
-                                               ? Color.accentColor.opacity(0.15)
-                                               : Color.secondary.opacity(0.12)))
+                                               ? Color.accentColor.opacity(0.16)
+                                               : Color.primary.opacity(0.06)))
             }
             if server.isBalancer {
                 Text(verbatim: "\((server.alternates?.count ?? 0) + 1)")
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .padding(.horizontal, 4).padding(.vertical, 1)
-                    .background(Color.secondary.opacity(0.15), in: Capsule())
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 1.5)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
             }
-            Spacer()
+            Spacer(minLength: 8)
             latencyBadge
+                .frame(minWidth: 50, alignment: .trailing)
             // The panel's own line about the server replaces the protocol
             // name, as it does in the clients Remnawave wrote it for.
             if let description = server.serverDescription {
                 Text(description)
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
                     .help(Text(verbatim: "\(description) · \(server.proto.rawValue.uppercased())"))
             } else {
                 Text(server.proto.rawValue.uppercased())
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .frame(minWidth: 56)
+                    .background(Color.primary.opacity(0.055), in: Capsule())
             }
             if isActive {
-                Image(systemName: "bolt.fill").font(.caption2).foregroundStyle(.green)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.green)
             }
         }
         // Wrapping badges changes row heights and shifts the lazy list's
         // estimated scroll position while the window is being resized.
         .lineLimit(1)
-        .padding(.horizontal, 14).padding(.vertical, 7)
-        .padding(.leading, 18)
-        .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(rowBackground)
+        }
+        .overlay {
+            if isActive {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.green.opacity(0.24), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(.horizontal, 6)
+        .onHover { isHovered = $0 }
+    }
+
+    private var rowBackground: Color {
+        if isActive {
+            return Color.green.opacity(isHovered ? 0.16 : 0.11)
+        }
+        if isSelected {
+            return Color.accentColor.opacity(isHovered ? 0.19 : 0.14)
+        }
+        return isHovered ? Color.primary.opacity(0.055) : .clear
     }
 
     @ViewBuilder
@@ -916,21 +1082,24 @@ struct LogPane: View {
             LogPaneContent(text: text, onClear: onClear)
         }
         .logPaneBackground()
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
         )
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
         .frame(height: AppSettings.clampedLogHeight(height - Double(dragOffset)))
     }
 
     private var grabber: some View {
         Capsule()
-            .fill(Color.secondary.opacity(dragOffset == 0 ? 0.3 : 0.6))
-            .frame(width: 38, height: 4)
+            .fill(Color.secondary.opacity(dragOffset == 0 ? 0.28 : 0.6))
+            .frame(width: 34, height: 3.5)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.top, 5)
+            .padding(.bottom, 3)
             .contentShape(Rectangle())
             .gesture(
                 // The grabber moves with the pane, so its own coordinates
@@ -952,12 +1121,14 @@ struct LogPane: View {
 
 private struct LogPaneContent: View {
     @Environment(Loc.self) private var loc
+    @Environment(\.compactLayout) private var compact
     let text: String
     var onClear: (() -> Void)?
 
     /// What is typed in the search box, and the severity floor.
     @State private var query = ""
     @State private var minimum: LogLevel = .none
+    @State private var copied = false
     private var shown: String {
         LogFilter.apply(text, query: query, minimum: minimum)
     }
@@ -976,60 +1147,39 @@ private struct LogPaneContent: View {
     var body: some View {
         let body = shown
         return VStack(spacing: 0) {
-            // Header toolbar.
-            HStack(spacing: 8) {
-                Image(systemName: "terminal")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text(loc("Logs"))
-                    .font(.system(size: 12, weight: .semibold))
-                // While a filter is on, both numbers: how much is on screen
-                // and how much the core actually wrote.
-                Text(verbatim: isFiltering ? "\(count(body))/\(count(text))"
-                                           : "\(count(text))")
-                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                Spacer()
-                TextField(loc("Filter"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11))
-                    .frame(width: 140)
-                Picker(selection: $minimum) {
-                    Text(loc("All levels")).tag(LogLevel.none)
-                    ForEach(LogLevel.allCases.filter { $0 != .none }) { level in
-                        Text(loc(level.title)).tag(level)
+            // Header toolbar: one row in wide mode, two compact rows in narrow mode.
+            Group {
+                if compact {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) {
+                            logTitle(shownBody: body)
+                            Spacer(minLength: 4)
+                            logActions(shownBody: body)
+                        }
+                        HStack(spacing: 6) {
+                            filterField
+                                .frame(maxWidth: .infinity)
+                            levelPicker
+                        }
                     }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
+                } else {
+                    HStack(spacing: 6) {
+                        logTitle(shownBody: body)
+                        Spacer(minLength: 6)
+                        filterField
+                            .frame(width: 146)
+                        levelPicker
+                        logActions(shownBody: body)
+                    }
                 }
-                .pickerStyle(.menu).labelsHidden().controlSize(.small)
-                .frame(width: 96)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    // What the eye sees: copying a thousand hidden lines is
-                    // not what the button under a filtered pane means.
-                    NSPasteboard.general.setString(body, forType: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc").font(.system(size: 11))
-                }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help(loc("Copy all logs"))
-                .disabled(text.isEmpty)
-                Button {
-                    onClear?()
-                } label: {
-                    Image(systemName: "trash").font(.system(size: 11))
-                }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help(loc("Clear logs"))
-                .disabled(text.isEmpty)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            .padding(.horizontal, compact ? 10 : 12)
+            .padding(.vertical, 6)
             .logHeaderBackground()
 
-            Divider().opacity(0.5)
+            Rectangle()
+                .fill(Color.primary.opacity(0.06))
+                .frame(height: 0.5)
 
             // Scrollable monospaced body. An AppKit text view rather than a
             // SwiftUI `Text`: the log is thousands of lines, and `Text` laid
@@ -1040,6 +1190,122 @@ private struct LogPaneContent: View {
                         : body,
                         isPlaceholder: body.isEmpty)
         }
+    }
+
+    @ViewBuilder
+    private func logTitle(shownBody: String) -> some View {
+        Image(systemName: "terminal")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+        Text(loc("Logs"))
+            .font(.system(size: 12, weight: .semibold))
+        // While a filter is on, both numbers: how much is on screen
+        // and how much the core actually wrote.
+        Text(verbatim: isFiltering ? "\(count(shownBody))/\(count(text))"
+                                   : "\(count(text))")
+            .font(.system(size: 10, weight: .medium)).monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(Capsule().fill(Color.primary.opacity(0.07)))
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField(loc("Filter"), text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11))
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(loc("Clear"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(Color.primary.opacity(0.06), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+    }
+
+    private var levelPicker: some View {
+        Picker(selection: $minimum) {
+            Text(loc("All levels")).tag(LogLevel.none)
+            ForEach(LogLevel.allCases.filter { $0 != .none }) { level in
+                Text(loc(level.title)).tag(level)
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+        }
+        .pickerStyle(.menu).labelsHidden().controlSize(.small)
+        .frame(width: 96)
+    }
+
+    @ViewBuilder
+    private func logActions(shownBody: String) -> some View {
+        LogHeaderIconButton(
+            systemImage: copied ? "checkmark" : "doc.on.doc",
+            title: loc("Copy all logs"),
+            tint: copied ? .green : nil,
+            isDisabled: text.isEmpty
+        ) {
+            NSPasteboard.general.clearContents()
+            // What the eye sees: copying a thousand hidden lines is
+            // not what the button under a filtered pane means.
+            NSPasteboard.general.setString(shownBody, forType: .string)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                copied = false
+            }
+        }
+
+        LogHeaderIconButton(
+            systemImage: "trash",
+            title: loc("Clear logs"),
+            isDisabled: text.isEmpty
+        ) {
+            onClear?()
+        }
+    }
+}
+
+private struct LogHeaderIconButton: View {
+    let systemImage: String
+    let title: String
+    var tint: Color? = nil
+    var isDisabled: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(tint ?? (isHovered ? Color.primary : Color.secondary))
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isHovered && !isDisabled ? Color.primary.opacity(0.09) : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.35 : 1)
+        .onHover { isHovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
@@ -1161,6 +1427,78 @@ extension View {
             self.toggleStyle(.button)
         }
     }
+
+    /// Floating Liquid Glass capsule container for grouped dock controls.
+    @ViewBuilder
+    func dockCapsule() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+        } else {
+            self
+                .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                )
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        }
+    }
+
+    /// Accent-tinted Liquid Glass capsule for the primary dock button.
+    @ViewBuilder
+    func dockPrimaryCapsule() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule(style: .continuous))
+        } else {
+            self
+                .background(Color.accentColor, in: Capsule(style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        }
+    }
+}
+
+/// Tactile icon button that lives inside a grouped floating glass capsule.
+private struct DockIconButton: View {
+    let systemImage: String
+    let title: String
+    var isActive: Bool = false
+    var isBusy: Bool = false
+    var isDisabled: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 13.5, weight: isActive ? .semibold : .medium))
+                        .foregroundStyle(isActive ? Color.accentColor : Color.primary)
+                }
+            }
+            .frame(width: 30, height: 26)
+            .background {
+                if isActive {
+                    Capsule(style: .continuous)
+                        .fill(Color.accentColor.opacity(0.18))
+                } else if isHovered && !isDisabled {
+                    Capsule(style: .continuous)
+                        .fill(Color.primary.opacity(0.1))
+                }
+            }
+            .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.4 : 1)
+        .onHover { isHovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+    }
 }
 
 // MARK: - Draggable Liquid Glass mode switch (Proxy / TUN)
@@ -1179,9 +1517,9 @@ private struct ModeGlassSwitch: View {
     private let labels: [(TunnelMode, String)] = [
         (.systemProxy, "Proxy"), (.tun, "TUN"),
     ]
-    private let height: CGFloat = 28
+    private let height: CGFloat = 32
     private let segWidth: CGFloat = 66
-    private let thumbInset: CGFloat = 2
+    private let thumbInset: CGFloat = 3
 
     private var trackWidth: CGFloat { segWidth * 2 }
     private var thumbWidth: CGFloat { segWidth - 2 * thumbInset }

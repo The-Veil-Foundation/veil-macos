@@ -547,4 +547,4 @@
 "timeout" = "таймаут";
 "until" = "до";
 "v2fly (official)" = "v2fly (официальный)";
-"vless:// · vmess:// · trojan:// · ss:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · https://…/sub";
+"vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";

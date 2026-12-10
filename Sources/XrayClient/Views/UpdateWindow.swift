@@ -41,67 +41,112 @@ struct UpdateWindow: View {
             upToDate
         case .installFailed(let reason):
             compact {
-                VStack(alignment: .leading, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 30)).foregroundStyle(.orange)
-                    Text(loc("Could not install the update")).font(.headline)
-                    Text(String(format: loc("Veil is still running %@."),
-                                AppVersion.current))
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.orange.opacity(0.14))
+                                .frame(width: 40, height: 40)
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 19)).foregroundStyle(.orange)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(loc("Could not install the update")).font(.headline)
+                            Text(String(format: loc("Veil is still running %@."),
+                                        AppVersion.current))
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Text(reason)
                         .font(.caption.monospaced()).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(loc("Show Log")) {
-                        NSWorkspace.shared.selectFile(
-                            UpdateInstaller.logPath,
-                            inFileViewerRootedAtPath: "")
-                    }
-                    .glassButton()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-                    Button(loc("Close")) { close() }
-                        .glassProminentButton()
-                        .controlSize(.large)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .frame(width: 380)
-        case .failed(let message):
-            compact {
-                VStack(alignment: .leading, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 30)).foregroundStyle(.orange)
-                    Text(loc("Could not check for updates")).font(.headline)
-                    Text(message).font(.callout).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(loc("Try again")) {
-                        Task { await updater.check(userInitiated: true) }
-                    }
-                    .glassProminentButton()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-                    Button(loc("Close")) { close() }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color.primary.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        )
+                    HStack(spacing: 8) {
+                        Button(loc("Show Log")) {
+                            NSWorkspace.shared.selectFile(
+                                UpdateInstaller.logPath,
+                                inFileViewerRootedAtPath: "")
+                        }
+                        .buttonBorderShape(.capsule)
                         .glassButton()
                         .controlSize(.large)
                         .frame(maxWidth: .infinity)
+                        Button(loc("Close")) { close() }
+                            .buttonBorderShape(.capsule)
+                            .glassProminentButton()
+                            .controlSize(.large)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
+            .frame(width: 400)
+        case .failed(let message):
+            compact {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.orange.opacity(0.14))
+                                .frame(width: 40, height: 40)
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 19)).foregroundStyle(.orange)
+                        }
+                        Text(loc("Could not check for updates")).font(.headline)
+                    }
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color.primary.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        )
+                    HStack(spacing: 8) {
+                        Button(loc("Close")) { close() }
+                            .buttonBorderShape(.capsule)
+                            .glassButton()
+                            .controlSize(.large)
+                            .frame(maxWidth: .infinity)
+                        Button(loc("Try again")) {
+                            Task { await updater.check(userInitiated: true) }
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassProminentButton()
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .frame(width: 360)
         case .idle:
             compact {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(spacing: 12) {
+                    appIcon(size: 48)
                     Text(loc("No update in progress.")).font(.callout)
                         .foregroundStyle(.secondary)
                     Button(loc("Check now")) {
                         Task { await updater.check(userInitiated: true) }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassProminentButton()
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)
                 }
+                .frame(maxWidth: .infinity)
             }
+            .frame(width: 300)
         }
     }
 
@@ -117,33 +162,44 @@ struct UpdateWindow: View {
     /// Icon, verdict, version, and a way to read what shipped before now.
     private var upToDate: some View {
         compact {
-            VStack(alignment: .leading, spacing: 0) {
-                appIcon(size: 52)
-                Spacer(minLength: 20)
-                Text(loc("You're up to date!"))
-                    .font(.headline)
-                Text(String(format: loc("Veil %@ is currently the newest version available."),
-                            AppVersion.current))
-                    .font(.callout)
+            VStack(spacing: 12) {
+                appIcon(size: 60)
+                Text(verbatim: "v\(AppVersion.current)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
-                Spacer(minLength: 20)
-                Button(loc("OK")) { close() }
-                    .glassProminentButton()
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-                    .frame(maxWidth: .infinity)
-                Button(loc("Version History")) {
-                    NSWorkspace.shared.open(UpdateChecker.releasesURL)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                VStack(spacing: 4) {
+                    Text(loc("You're up to date!"))
+                        .font(.headline)
+                    Text(String(format: loc("Veil %@ is currently the newest version available."),
+                                AppVersion.current))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .glassButton()
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
+                VStack(spacing: 8) {
+                    Button(loc("OK")) { close() }
+                        .buttonBorderShape(.capsule)
+                        .glassProminentButton()
+                        .controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                        .frame(maxWidth: .infinity)
+                    Button(loc("Version History")) {
+                        NSWorkspace.shared.open(UpdateChecker.releasesURL)
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+                }
+                .padding(.top, 6)
             }
+            .frame(maxWidth: .infinity)
         }
-        .frame(width: 300)
+        .frame(width: 310)
     }
 
     // MARK: - The offer
@@ -152,11 +208,19 @@ struct UpdateWindow: View {
     private func offer(_ release: UpdateChecker.Release, staged: Bool) -> some View {
         @Bindable var updater = updater
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 appIcon(size: 56)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(loc("A new version of Veil is available!"))
-                        .font(.headline)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text(loc("A new version of Veil is available!"))
+                            .font(.headline)
+                        Text(verbatim: "\(AppVersion.current) → \(release.version)")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    }
                     Text(verbatim: versionLine(release))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -170,29 +234,42 @@ struct UpdateWindow: View {
                 .toggleStyle(.checkbox)
                 .font(.callout)
 
-            HStack {
-                Button(loc("Skip This Version")) {
-                    updater.skipPending(); close()
-                }
-                .glassButton()
-                Spacer()
-                Button(loc("Remind Me Later")) {
-                    updater.remindLater(); close()
-                }
-                .glassButton()
-                Button(staged ? loc("Install and Restart") : loc("Install Update")) {
-                    if staged {
-                        updater.install()
-                    } else {
-                        Task { await updater.download() }
-                    }
-                }
-                .glassProminentButton()
-                .keyboardShortcut(.defaultAction)
-            }
+            offerActions(staged: staged)
         }
         .padding(20)
         .frame(width: 560, height: 470)
+    }
+
+    @ViewBuilder
+    private func offerActions(staged: Bool) -> some View {
+        let row = HStack(spacing: 8) {
+            Button(loc("Skip This Version")) {
+                updater.skipPending(); close()
+            }
+            .buttonBorderShape(.capsule)
+            .glassButton()
+            Spacer()
+            Button(loc("Remind Me Later")) {
+                updater.remindLater(); close()
+            }
+            .buttonBorderShape(.capsule)
+            .glassButton()
+            Button(staged ? loc("Install and Restart") : loc("Install Update")) {
+                if staged {
+                    updater.install()
+                } else {
+                    Task { await updater.download() }
+                }
+            }
+            .buttonBorderShape(.capsule)
+            .glassProminentButton()
+            .keyboardShortcut(.defaultAction)
+        }
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) { row }
+        } else {
+            row
+        }
     }
 
     private func versionLine(_ release: UpdateChecker.Release) -> String {
@@ -211,15 +288,16 @@ struct UpdateWindow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Link(loc("View full changelog"), destination: release.pageURL)
                     .font(.callout)
+                    .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
+            .padding(16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .updateNotesBackground()
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
     }
 
     /// Release bodies are Markdown as published on GitHub; anything the parser
@@ -242,10 +320,31 @@ struct UpdateWindow: View {
             HStack(alignment: .top, spacing: 16) {
                 appIcon(size: 52)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(loc("Downloading update…"))
-                        .font(.headline)
+                    HStack {
+                        Text(loc("Downloading update…"))
+                            .font(.headline)
+                        Spacer()
+                        if let fraction = progress.fraction {
+                            Text(verbatim: "\(Int((fraction * 100).rounded()))%")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        }
+                    }
                     if let fraction = progress.fraction {
-                        ProgressView(value: fraction)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.09))
+                                Capsule()
+                                    .fill(Color.accentColor)
+                                    .frame(width: max(6, geo.size.width * min(max(fraction, 0), 1)))
+                                    .animation(.easeOut(duration: 0.2), value: fraction)
+                            }
+                        }
+                        .frame(height: 6)
                     } else {
                         ProgressView().progressViewStyle(.linear)
                     }
@@ -267,6 +366,7 @@ struct UpdateWindow: View {
                         }
                         Spacer(minLength: 16)
                         Button(loc("Cancel")) { updater.cancelDownload() }
+                            .buttonBorderShape(.capsule)
                             .glassButton()
                             .controlSize(.large)
                     }

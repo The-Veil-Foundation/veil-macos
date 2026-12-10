@@ -49,6 +49,23 @@ enum LinkParser {
         config.serverDescription = trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Parses a single `http://` or `https://` URL as an HTTP(S) proxy node,
+    /// without requiring proxy-specific hints (used when the user explicitly
+    /// chooses "Proxy" over "Subscription" or edits an HTTP node's link).
+    static func parseHTTPProxy(_ raw: String) throws -> ProxyConfig {
+        let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let schemeEnd = line.range(of: "://") else {
+            throw LinkParseError.malformed(line)
+        }
+        let scheme = String(line[line.startIndex..<schemeEnd.lowerBound]).lowercased()
+        guard scheme == "http" || scheme == "https" else {
+            throw LinkParseError.unsupportedScheme(scheme)
+        }
+        var config = try parseHTTPProxy(line, tls: scheme == "https", requireProxyShape: false)
+        splitServerDescription(&config)
+        return config
+    }
+
     private static func parseScheme(_ scheme: String, line: String) throws -> ProxyConfig {
         switch scheme {
         case "vless":            return try parseVLESS(line)
@@ -59,6 +76,18 @@ enum LinkParser {
         case "tuic":             return try parseTUIC(line)
         case "anytls":           return try parseAnyTLS(line)
         case "wireguard", "wg":  return try parseWireGuard(line)
+        case "socks", "socks5", "socks5h":
+            return try parseSocks(line, defaultVersion: nil)
+        case "socks4":
+            return try parseSocks(line, defaultVersion: "4")
+        case "socks4a":
+            return try parseSocks(line, defaultVersion: "4a")
+        case "tg":
+            return try parseTelegramSocks(line)
+        case "http":
+            return try parseHTTPProxy(line, tls: false, requireProxyShape: true)
+        case "https":
+            return try parseHTTPProxy(line, tls: true, requireProxyShape: true)
         default:                 throw LinkParseError.unsupportedScheme(scheme)
         }
     }
@@ -361,6 +390,177 @@ enum LinkParser {
         cfg.allowedIPs = allowedIPs.isEmpty ? nil : allowedIPs
         cfg.mtu = mtu
         return cfg
+    }
+
+    // MARK: - SOCKS (socks5 / socks5h / socks4 / socks4a / tg://socks)
+
+    private static func parseSocks(_ line: String, defaultVersion: String?) throws -> ProxyConfig {
+        let comps: URLComponents
+        if let direct = URLComponents(string: line),
+           let host = direct.host, !host.isEmpty,
+           let port = direct.port, (1...65535).contains(port) {
+            comps = direct
+        } else if let schemeEnd = line.range(of: "://") {
+            // Legacy full-base64 body: socks://base64(user:pass@host:port)#name
+            let scheme = String(line[..<schemeEnd.lowerBound])
+            var body = String(line[schemeEnd.upperBound...])
+            var fragSuffix = ""
+            if let hash = body.firstIndex(of: "#") {
+                fragSuffix = String(body[hash...])
+                body = String(body[..<hash])
+            }
+            guard let data = decodeBase64(body),
+                  let decoded = String(data: data, encoding: .utf8),
+                  !decoded.isEmpty else {
+                throw LinkParseError.malformed(line)
+            }
+            let rebuilt = decoded.contains("#")
+                ? "\(scheme)://\(decoded)"
+                : "\(scheme)://\(decoded)\(fragSuffix)"
+            guard let decodedComps = URLComponents(string: rebuilt),
+                  let host = decodedComps.host, !host.isEmpty,
+                  let port = decodedComps.port, (1...65535).contains(port) else {
+                throw LinkParseError.malformed(line)
+            }
+            comps = decodedComps
+        } else {
+            throw LinkParseError.malformed(line)
+        }
+
+        let host = unbracketed(comps.host!)
+        let port = comps.port!
+        let q = queryDict(comps)
+        let name = fragmentName(comps)
+            ?? nonEmpty(q["remarks"])
+            ?? nonEmpty(q["remark"])
+            ?? host
+
+        var cfg = ProxyConfig(name: name, proto: .socks, address: host, port: port)
+        if let pass = credential(comps.percentEncodedPassword) {
+            cfg.username = credential(comps.percentEncodedUser)
+            cfg.password = pass
+        } else if let rawUser = credential(comps.percentEncodedUser) {
+            // v2rayN / Shadowrocket style: socks://base64(user:pass)@host:port
+            if let (user, pass) = decodeBase64Userinfo(rawUser) {
+                cfg.username = user
+                cfg.password = pass
+            } else {
+                cfg.username = rawUser
+            }
+        }
+
+        if let defaultVersion {
+            cfg.socksVersion = defaultVersion
+        } else if let ver = q["version"]?.lowercased(), ver == "4" || ver == "4a" {
+            cfg.socksVersion = ver
+        }
+        return cfg
+    }
+
+    private static func parseTelegramSocks(_ line: String) throws -> ProxyConfig {
+        guard let comps = URLComponents(string: line),
+              comps.host?.lowercased() == "socks" else {
+            throw LinkParseError.unsupportedScheme("tg")
+        }
+        let q = queryDict(comps)
+        guard let server = nonEmpty(q["server"]),
+              let portStr = q["port"],
+              let port = Int(portStr),
+              (1...65535).contains(port) else {
+            throw LinkParseError.malformed(line)
+        }
+        let name = fragmentName(comps)
+            ?? nonEmpty(q["remarks"])
+            ?? nonEmpty(q["remark"])
+            ?? server
+        var cfg = ProxyConfig(name: name, proto: .socks, address: server, port: port)
+        cfg.username = nonEmpty(q["user"])
+        cfg.password = nonEmpty(q["pass"])
+        return cfg
+    }
+
+    // MARK: - HTTP / HTTPS proxy
+
+    private static let allowedHTTPProxyQueryKeys: Set<String> = [
+        "sni", "peer", "insecure", "allowinsecure", "alpn", "fp", "path", "remarks", "remark"
+    ]
+
+    private static func parseHTTPProxy(_ line: String, tls: Bool, requireProxyShape: Bool) throws -> ProxyConfig {
+        guard let comps = URLComponents(string: line),
+              let rawHost = comps.host, !rawHost.isEmpty else {
+            throw LinkParseError.malformed(line)
+        }
+
+        let user = credential(comps.percentEncodedUser)
+        let pass = credential(comps.percentEncodedPassword)
+        let hasAuth = (user != nil || pass != nil)
+        let rawPath = comps.path
+        let hasMeaningfulPath = !rawPath.isEmpty && rawPath != "/"
+        let q = queryDict(comps)
+
+        if requireProxyShape {
+            let authProxy = hasAuth && !hasMeaningfulPath
+            let portProxy = comps.port != nil
+                && !hasMeaningfulPath
+                && q.keys.allSatisfy { allowedHTTPProxyQueryKeys.contains($0.lowercased()) }
+            guard authProxy || portProxy else {
+                throw LinkParseError.unsupportedScheme(tls ? "https" : "http")
+            }
+        }
+
+        let port = comps.port ?? (tls ? 443 : 80)
+        guard (1...65535).contains(port) else {
+            throw LinkParseError.malformed(line)
+        }
+
+        let host = unbracketed(rawHost)
+        let name = fragmentName(comps)
+            ?? nonEmpty(q["remarks"])
+            ?? nonEmpty(q["remark"])
+            ?? host
+        var cfg = ProxyConfig(name: name, proto: .http, address: host, port: port)
+        cfg.username = user
+        cfg.password = pass
+        cfg.security = tls ? .tls : .none
+        if let queryPath = nonEmpty(q["path"]), queryPath != "/" {
+            cfg.path = queryPath
+        } else if hasMeaningfulPath {
+            cfg.path = rawPath
+        }
+        if tls {
+            cfg.sni = nonEmpty(q["sni"]) ?? nonEmpty(q["peer"])
+            cfg.allowInsecure = (q["insecure"] == "1" || q["insecure"] == "true"
+                                 || q["allowInsecure"] == "1" || q["allowInsecure"] == "true")
+            if let alpn = nonEmpty(q["alpn"]) {
+                let parts = splitList(alpn)
+                if !parts.isEmpty { cfg.alpn = parts }
+            }
+            cfg.fingerprint = nonEmpty(q["fp"])
+        }
+        return cfg
+    }
+
+    private static func decodeBase64Userinfo(_ raw: String) -> (String, String)? {
+        guard !raw.contains(":") else { return nil }
+        let base64Chars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=-_")
+        guard raw.unicodeScalars.allSatisfy({ base64Chars.contains($0) }),
+              let data = decodeBase64(raw),
+              let decoded = String(data: data, encoding: .utf8),
+              decoded.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }) else {
+            return nil
+        }
+        let parts = decoded.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty else { return nil }
+        return (parts[0], parts[1])
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        return value
+    }
+
+    private static func unbracketed(_ host: String) -> String {
+        host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
     }
 
     // MARK: - Shared helpers

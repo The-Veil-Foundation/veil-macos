@@ -158,10 +158,15 @@ final class TunConfigTests: XCTestCase {
     // MARK: - Protocol support
 
     func testProtocolsXrayCanRunAlone() {
-        for proto in [ProxyProtocol.vless, .vmess, .trojan, .shadowsocks, .wireguard] {
+        for proto in [ProxyProtocol.vless, .vmess, .trojan, .shadowsocks, .wireguard, .socks, .http] {
             XCTAssertTrue(ProxyConfig(name: "x", proto: proto, address: "a", port: 1).xraySupported,
                           "\(proto) should be supported by the Xray-only iOS build")
         }
+        var socks4 = ProxyConfig(name: "s4", proto: .socks, address: "a", port: 1080)
+        socks4.socksVersion = "4"
+        XCTAssertFalse(socks4.xraySupported, "SOCKS4 needs sing-box and cannot run on Xray")
+        socks4.socksVersion = "4a"
+        XCTAssertFalse(socks4.xraySupported, "SOCKS4a needs sing-box and cannot run on Xray")
         for proto in [ProxyProtocol.hysteria2, .tuic, .anytls] {
             XCTAssertFalse(ProxyConfig(name: "x", proto: proto, address: "a", port: 1).xraySupported,
                            "\(proto) needs sing-box and cannot run on the iOS build")

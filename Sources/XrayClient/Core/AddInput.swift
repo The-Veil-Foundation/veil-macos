@@ -1,5 +1,13 @@
 import Foundation
 
+/// How an `http://` or `https://` URL should be treated when the user
+/// overrides auto-detection in the add sheet.
+enum HTTPInputRole: String, CaseIterable, Identifiable, Equatable {
+    case subscription
+    case proxy
+    var id: String { rawValue }
+}
+
 /// What the user just pasted, scanned or picked.
 enum AddInput: Equatable {
     /// One or more share links, a wg-quick profile or a whole config body —
@@ -18,9 +26,25 @@ enum AddInput: Equatable {
 /// considered once nothing parsed as a server.
 enum AddInputClassifier {
 
-    static func classify(_ raw: String) -> AddInput {
+    /// Returns the trimmed URL when `raw` is a single-line `http(s)://` URL with
+    /// a non-empty host — the one shape that could be either a subscription URL
+    /// or an HTTP(S) proxy server.
+    static func ambiguousHTTPURL(_ raw: String) -> String? {
+        subscriptionURL(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    static func classify(_ raw: String, httpPreference: HTTPInputRole? = nil) -> AddInput {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .unrecognized }
+
+        if let httpPreference, let url = subscriptionURL(trimmed) {
+            switch httpPreference {
+            case .subscription:
+                return .subscription(url)
+            case .proxy:
+                return (try? LinkParser.parseHTTPProxy(url)).map { .servers([$0]) } ?? .unrecognized
+            }
+        }
 
         // A wg-quick profile pasted whole.
         if trimmed.lowercased().contains("[interface]"),
