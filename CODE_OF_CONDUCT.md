@@ -37,7 +37,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement through a private report via [GitHub Security Advisories](https://github.com/faustyu1/veil/security/advisories/new) or a direct message to [@faustyu1](https://github.com/faustyu1). All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement through a private report via [GitHub Security Advisories](https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new) or a direct message to [@faustyu1](https://github.com/faustyu1). All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
