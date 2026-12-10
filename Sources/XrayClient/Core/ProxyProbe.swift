@@ -28,33 +28,59 @@ enum ProxyProbe {
     }
 
     /// Measures every server and reports results in batches.
+    ///
+    /// Balancer entries fan out into a spread sample of their members so a
+    /// single dead first node does not make the whole balancer report timeout;
+    /// each member is routed to its own core engine and aggregated back onto
+    /// the parent balancer's ID.
     static func measure(_ servers: [ProxyConfig],
                         request: Request,
                         concurrency: Int = 16,
                         report: @escaping @Sendable ([UUID: Int?]) async -> Void) async {
-        let byEngine = Dictionary(grouping: servers) { $0.engine }
-        for (engine, nodes) in byEngine {
+        let items: [(parentID: UUID, node: ProxyConfig)] = servers.flatMap { server in
+            PingTester.probeCandidates(for: server).map { (server.id, $0) }
+        }
+        let counts = Dictionary(items.map { ($0.parentID, 1) }, uniquingKeysWith: +)
+        var aggregator = BalancerProbeAggregator(counts: counts)
+
+        let byEngine = Dictionary(grouping: items) { $0.node.engine }
+        for (engine, engineItems) in byEngine {
             guard let binary = CoreBinary.locate(for: engine) else {
-                await report(Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, nil) }))
+                var failed: [UUID: Int?] = [:]
+                for item in engineItems {
+                    if let update = aggregator.record(parentID: item.parentID, latency: nil) {
+                        failed[item.parentID] = update
+                    }
+                }
+                if !failed.isEmpty { await report(failed) }
                 continue
             }
             var start = 0
-            while start < nodes.count {
-                let chunk = Array(nodes[start..<min(start + chunkSize, nodes.count)])
+            while start < engineItems.count {
+                let chunk = Array(engineItems[start..<min(start + chunkSize, engineItems.count)])
                 start += chunkSize
                 await measureChunk(chunk, engine: engine, binary: binary,
                                    request: request, concurrency: concurrency,
-                                   report: report)
+                                   aggregator: &aggregator, report: report)
             }
         }
     }
 
-    private static func measureChunk(_ nodes: [ProxyConfig], engine: CoreEngine,
+    private static func measureChunk(_ items: [(parentID: UUID, node: ProxyConfig)],
+                                     engine: CoreEngine,
                                      binary: URL, request: Request, concurrency: Int,
+                                     aggregator: inout BalancerProbeAggregator,
                                      report: @escaping @Sendable ([UUID: Int?]) async -> Void) async {
+        let nodes = items.map(\.node)
         let ports = freePorts(nodes.count)
         guard ports.count == nodes.count else {
-            await report(Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, nil) }))
+            var failed: [UUID: Int?] = [:]
+            for item in items {
+                if let update = aggregator.record(parentID: item.parentID, latency: nil) {
+                    failed[item.parentID] = update
+                }
+            }
+            if !failed.isEmpty { await report(failed) }
             return
         }
         let config: [String: Any] = engine == .xray
@@ -62,7 +88,13 @@ enum ProxyProbe {
             : singBoxConfig(nodes, ports: ports, interface: request.interface)
 
         guard let core = try? TestCore(config: config, binary: binary) else {
-            await report(Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, nil) }))
+            var failed: [UUID: Int?] = [:]
+            for item in items {
+                if let update = aggregator.record(parentID: item.parentID, latency: nil) {
+                    failed[item.parentID] = update
+                }
+            }
+            if !failed.isEmpty { await report(failed) }
             return
         }
         defer { core.stop() }
@@ -70,11 +102,17 @@ enum ProxyProbe {
         // The core is ready once its last inbound accepts connections.
         guard await waitForListener(port: ports[ports.count - 1], timeout: 5) else {
             log.error("ping core did not come up (\(engine == .xray ? "xray" : "sing-box", privacy: .public))")
-            await report(Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, nil) }))
+            var failed: [UUID: Int?] = [:]
+            for item in items {
+                if let update = aggregator.record(parentID: item.parentID, latency: nil) {
+                    failed[item.parentID] = update
+                }
+            }
+            if !failed.isEmpty { await report(failed) }
             return
         }
 
-        let pairs = Array(zip(nodes.map(\.id), ports))
+        let pairs = Array(zip(items.map(\.parentID), ports))
         await withTaskGroup(of: (UUID, Int?).self) { group in
             var iterator = pairs.makeIterator()
             func addNext(_ group: inout TaskGroup<(UUID, Int?)>) {
@@ -88,9 +126,11 @@ enum ProxyProbe {
             var pending: [UUID: Int?] = [:]
             while let (id, ms) = await group.next() {
                 addNext(&group)
-                pending[id] = .some(ms)
+                if let update = aggregator.record(parentID: id, latency: ms) {
+                    pending[id] = update
+                }
                 let now = clock.now
-                if now - lastReport >= .milliseconds(150) {
+                if !pending.isEmpty && now - lastReport >= .milliseconds(150) {
                     await report(pending)
                     pending.removeAll(keepingCapacity: true)
                     lastReport = now
