@@ -35,7 +35,7 @@ struct SettingsView: View {
     /// what made this window taller than the screen in the first place.
     enum Pane: String, CaseIterable, Identifiable {
         case general, tunnel, subscriptions, advanced
-        case rules, lists, groups, dns, database
+        case rules, groups, dns
 
         var id: String { rawValue }
 
@@ -46,10 +46,8 @@ struct SettingsView: View {
         var routing: RoutingSheet.Tab? {
             switch self {
             case .rules:    return .rules
-            case .lists:    return .lists
             case .groups:   return .groups
             case .dns:      return .dns
-            case .database: return .database
             default:        return nil
             }
         }
@@ -61,10 +59,8 @@ struct SettingsView: View {
             case .subscriptions: return "Subscriptions"
             case .advanced:      return "Advanced"
             case .rules:         return "Rules"
-            case .lists:         return "Lists"
             case .groups:        return "Groups"
             case .dns:           return "DNS"
-            case .database:      return "Database"
             }
         }
 
@@ -75,15 +71,13 @@ struct SettingsView: View {
             case .subscriptions: return "arrow.down.circle"
             case .advanced:      return "wrench.and.screwdriver"
             case .rules:         return "arrow.triangle.branch"
-            case .lists:         return "list.bullet.rectangle"
             case .groups:        return "square.stack.3d.up"
             case .dns:           return "globe"
-            case .database:      return "externaldrive"
             }
         }
 
         static let app: [Pane] = [.general, .tunnel, .subscriptions, .advanced]
-        static let routingPanes: [Pane] = [.rules, .lists, .groups, .dns, .database]
+        static let routingPanes: [Pane] = [.rules, .groups, .dns]
     }
 
     @State private var pane: Pane = .general

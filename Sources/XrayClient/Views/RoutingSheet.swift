@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// Routing configuration: the preset, the rule list, the groups a rule can
-/// point at, the resolver, and the geo database the older matchers need.
-///
-/// The four are one sheet because they are one decision — "where does this
-/// traffic go" — taken at four levels of detail.
+/// Routing configuration: Rules (mode, custom rules, community lists, and the
+/// legacy Xray geo database), Groups, and DNS.
 struct RoutingSheet: View {
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
@@ -12,37 +9,40 @@ struct RoutingSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var geo = GeoAssetManager.shared
+    private var communityLists = CommunityListManager.shared
 
     enum Tab: String, CaseIterable, Identifiable {
-        case rules, lists, groups, dns, database
+        case rules, groups, dns
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .rules:    return "Rules"
-            case .lists:    return "Lists"
-            case .groups:   return "Groups"
-            case .dns:      return "DNS"
-            case .database: return "Database"
+            case .rules:  return "Rules"
+            case .groups: return "Groups"
+            case .dns:    return "DNS"
             }
         }
         var icon: String {
             switch self {
-            case .rules:    return "arrow.triangle.branch"
-            case .lists:    return "list.bullet.rectangle"
-            case .groups:   return "square.stack.3d.up"
-            case .dns:      return "globe"
-            case .database: return "externaldrive"
+            case .rules:  return "arrow.triangle.branch"
+            case .groups: return "square.stack.3d.up"
+            case .dns:    return "globe"
             }
         }
     }
 
-    /// Which pane to draw. Routing used to be a window of its own with a tab
-    /// strip; it is a group of panes in the Settings sidebar now, and the
-    /// sidebar decides which one is on screen.
     var pane: Tab
 
-    /// Spelled out because `geo` is private, which makes the memberwise
-    /// initialiser private too — the settings window lives in another file.
+    @State private var editingRule: EditingRule?
+    @State private var dropTargetRuleID: UUID?
+    @State private var showDatabase = false
+    @State private var confirmClearLists = false
+
+    private struct EditingRule: Identifiable {
+        let id: UUID
+        let isNew: Bool
+        var rule: RoutingRule
+    }
+
     init(pane: Tab) {
         self.pane = pane
     }
@@ -51,23 +51,70 @@ struct RoutingSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             content(pane)
             if connection.isConnected && connection.hasUnappliedRouting(store.settings) {
-                Divider()
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.clockwise.circle")
-                    Text(loc("Changes apply on the next connect or reconnect."))
-                    Spacer()
-                    Button(loc("Apply now")) { applyNow() }
-                        .controlSize(.small)
-                }
-                .font(.caption).foregroundStyle(.orange)
-                .padding(.horizontal).padding(.vertical, 7)
+                applyBanner
             }
+        }
+        .sheet(item: $editingRule) { editing in
+            RuleEditorSheet(
+                rule: editing.rule,
+                isNew: editing.isNew,
+                servers: store.allServers,
+                groups: store.allGroups,
+                onSave: { updated in
+                    if editing.isNew {
+                        store.settings.customRules.append(updated)
+                    } else if let idx = store.settings.customRules.firstIndex(where: { $0.id == updated.id }) {
+                        store.settings.customRules[idx] = updated
+                    }
+                    store.save()
+                },
+                onDelete: editing.isNew ? nil : { id in
+                    store.settings.customRules.removeAll { $0.id == id }
+                    store.save()
+                }
+            )
+        }
+        .confirmationDialog(loc("Delete the downloaded lists?"),
+                            isPresented: $confirmClearLists) {
+            Button(loc("Clear cache"), role: .destructive) {
+                communityLists.clearCache()
+                store.save()
+            }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: {
+            Text(loc("The lists you picked stay selected and are fetched again on the next update."))
         }
     }
 
-    /// Pushes the edited rules into the live connection. Without this they
-    /// reach it on the next connect, which is correct but easy to read as
-    /// "the rule did nothing".
+    private var applyBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.clockwise.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.orange)
+            Text(loc("Changes apply on the next connect or reconnect."))
+                .font(.callout)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            Button(loc("Apply now")) { applyNow() }
+                .buttonBorderShape(.capsule)
+                .glassProminentButton()
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.orange.opacity(0.11))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
     private func applyNow() {
         store.save()
         connection.reconnectForRoutingChange()
@@ -78,15 +125,7 @@ struct RoutingSheet: View {
         @Bindable var store = store
         switch tab {
         case .rules:
-            Form {
-                presetSection
-                rulesSection
-            }
-            .formStyle(.grouped)
-        case .lists:
-            CommunityListsEditor(selected: $store.settings.communityLists,
-                                 target: $store.settings.communityListTarget,
-                                 onChange: { store.save() })
+            rulesPage
         case .groups:
             ServerGroupsEditor(groups: $store.settings.serverGroups,
                                servers: store.allServers,
@@ -99,238 +138,848 @@ struct RoutingSheet: View {
                       servers: store.allServers,
                       groups: store.allGroups,
                       onChange: { store.save() })
-        case .database:
-            Form { geoSection }
-                .formStyle(.grouped)
         }
     }
 
-    // MARK: - Preset
+    // MARK: - Unified Rules page
 
-    private var presetSection: some View {
-        @Bindable var store = store
-        return Section {
-            Picker(loc("Preset"), selection: $store.settings.routingPreset) {
-                ForEach(RoutingPreset.allCases) { p in Text(loc(p.title)).tag(p) }
+    private var rulesPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                modeCard
+                customRulesCard
+                communityListsCard
+                databaseDisclosureCard
             }
-            .onChange(of: store.settings.routingPreset) { _, _ in store.save() }
-            Text(loc(store.settings.routingPreset.subtitle))
-                .font(.caption).foregroundStyle(.secondary)
-            presetExplainer
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task { await communityLists.refreshDue(store.settings) }
+    }
+
+    // MARK: - 1. Mode card
+
+    private var modeCard: some View {
+        @Bindable var store = store
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("Preset"))
+                        .font(.callout.weight(.medium))
+                    Text(loc(store.settings.routingPreset.subtitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Picker("", selection: $store.settings.routingPreset) {
+                    ForEach(RoutingPreset.allCases) { p in
+                        Text(loc(p.title)).tag(p)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .onChange(of: store.settings.routingPreset) { _, _ in store.save() }
+            }
+
+            Divider().opacity(0.35)
 
             Toggle(isOn: $store.settings.blockAds) {
-                HintLabel(loc("Block ads & trackers"), loc("Drops connections to known advertising and tracking domains before your own rules are consulted."))
+                HintLabel(loc("Block ads & trackers"),
+                          loc("Drops connections to known advertising and tracking domains before your own rules are consulted."))
             }
-                .onChange(of: store.settings.blockAds) { _, _ in store.save() }
-        } header: {
-            Text(loc("Mode"))
-        } footer: {
-            Text(loc("Your own rules below run under every preset, after the LAN bypass and before the preset's country rules."))
-                .font(.caption2)
+            .onChange(of: store.settings.blockAds) { _, _ in store.save() }
         }
+        .padding(14)
+        .routingCard()
     }
 
-    /// Whether any rule names something this setup cannot build. `useNativeTun`
-    /// only costs anything in TUN mode: system-proxy always builds the full
-    /// profile.
+    // MARK: - 2. Custom rules card
+
     private var unhonouredTargets: Bool {
         store.settings.mode == .tun
             && !store.settings.useNativeTun
             && RoutingRule.needsProfile(store.settings.customRules)
     }
 
-    /// What the chosen preset puts in front of and behind the user's own
-    /// rules. A preset that only describes itself in a sentence is a preset
-    /// whose effect has to be guessed at.
-    @ViewBuilder
-    private var presetExplainer: some View {
-        let preset = store.settings.routingPreset
-        let guards = preset.guardRules(blockAds: store.settings.blockAds)
-        let after = preset.presetRules()
-        if !guards.isEmpty || !after.isEmpty {
-            DisclosureGroup(loc("What this preset does")) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !guards.isEmpty {
-                        Text(loc("Before your rules")).font(.caption2).foregroundStyle(.secondary)
-                        ForEach(guards) { rule in presetLine(rule) }
-                    }
-                    if !after.isEmpty {
-                        Text(loc("After your rules")).font(.caption2).foregroundStyle(.secondary)
-                        ForEach(after) { rule in presetLine(rule) }
-                    }
-                }
-                .padding(.top, 2)
-            }
-            .font(.caption)
-        }
-    }
-
-    private func presetLine(_ rule: RoutingRule) -> some View {
-        let matchers = (rule.domains + rule.ips).joined(separator: ", ")
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(loc(rule.name)).foregroundStyle(.primary)
-            Text(verbatim: "→").foregroundStyle(.secondary)
-            Text(loc(rule.target.title(servers: store.allServers,
-                                       groups: store.allGroups)))
-                .foregroundStyle(.secondary)
-            Text(verbatim: matchers)
-                .font(.caption2).monospaced().foregroundStyle(.tertiary)
-                .lineLimit(1)
-        }
-        .font(.caption)
-    }
-
-    // MARK: - Rules
-
-    private var rulesSection: some View {
+    private var customRulesCard: some View {
         @Bindable var store = store
-        return Section {
-            if store.settings.customRules.isEmpty {
-                emptyRules
-            }
-            if unhonouredTargets {
-                Label(loc("These rules need sing-box's own tunnel. With it off, TUN mode has a single proxy outbound, so a rule naming a server or a group sends its traffic through the default one instead."),
-                      systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach($store.settings.customRules) { $rule in
-                RuleCard(rule: $rule,
-                         servers: store.allServers,
-                         groups: store.allGroups,
-                         onChange: { store.save() },
-                         onDelete: { id in
-                             store.settings.customRules.removeAll { $0.id == id }
-                             store.save()
-                         },
-                         onMove: { id, delta in move(id: id, by: delta) },
-                         targetUnreachable: unhonouredTargets && $rule.wrappedValue.target.needsProfile)
-            }
-
-            HStack {
-                Button {
-                    store.settings.customRules.append(RoutingRule(name: ""))
-                    store.save()
-                } label: {
-                    Label(loc("Add rule"), systemImage: "plus.circle")
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(loc("Rules"))
+                    .font(.subheadline.weight(.semibold))
+                if !store.settings.customRules.isEmpty {
+                    Text(verbatim: "\(store.settings.customRules.count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
                 }
                 Spacer()
                 Menu {
                     ForEach(RuleTemplate.all) { template in
                         Button(loc(template.title)) {
-                            store.settings.customRules.append(template.rule())
+                            let created = template.rule()
+                            store.settings.customRules.append(created)
                             store.save()
                         }
                     }
                 } label: {
                     Label(loc("From template"), systemImage: "wand.and.stars")
+                        .font(.caption)
                 }
+                .menuStyle(.borderlessButton)
                 .fixedSize()
+
+                Button {
+                    let fresh = RoutingRule(name: "")
+                    editingRule = EditingRule(id: fresh.id, isNew: true, rule: fresh)
+                } label: {
+                    Label(loc("Add rule"), systemImage: "plus")
+                }
+                .buttonBorderShape(.capsule)
+                .glassProminentButton()
+                .controlSize(.small)
             }
-        } header: {
-            Text(loc("Rules — top to bottom, first match wins"))
-        } footer: {
-            Text(loc("A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn."))
-                .font(.caption2)
-        }
-    }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
 
-    private var emptyRules: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(loc("No rules yet."))
-                .font(.callout)
-            Text(loc("Add one to send an application, a domain or a network through a particular server."))
-                .font(.caption).foregroundStyle(.secondary)
-            if !store.settings.useNativeTun {
-                Text(loc("Application rules need TUN mode with the native core enabled in Settings."))
-                    .font(.caption2).foregroundStyle(.orange)
+            Rectangle()
+                .fill(Color.primary.opacity(0.06))
+                .frame(height: 0.5)
+                .padding(.horizontal, 12)
+
+            if unhonouredTargets {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(loc("These rules need sing-box's own tunnel. With it off, TUN mode has a single proxy outbound, so a rule naming a server or a group sends its traffic through the default one instead."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+            }
+
+            if store.settings.customRules.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(loc("No rules yet."))
+                        .font(.callout)
+                    Text(loc("Add one to send an application, a domain or a network through a particular server."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+            } else {
+                LazyVStack(spacing: 2) {
+                    ForEach($store.settings.customRules) { $rule in
+                        CompactRuleRow(
+                            rule: $rule,
+                            servers: store.allServers,
+                            groups: store.allGroups,
+                            targetUnreachable: unhonouredTargets && rule.target.needsProfile,
+                            isDropTargeted: dropTargetRuleID == rule.id,
+                            onToggle: { store.save() },
+                            onEdit: {
+                                editingRule = EditingRule(id: rule.id, isNew: false, rule: rule)
+                            },
+                            onDelete: {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    store.settings.customRules.removeAll { $0.id == rule.id }
+                                    store.save()
+                                }
+                            }
+                        )
+                        .draggable(rule.id.uuidString) {
+                            HStack(spacing: 8) {
+                                Text(ruleDisplayTitle(rule))
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .lineLimit(1)
+                                RuleTargetBadge(
+                                    target: rule.target,
+                                    servers: store.allServers,
+                                    groups: store.allGroups
+                                )
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(Color(nsColor: .windowBackgroundColor))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 0.75)
+                            )
+                        }
+                        .dropDestination(for: String.self) { items, _ in
+                            reorderRule(items.compactMap(UUID.init(uuidString:)), before: rule.id)
+                        } isTargeted: { targeted in
+                            withAnimation(.easeOut(duration: 0.12)) {
+                                if targeted {
+                                    dropTargetRuleID = rule.id
+                                } else if dropTargetRuleID == rule.id {
+                                    dropTargetRuleID = nil
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(6)
+
+                HStack {
+                    Text(loc("Rules — top to bottom, first match wins"))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
             }
         }
-        .padding(.vertical, 6)
+        .routingCard()
     }
 
-    private func move(id: UUID, by delta: Int) {
-        guard let index = store.settings.customRules.firstIndex(where: { $0.id == id }) else {
-            return
+    private func reorderRule(_ ids: [UUID], before targetID: UUID) -> Bool {
+        guard let draggedID = ids.first, draggedID != targetID,
+              let from = store.settings.customRules.firstIndex(where: { $0.id == draggedID }),
+              let to = store.settings.customRules.firstIndex(where: { $0.id == targetID }) else {
+            return false
         }
-        let target = index + delta
-        guard target >= 0, target < store.settings.customRules.count else { return }
-        store.settings.customRules.swapAt(index, target)
-        store.save()
+        withAnimation(.snappy(duration: 0.2)) {
+            let item = store.settings.customRules.remove(at: from)
+            let insertAt = to > from ? to - 1 : to
+            store.settings.customRules.insert(item, at: max(0, min(insertAt, store.settings.customRules.count)))
+            store.save()
+        }
+        return true
     }
 
-    // MARK: - Geo assets
+    private func ruleDisplayTitle(_ rule: RoutingRule) -> String {
+        let trimmed = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        let items = rule.processNames + rule.domains + rule.ips
+        if let first = items.first {
+            return items.count > 1 ? "\(first) +\(items.count - 1)" : first
+        }
+        return loc("Rule name")
+    }
 
-    private var geoSection: some View {
+    // MARK: - 3. Community Lists card
+
+    private var communityListsCard: some View {
         @Bindable var store = store
-        let needsGeo = store.settings.routingPreset.needsGeoAssets
-            || store.settings.blockAds
-            || usesGeoInCustom
-        return Section {
-            Picker(loc("Rule database"), selection: $store.settings.geoSource) {
-                ForEach(GeoAssetSource.allCases) { s in Text(s.title).tag(s) }
-            }
-            .onChange(of: store.settings.geoSource) { _, _ in store.save() }
-
-            if store.settings.geoSource == .custom {
-                TextField("geoip.dat URL", text: $store.settings.customGeoipURL)
-                    .onChange(of: store.settings.customGeoipURL) { _, _ in store.save() }
-                TextField("geosite.dat URL", text: $store.settings.customGeositeURL)
-                    .onChange(of: store.settings.customGeositeURL) { _, _ in store.save() }
-            }
-
-            HStack {
-                if geo.isDownloading {
-                    ProgressView().controlSize(.small)
-                    Text(loc("Downloading…")).font(.caption).foregroundStyle(.secondary)
-                } else if geo.hasAssets, let updated = geo.lastUpdated {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    Text("\(loc("Updated")) \(updated.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(loc("Not downloaded")).font(.caption).foregroundStyle(.secondary)
+        let selected = store.settings.communityLists
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(loc("Lists"))
+                    .font(.subheadline.weight(.semibold))
+                if !selected.isEmpty {
+                    Text(verbatim: "\(selected.count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
                 }
                 Spacer()
-                Button(geo.hasAssets ? loc("Update") : loc("Download")) {
-                    Task { await downloadGeo() }
+                if !selected.isEmpty {
+                    Button {
+                        Task { await communityLists.refresh(ids: selected) }
+                    } label: {
+                        if communityLists.isBusy {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Label(loc("Update now"), systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .controlSize(.small)
+                    .disabled(communityLists.isBusy)
                 }
-                .glassButton()
-                .disabled(geo.isDownloading)
+                addCommunityListMenu
             }
-            if let err = geo.lastError {
-                Text(err).font(.caption2).foregroundStyle(.red)
+
+            if selected.isEmpty {
+                Text(loc("Pick one to route a whole service — Telegram, YouTube, Discord — without writing its domains out by hand."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                FlowLayout(spacing: 6) {
+                    ForEach(selected, id: \.self) { id in
+                        communityListChip(id)
+                    }
+                }
+
+                Divider().opacity(0.35)
+
+                HStack(spacing: 10) {
+                    Text(loc("Matches go to"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("", selection: $store.settings.communityListTarget) {
+                        Text(loc("Proxy")).tag(RuleTarget.proxy)
+                        Text(loc("Direct")).tag(RuleTarget.direct)
+                        Text(loc("Block")).tag(RuleTarget.block)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .onChange(of: store.settings.communityListTarget) { _, _ in store.save() }
+
+                    Spacer()
+
+                    Button(loc("Clear cache"), role: .destructive) {
+                        confirmClearLists = true
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+
+                if let error = communityLists.lastError {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
             }
-            if needsGeo && !geo.hasAssets {
-                Text(loc("This preset needs the rule database. Download it to use geosite/geoip rules."))
-                    .font(.caption2).foregroundStyle(.orange)
-            }
-        } header: {
-            Text(loc("Rule database (geosite / geoip)"))
-        } footer: {
-            // The .dat files feed Xray. sing-box reads rule-sets instead, and
-            // fetches those itself from the tags the rules mention.
-            Text(loc("Used by the Xray core. The sing-box core downloads the matching rule-sets on its own."))
-                .font(.caption2)
         }
+        .padding(14)
+        .routingCard()
     }
 
-    private var usesGeoInCustom: Bool {
-        store.settings.customRules.contains { r in
-            r.domains.contains { $0.hasPrefix("geosite:") }
-                || r.ips.contains { $0.hasPrefix("geoip:") }
+    private var addCommunityListMenu: some View {
+        let selected = store.settings.communityLists
+        return Menu {
+            ForEach(CommunityList.Category.allCases) { category in
+                let available = CommunityListCatalog.lists(in: category)
+                    .filter { !selected.contains($0.id) }
+                if !available.isEmpty {
+                    Section(loc(category.title)) {
+                        ForEach(available) { list in
+                            Button(loc(list.title)) { addCommunityList(list.id) }
+                        }
+                    }
+                }
+            }
+            if selected.count < CommunityListCatalog.all.count {
+                Divider()
+                Button(loc("Add all services")) {
+                    for list in CommunityListCatalog.lists(in: .service) {
+                        addCommunityList(list.id)
+                    }
+                }
+            }
+        } label: {
+            Label(loc("Add list"), systemImage: "plus")
+                .font(.caption)
         }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(selected.count == CommunityListCatalog.all.count)
     }
 
-    // MARK: - Actions
+    private func addCommunityList(_ id: String) {
+        guard !store.settings.communityLists.contains(id) else { return }
+        store.settings.communityLists.append(id)
+        store.save()
+        Task { await communityLists.refresh(ids: [id]) }
+    }
+
+    private func communityListChip(_ id: String) -> some View {
+        let list = CommunityListCatalog.list(id: id)
+        let cached = communityLists.cached(id)
+        return HStack(spacing: 5) {
+            if communityLists.isDownloading(id) {
+                ProgressView().controlSize(.mini)
+            } else if let cached, !cached.isEmpty {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+            } else {
+                Image(systemName: "arrow.down.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Text(loc(list?.title ?? id))
+                .font(.caption)
+            if let cached, !cached.isEmpty {
+                Text(verbatim: "\(cached.entryCount)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                store.settings.communityLists.removeAll { $0 == id }
+                store.save()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption2)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.055), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+    }
+
+    // MARK: - 4. Collapsed Xray Geo Database card
+
+    private var databaseDisclosureCard: some View {
+        @Bindable var store = store
+        return DisclosureGroup(isExpanded: $showDatabase) {
+            VStack(alignment: .leading, spacing: 10) {
+                Divider().opacity(0.35).padding(.top, 4)
+
+                HStack {
+                    Text(loc("Rule database"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("", selection: $store.settings.geoSource) {
+                        ForEach(GeoAssetSource.allCases) { s in Text(s.title).tag(s) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    .onChange(of: store.settings.geoSource) { _, _ in store.save() }
+                }
+
+                if store.settings.geoSource == .custom {
+                    TextField("geoip.dat URL", text: $store.settings.customGeoipURL)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: store.settings.customGeoipURL) { _, _ in store.save() }
+                    TextField("geosite.dat URL", text: $store.settings.customGeositeURL)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: store.settings.customGeositeURL) { _, _ in store.save() }
+                }
+
+                HStack(spacing: 8) {
+                    if geo.isDownloading {
+                        ProgressView().controlSize(.small)
+                        Text(loc("Downloading…")).font(.caption).foregroundStyle(.secondary)
+                    } else if geo.hasAssets, let updated = geo.lastUpdated {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("\(loc("Updated")) \(updated.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text(loc("Not downloaded")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(geo.hasAssets ? loc("Update") : loc("Download")) {
+                        Task { await downloadGeo() }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .controlSize(.small)
+                    .disabled(geo.isDownloading)
+                }
+
+                if let err = geo.lastError {
+                    Text(err).font(.caption2).foregroundStyle(.red)
+                }
+
+                Text(loc("Used by the Xray core. The sing-box core downloads the matching rule-sets on its own."))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "externaldrive")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Text(loc("Rule database (geosite / geoip)"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .routingCard()
+    }
 
     private func downloadGeo() async {
         await geo.download(source: store.settings.geoSource,
                            customGeoip: store.settings.customGeoipURL,
                            customGeosite: store.settings.customGeositeURL)
     }
+}
 
+// MARK: - Card chrome
+
+private extension View {
+    func routingCard() -> some View {
+        self
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary.opacity(0.035))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            )
+    }
+}
+
+// MARK: - Compact 1-line rule row
+
+private struct CompactRuleRow: View {
+    @Binding var rule: RoutingRule
+    @Environment(Loc.self) private var loc
+
+    let servers: [ProxyConfig]
+    let groups: [ServerGroup]
+    let targetUnreachable: Bool
+    let isDropTargeted: Bool
+    let onToggle: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    private var titleText: String {
+        let trimmed = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let first = matcherSummary.first { return first }
+        return loc("Rule name")
+    }
+
+    private var matcherSummary: [String] {
+        var out: [String] = []
+        out.append(contentsOf: rule.processNames)
+        out.append(contentsOf: rule.domains)
+        out.append(contentsOf: rule.ips)
+        if !rule.port.isEmpty { out.append(":\(rule.port)") }
+        if !rule.network.isEmpty { out.append(rule.network.uppercased()) }
+        out.append(contentsOf: rule.protocols)
+        return out
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Toggle("", isOn: $rule.enabled)
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .onChange(of: rule.enabled) { _, _ in onToggle() }
+
+            Text(titleText)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(rule.enabled ? .primary : .secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+
+            // Up to two compact matcher chips so the user can scan what each
+            // rule catches without opening it.
+            let chips = matcherSummary
+            let visibleChips = rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? Array(chips.dropFirst().prefix(2))
+                : Array(chips.prefix(2))
+            let hiddenCount = max(0, chips.count - visibleChips.count - (rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 0))
+
+            ForEach(visibleChips, id: \.self) { chip in
+                Text(verbatim: chip)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.055), in: Capsule())
+                    .lineLimit(1)
+            }
+            if hiddenCount > 0 {
+                Text(verbatim: "+\(hiddenCount)")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.055), in: Capsule())
+            }
+
+            Spacer(minLength: 6)
+
+            if targetUnreachable {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .help(loc("This target is not built in the current setup, so the rule sends its traffic through the default proxy."))
+            }
+
+            RuleTargetBadge(target: rule.target, servers: servers, groups: groups)
+
+            HStack(spacing: 2) {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(loc("Edit"))
+
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(loc("Remove"))
+            }
+            .opacity(isHovered ? 1 : 0.35)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .opacity(rule.enabled ? 1 : 0.55)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.055) : .clear)
+        )
+        .overlay(alignment: .top) {
+            if isDropTargeted {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(.horizontal, 8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onTapGesture(perform: onEdit)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct RuleTargetBadge: View {
+    @Environment(Loc.self) private var loc
+    let target: RuleTarget
+    let servers: [ProxyConfig]
+    let groups: [ServerGroup]
+
+    private var color: Color {
+        switch target {
+        case .direct: return .green
+        case .block:  return .red
+        case .proxy, .server, .group: return .accentColor
+        }
+    }
+
+    private var icon: String {
+        switch target {
+        case .direct: return "arrow.up.right"
+        case .block:  return "hand.raised.fill"
+        case .proxy:  return "bolt.fill"
+        case .server: return "server.rack"
+        case .group:  return "square.stack.3d.up"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9.5, weight: .semibold))
+            Text(loc(target.title(servers: servers, groups: groups)))
+                .font(.system(size: 10.5, weight: .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(color.opacity(0.28), lineWidth: 0.5))
+    }
+}
+
+// MARK: - Rule editor modal sheet
+
+private struct RuleEditorSheet: View {
+    @Environment(Loc.self) private var loc
+    @Environment(\.dismiss) private var dismiss
+
+    @State var rule: RoutingRule
+    let isNew: Bool
+    let servers: [ProxyConfig]
+    let groups: [ServerGroup]
+    let onSave: (RoutingRule) -> Void
+    let onDelete: ((UUID) -> Void)?
+
+    @State private var pickingApps = false
+    @State private var showAdvanced = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text(isNew ? loc("Add rule") : loc("Edit"))
+                    .font(.headline)
+                Spacer()
+                Toggle("", isOn: $rule.enabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+
+            HStack(spacing: 8) {
+                TextField(loc("Rule name"), text: $rule.name)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(Color.primary.opacity(0.045),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    )
+
+                Image(systemName: "arrow.right")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                RuleTargetPicker(target: $rule.target,
+                                 servers: servers,
+                                 groups: groups,
+                                 onChange: {})
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(loc("Apps")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        TokenChips(values: $rule.processNames,
+                                   placeholder: loc("Executable name"),
+                                   onChange: {}) {
+                            Button {
+                                pickingApps = true
+                            } label: {
+                                Label(loc("Choose…"), systemImage: "magnifyingglass")
+                            }
+                            .buttonBorderShape(.capsule)
+                            .glassButton()
+                            .controlSize(.small)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(loc("Domains")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        TokenChips(values: $rule.domains,
+                                   placeholder: "example.com, geosite:netflix",
+                                   monospaced: true,
+                                   onChange: {})
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(loc("IPs / CIDR")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        TokenChips(values: $rule.ips,
+                                   placeholder: "1.2.3.0/24, geoip:cn",
+                                   monospaced: true,
+                                   onChange: {})
+                    }
+
+                    DisclosureGroup(isExpanded: $showAdvanced) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(loc("Port")).font(.caption).foregroundStyle(.secondary)
+                                TextField("443, 1000-2000", text: $rule.port)
+                                    .textFieldStyle(.roundedBorder)
+                                Picker(loc("Network"), selection: $rule.network) {
+                                    Text(loc("Any")).tag("")
+                                    Text("TCP").tag("tcp")
+                                    Text("UDP").tag("udp")
+                                }
+                                .fixedSize()
+                            }
+                            HStack {
+                                Picker(loc("Addresses are"), selection: $rule.direction) {
+                                    ForEach(RuleDirection.allCases) { d in
+                                        Text(loc(d.title)).tag(d)
+                                    }
+                                }
+                                .fixedSize()
+                                Spacer()
+                                Toggle(loc("Invert"), isOn: $rule.invert)
+                                    .toggleStyle(.checkbox)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(loc("Protocols (sniffed)")).font(.caption).foregroundStyle(.secondary)
+                                TokenChips(values: $rule.protocols,
+                                           placeholder: "tls, quic, bittorrent, dns",
+                                           monospaced: true,
+                                           onChange: {})
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(loc("Executable paths")).font(.caption).foregroundStyle(.secondary)
+                                TokenChips(values: $rule.processPaths,
+                                           placeholder: "/Applications/Foo.app/Contents/MacOS/Foo",
+                                           monospaced: true,
+                                           onChange: {})
+                            }
+                        }
+                        .padding(.top, 6)
+                    } label: {
+                        Text(loc("More")).font(.caption.weight(.medium))
+                    }
+
+                    Text(loc("A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn."))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+            }
+            .frame(maxHeight: 360)
+
+            HStack(spacing: 8) {
+                if let onDelete {
+                    Button(loc("Remove"), role: .destructive) {
+                        onDelete(rule.id)
+                        dismiss()
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .tint(.red)
+                }
+                Spacer()
+                Button(loc("Cancel")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                Button(loc("Save")) {
+                    onSave(rule)
+                    dismiss()
+                }
+                .buttonBorderShape(.capsule)
+                .glassProminentButton()
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 500)
+        .sheet(isPresented: $pickingApps) {
+            ProcessPickerSheet(selection: $rule.processNames)
+        }
+        .onAppear {
+            showAdvanced = !rule.port.isEmpty
+                || !rule.network.isEmpty
+                || rule.direction != .destination
+                || rule.invert
+                || !rule.protocols.isEmpty
+                || !rule.processPaths.isEmpty
+        }
+    }
 }
 
 // MARK: - Starting points
@@ -364,153 +1013,4 @@ struct RuleTemplate: Identifiable, Sendable {
                         ips: RoutingPreset.privateCIDRs)
         }
     ]
-}
-
-// MARK: - Single rule editor card
-
-private struct RuleCard: View {
-    @Binding var rule: RoutingRule
-    @Environment(Loc.self) private var loc
-    var servers: [ProxyConfig] = []
-    var groups: [ServerGroup] = []
-    var onChange: () -> Void
-    var onDelete: (UUID) -> Void
-    var onMove: (UUID, Int) -> Void
-    /// Set when the rule names a server or group this setup cannot build, so
-    /// the row says so rather than looking configured.
-    var targetUnreachable: Bool = false
-
-    @State private var pickingApps = false
-    @State private var showAdvanced = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            headerRow
-            appsRow
-            matcherRow(title: loc("Domains"),
-                       placeholder: "example.com, geosite:netflix",
-                       values: $rule.domains)
-            matcherRow(title: loc("IPs / CIDR"),
-                       placeholder: "1.2.3.0/24, geoip:cn",
-                       values: $rule.ips)
-            advanced
-        }
-        .padding(.vertical, 6)
-        .opacity(rule.enabled ? 1 : 0.5)
-        .sheet(isPresented: $pickingApps) {
-            ProcessPickerSheet(selection: $rule.processNames)
-        }
-        .onChange(of: rule.processNames) { _, _ in onChange() }
-    }
-
-    private var headerRow: some View {
-        HStack(spacing: 8) {
-            Toggle("", isOn: $rule.enabled)
-                .labelsHidden()
-                .onChange(of: rule.enabled) { _, _ in onChange() }
-            TextField(loc("Rule name"), text: $rule.name)
-                .textFieldStyle(.roundedBorder)
-                .onChange(of: rule.name) { _, _ in onChange() }
-            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
-            RuleTargetPicker(target: $rule.target,
-                             servers: servers,
-                             groups: groups,
-                             onChange: onChange)
-            if targetUnreachable {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .help(loc("This target is not built in the current setup, so the rule sends its traffic through the default proxy."))
-            }
-            let ruleID = rule.id
-            Button { onMove(ruleID, -1) } label: { Image(systemName: "chevron.up") }
-                .buttonStyle(.borderless)
-            Button { onMove(ruleID, 1) } label: { Image(systemName: "chevron.down") }
-                .buttonStyle(.borderless)
-            Button(role: .destructive) { onDelete(ruleID) } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-        }
-    }
-
-    /// The part the whole feature exists for: naming applications without
-    /// having to know what their binary is called.
-    private var appsRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(loc("Apps")).font(.caption2).foregroundStyle(.secondary)
-            TokenChips(values: $rule.processNames,
-                       placeholder: loc("Executable name"),
-                       onChange: onChange) {
-                Button {
-                    pickingApps = true
-                } label: {
-                    Label(loc("Choose…"), systemImage: "magnifyingglass")
-                }
-                .glassButton()
-            }
-        }
-    }
-
-    private func matcherRow(title: String, placeholder: String,
-                            values: Binding<[String]>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-            TokenChips(values: values, placeholder: placeholder,
-                       monospaced: true, onChange: onChange)
-        }
-    }
-
-    private var advanced: some View {
-        DisclosureGroup(isExpanded: $showAdvanced) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(loc("Port")).font(.caption).foregroundStyle(.secondary)
-                    TextField("443, 1000-2000", text: $rule.port)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: rule.port) { _, _ in onChange() }
-                    Picker(loc("Network"), selection: $rule.network) {
-                        Text(loc("Any")).tag("")
-                        Text("TCP").tag("tcp")
-                        Text("UDP").tag("udp")
-                    }
-                    .fixedSize()
-                    .onChange(of: rule.network) { _, _ in onChange() }
-                }
-                HStack {
-                    Picker(loc("Addresses are"), selection: $rule.direction) {
-                        ForEach(RuleDirection.allCases) { d in
-                            Text(loc(d.title)).tag(d)
-                        }
-                    }
-                    .fixedSize()
-                    .onChange(of: rule.direction) { _, _ in onChange() }
-                    Spacer()
-                    Toggle(loc("Invert"), isOn: $rule.invert)
-                        .toggleStyle(.checkbox)
-                        .onChange(of: rule.invert) { _, _ in onChange() }
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(loc("Protocols (sniffed)")).font(.caption2)
-                        .foregroundStyle(.secondary)
-                    TokenChips(values: $rule.protocols,
-                               placeholder: "tls, quic, bittorrent, dns",
-                               monospaced: true, onChange: onChange)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(loc("Executable paths")).font(.caption2)
-                        .foregroundStyle(.secondary)
-                    TokenChips(values: $rule.processPaths,
-                               placeholder: "/Applications/Foo.app/Contents/MacOS/Foo",
-                               monospaced: true, onChange: onChange)
-                }
-                if rule.needsProcessMatching {
-                    Text(loc("Application matching is enforced by the sing-box core in TUN mode. The Xray path skips these rules rather than widening them."))
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.top, 4)
-        } label: {
-            Text(loc("More")).font(.caption)
-        }
-    }
 }
