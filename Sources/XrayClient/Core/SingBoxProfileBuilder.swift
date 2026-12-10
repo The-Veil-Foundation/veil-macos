@@ -269,7 +269,8 @@ enum SingBoxProfileBuilder {
                 "outbounds": members,
                 "url": group.testURL,
                 "interval": group.interval,
-                "tolerance": group.tolerance
+                "tolerance": group.tolerance,
+                "idle_timeout": "10m"
             ]
         }
     }

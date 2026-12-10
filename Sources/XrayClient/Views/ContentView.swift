@@ -747,8 +747,6 @@ private struct ConnectionHeader: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(Loc.self) private var loc
 
-    @State private var coreDetails: String = ""
-
     var body: some View {
         let selected = store.server(withID: store.selectedServerID)
         // The narrow window has no room for status, mode and button on one
@@ -822,20 +820,6 @@ private struct ConnectionHeader: View {
                     }
                     .font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(1)
-                    let cores = connection.runningCores
-                    Text(verbatim: coreDetails.isEmpty ? cores.map(\.name).joined(separator: " · ") : coreDetails)
-                        .font(.caption).foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .task(id: cores) {
-                            coreDetails = ""
-                            let details = await Task.detached {
-                                cores.map { core in
-                                    let version = core.binary.flatMap { CoreBinary.version(at: $0) }
-                                    return [core.name, version].compactMap { $0 }.joined(separator: " ")
-                                }.joined(separator: " · ")
-                            }.value
-                            if !Task.isCancelled { coreDetails = details }
-                        }
                 } else if let selected {
                     Text(selected.name)
                         .font(.subheadline).foregroundStyle(.secondary)
