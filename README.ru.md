@@ -152,8 +152,9 @@ Scripts/fetch-tun2socks.sh
 Scripts/run-app.sh release   # собрать, упаковать в Veil.app и запустить
 ```
 
-> Обычный `swift run` окна не покажет — macOS нужен бандл `.app`, который собирает
-> `run-app.sh` (Info.plist, иконка, ad-hoc подпись).
+> `swift run XrayClient` открывает окно напрямую для быстрой отладки UI и System Proxy, а
+> `run-app.sh` собирает полноценный бандл `Veil.app` для TUN, QR-сканера с камеры,
+> уведомлений, иконки и оформления Liquid Glass.
 
 ```bash
 swift test

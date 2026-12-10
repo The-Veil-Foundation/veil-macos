@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "XrayClient",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
@@ -30,7 +31,8 @@ let package = Package(
             exclude: ["Resources/tun2socks"],
             resources: [
                 .copy("Resources/xray"),
-                .copy("Resources/sing-box")
+                .copy("Resources/sing-box"),
+                .process("Resources/Localizations")
             ]
         ),
         .testTarget(

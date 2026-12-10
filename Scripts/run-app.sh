@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds Veil and packages it into a proper macOS .app bundle so the
-# SwiftUI window and Dock icon appear correctly, then launches it.
+# Builds Veil and packages it into a macOS .app bundle (Info.plist, icon,
+# privileged helper payload, SDK version stamp, ad-hoc signature), then launches it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

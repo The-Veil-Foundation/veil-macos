@@ -2,10 +2,10 @@ import SwiftUI
 import AppKit
 
 struct XrayClientApp: App {
-    @State private var store = ServerStore()
+    @State private var store: ServerStore
     @State private var connection = ConnectionManager()
     @State private var pinger = PingTester()
-    @State private var loc = Loc()
+    @State private var loc: Loc
     @State private var control = ControlServer()
     @State private var updater = UpdateChecker()
     @State private var menuBar = MenuBarController()
@@ -13,6 +13,12 @@ struct XrayClientApp: App {
     /// Startup needs to be able to raise the update window when the previous
     /// install left a failure behind.
     @Environment(\.openWindow) private var openWindow
+
+    init() {
+        let store = ServerStore()
+        _store = State(initialValue: store)
+        _loc = State(initialValue: Loc(language: store.settings.language))
+    }
 
     var body: some Scene {
         VeilMainWindow {
@@ -37,9 +43,9 @@ struct XrayClientApp: App {
         // Settings is a window of its own rather than a sheet: a long form no
         // longer hangs off the edges of a main window the user made small.
         //
-        // It is a `Window` and not the `Settings` scene because that scene
-        // insists on a title row of its own above the toolbar, which pushed the
-        // tab switcher onto a second line. ⌘, is wired up in `VeilCommands`.
+        // Settings is a resizable NavigationSplitView window rather than the
+        // SwiftUI `Settings` scene, so multiple views and commands can open it
+        // directly via `openWindow(id: WindowID.settings)` and size it freely.
         Window(loc("Settings"), id: WindowID.settings) {
             SettingsView()
                 .veilEnvironment(store: store, connection: connection,
@@ -275,6 +281,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var didStartUp = false
     let instanceLock = InstanceLock()
     var refreshScheduler: NSBackgroundActivityScheduler?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Bare SPM executables (`swift run XrayClient`) start with `.prohibited`
+        // activation policy; switch to `.regular` so macOS shows the window.
+        if NSApp.activationPolicy() == .prohibited {
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleURL.pathExtension != "app" && !(store?.settings.hideDockIcon ?? false) {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         guard let settings = store?.settings else { return false }

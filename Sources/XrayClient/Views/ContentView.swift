@@ -1417,18 +1417,6 @@ extension View {
         }
     }
 
-    /// Keeps the window title on the titlebar line instead of letting it take
-    /// a row of its own above the toolbar, which is what pushed the Settings
-    /// tab switcher onto a second line.
-    @ViewBuilder
-    func inlineWindowTitle() -> some View {
-        if #available(macOS 15.0, *) {
-            self.toolbarTitleDisplayMode(.inline)
-        } else {
-            self
-        }
-    }
-
     /// Liquid Glass toggle (a button-style toggle that picks up the glass
     /// material when selected on macOS 26+), with a bordered-button fallback.
     @ViewBuilder
