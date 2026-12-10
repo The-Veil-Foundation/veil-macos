@@ -548,3 +548,5 @@
 "until" = "まで";
 "v2fly (official)" = "v2fly（公式）";
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
+"Show country filter chips" = "国フィルターチップを表示";
+"Shows parsed countries as filter chips above the server list." = "認識された国をサーバーリストの上部にフィルターチップとして表示します。";

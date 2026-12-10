@@ -548,3 +548,5 @@
 "until" = "bitiş";
 "v2fly (official)" = "v2fly (resmî)";
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
+"Show country filter chips" = "Ülke filtre çiplerini göster";
+"Shows parsed countries as filter chips above the server list." = "Algılanan ülkeleri sunucu listesinin üstünde filtre çipleri olarak gösterir.";

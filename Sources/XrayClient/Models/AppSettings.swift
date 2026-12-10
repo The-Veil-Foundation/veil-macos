@@ -117,6 +117,8 @@ struct AppSettings: Codable, Equatable {
     /// list where every node carries four tags nobody wrote is noisier than
     /// one with none.
     var autoTags: Bool = false
+    /// Show parsed country chips in the filter bar when auto-tags are on.
+    var showCountryChips: Bool = true
     /// Show the Sources tab at the top of the main window. Someone who set
     /// their subscriptions up once does not need the page every day.
     var showSourcesTab: Bool = true
@@ -235,6 +237,7 @@ struct AppSettings: Codable, Equatable {
         collapsedFacets = get(.collapsedFacets, [])
         showHiddenNodes = get(.showHiddenNodes, false)
         autoTags = get(.autoTags, false)
+        showCountryChips = get(.showCountryChips, true)
         showSourcesTab = get(.showSourcesTab, true)
         // A file written by hand, or by a build that clamped differently,
         // must not be able to hide the server list behind the log.
