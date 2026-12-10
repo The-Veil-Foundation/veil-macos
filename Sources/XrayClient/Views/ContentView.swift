@@ -96,10 +96,11 @@ struct ContentView: View {
             ConnectionHeader()
             staleHelperBanner
             updateBanner
-            modeSwitcher
             if mode == .sources && store.settings.showSourcesTab {
                 SourcesView()
-                    .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if !showLog { footer }
+                    }
             } else {
                 searchBar
                 listControls
@@ -116,8 +117,10 @@ struct ContentView: View {
             }
         }
         // A resize only needs to invalidate the list when the layout changes.
-        .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: {
-            isCompact = $0
+        .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: { compact in
+            withAnimation(.snappy(duration: 0.2)) {
+                isCompact = compact
+            }
         }
         .environment(\.compactLayout, isCompact)
         .sheet(isPresented: $showAddSheet) { AddServerSheet() }
@@ -239,44 +242,46 @@ struct ContentView: View {
     // MARK: - Search & filter
 
     private var searchBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
-                TextField(loc("Search servers…"), text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.callout)
-                    .focused($searchFocused)
+            TextField(loc("Search servers…"), text: $searchText)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .focused($searchFocused)
 
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                        searchFocused = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 22, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(loc("Clear"))
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                    searchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 24)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(loc("Clear"))
             }
-            .padding(.leading, 11)
-            .padding(.trailing, 6)
-            .frame(height: 32)
-            .background(.primary.opacity(0.055), in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.08))
-                    .allowsHitTesting(false)
-            }
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.10))
+                .frame(width: 1, height: 14)
 
             viewMenu
+        }
+        .padding(.leading, 11)
+        .padding(.trailing, 4)
+        .frame(height: 32)
+        .background(.primary.opacity(0.055), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.08))
+                .allowsHitTesting(false)
         }
         .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 4)
     }
@@ -347,12 +352,12 @@ struct ContentView: View {
             }
         } label: {
             Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(narrowing ? Color.accentColor : Color.secondary)
-                .frame(width: 32, height: 32)
-                .background(narrowing ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.055),
-                            in: Circle())
-                .contentShape(Circle())
+                .frame(width: 26, height: 24)
+                .background(narrowing ? Color.accentColor.opacity(0.18) : .clear,
+                            in: Capsule())
+                .contentShape(Capsule())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -379,21 +384,6 @@ struct ContentView: View {
             set: { on in
                 if on { set.wrappedValue.insert(value) } else { set.wrappedValue.remove(value) }
             })
-    }
-
-    /// The two halves of the main window. Where servers come from is a
-    /// different question from which one is in use, and answering it used to
-    /// mean a settings window with no view of the configuration at all.
-    @ViewBuilder
-    private var modeSwitcher: some View {
-        // With the Sources page switched off there is one tab left, and a
-        // segmented control with one segment is a label.
-        if store.settings.showSourcesTab {
-            MainModeSwitch(selection: $mode)
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
-        }
     }
 
     /// How the list is divided up, and the chips that narrow it. Both sit
@@ -436,6 +426,15 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 1)
+                }
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 12)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 24)
+                    }
                 }
                 .padding(.bottom, 4)
             }
@@ -660,8 +659,20 @@ struct ContentView: View {
 
             Spacer(minLength: 8)
 
-            // Quiet utility capsule on the right: Log toggle + Settings (32pt height).
+            // Quiet utility capsule on the right: Sources + Log + Settings (32pt height).
             HStack(spacing: 2) {
+                if store.settings.showSourcesTab {
+                    DockIconButton(
+                        systemImage: "square.stack.3d.up",
+                        title: loc("Sources"),
+                        isActive: mode == .sources
+                    ) {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            mode = mode == .sources ? .connection : .sources
+                        }
+                    }
+                }
+
                 DockIconButton(
                     systemImage: "text.alignleft",
                     title: loc("Log"),
@@ -1622,63 +1633,5 @@ private struct ModeGlassSwitch: View {
         guard newMode != mode else { return }
         mode = newMode
         onChange(newMode)
-    }
-}
-
-/// Capsule glass tab switch between Connection and Sources, matching
-/// `ModeGlassSwitch` instead of the stock rectangular macOS segmented picker.
-private struct MainModeSwitch: View {
-    @Environment(Loc.self) private var loc
-    @Binding var selection: MainMode
-    @Namespace private var pillNamespace
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(MainMode.allCases) { item in
-                let isSelected = selection == item
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        selection = item
-                    }
-                } label: {
-                    Text(loc(item.title))
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? Color.primary : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 24)
-                        .background {
-                            if isSelected {
-                                activePill
-                                    .matchedGeometryEffect(id: "mainModePill", in: pillNamespace)
-                            }
-                        }
-                        .contentShape(Capsule(style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
-    }
-
-    @ViewBuilder
-    private var activePill: some View {
-        if #available(macOS 26.0, *) {
-            Capsule(style: .continuous)
-                .fill(.clear)
-                .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
-        } else {
-            Capsule(style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
-        }
     }
 }

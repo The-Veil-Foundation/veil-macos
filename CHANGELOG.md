@@ -835,6 +835,6 @@ TUN helper once** — Settings → TUN Helper → Install. The old install put a
   looked like a button that does nothing. Both run off the main thread now, the
   row shows progress, and failures are shown.
 
-[1.9.0]: https://github.com/faustyu1/veil/releases/tag/v1.9.0
-[1.4.1]: https://github.com/faustyu1/veil/releases/tag/v1.4.1
-[1.4.0]: https://github.com/faustyu1/veil/releases/tag/v1.4.0
+[1.9.0]: https://github.com/The-Veil-Foundation/veil-macos/releases/tag/v1.9.0
+[1.4.1]: https://github.com/The-Veil-Foundation/veil-macos/releases/tag/v1.4.1
+[1.4.0]: https://github.com/The-Veil-Foundation/veil-macos/releases/tag/v1.4.0

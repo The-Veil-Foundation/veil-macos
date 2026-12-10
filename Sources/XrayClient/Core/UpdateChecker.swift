@@ -16,7 +16,7 @@ import Observation
 final class UpdateChecker {
 
     /// `owner/repo` the releases are published from.
-    nonisolated static let repository = "faustyu1/veil"
+    nonisolated static let repository = "The-Veil-Foundation/veil-macos"
 
     /// The asset `release.yml` attaches to every tag. The Intel archive carries
     /// its architecture in the name, and the updater has to fetch the build it

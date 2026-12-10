@@ -191,7 +191,7 @@ section fails the build** — creates the `vX.Y.Z` tag and attaches both archive
 
 ## Reporting Bugs
 
-Open a [GitHub issue](https://github.com/faustyu1/veil/issues) with:
+Open a [GitHub issue](https://github.com/The-Veil-Foundation/veil-macos/issues) with:
 
 - macOS version and chip (Apple Silicon / Intel)
 - Veil version
@@ -205,7 +205,7 @@ Never paste a raw subscription URL into an issue. The path is the access token.
 ## Security
 
 Do not open a public issue for a vulnerability. Report it privately through
-[GitHub Security Advisories](https://github.com/faustyu1/veil/security/advisories/new).
+[GitHub Security Advisories](https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new).
 
 ## License
 
