@@ -3,6 +3,38 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.16.2] — 2026-12-10
+
+### Changed
+
+- Redesign the Settings → Rules screen from scratch: simplify the Routing
+  sidebar to **Rules**, **Groups**, and **DNS**, fold Community Lists into
+  Rules (trimmed to 13 relevant lists), tuck the legacy Xray geo database into
+  a collapsed section at the bottom, and replace multi-field inline forms with
+  scannable 1-line rules featuring colored `Direct` / `Proxy` / `Block` pills,
+  drag-and-drop priority reordering, and a focused `RuleEditorSheet`.
+- Move the Sources toggle into the bottom-right dock capsule alongside Log and
+  Settings, embed the sort/filter menu inside the full-width search bar, add an
+  edge-fade mask to the horizontally scrollable filter chips, and smooth the
+  560pt compact layout transition.
+- Make the dock Test Ping button a toggle: tapping while results are shown
+  clears latencies and cancels in-flight probes; tapping again starts a fresh
+  measurement.
+- Hide tags and protocol badges in compact server rows so node names stay
+  readable in narrow windows.
+- Route update checks through an edge-cached Cloudflare Worker
+  (`veil-updates.faustyu.xyz`, source in `worker/`, automatic fallback to
+  GitHub Releases API) to avoid GitHub's 60 req/hr rate limit behind shared
+  VPN IPs and record anonymous `(day, version, macOS major, arch)` counts with
+  zero IP/HWID tracking. Update remaining repository links to
+  `The-Veil-Foundation/veil-macos`.
+
+### Fixed
+
+- Stop the server list from jumping to center a row on mouse click by limiting
+  `ScrollViewReader.scrollTo` to keyboard arrow navigation.
+- Fix a duplicate bottom dock when Log is opened on the Sources view.
+
 ## [1.16.1] — 2026-12-10
 
 ### Added

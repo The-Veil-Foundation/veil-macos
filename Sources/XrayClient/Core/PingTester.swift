@@ -45,7 +45,7 @@ final class PingTester {
                 await ProxyProbe.measure(servers, request: request) { batch in
                     await self.applyResults(batch, mode: mode, generation: generation)
                 }
-                await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
+                _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
             }
             return
         }
@@ -131,7 +131,7 @@ final class PingTester {
                     await self.applyResults(pending, mode: mode, generation: generation)
                 }
             }
-            await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
+            _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
         }
     }
 
