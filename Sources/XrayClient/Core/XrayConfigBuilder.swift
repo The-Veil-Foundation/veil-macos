@@ -450,7 +450,7 @@ enum XrayConfigBuilder {
             return ["observatory": [
                 "subjectSelector": tags,
                 "probeURL": probeURL,
-                "probeInterval": "1m",
+                "probeInterval": "3m",
                 "enableConcurrency": true
             ]]
         case .leastLoad:
@@ -458,7 +458,7 @@ enum XrayConfigBuilder {
                 "subjectSelector": tags,
                 "pingConfig": [
                     "destination": probeURL,
-                    "interval": "1m",
+                    "interval": "3m",
                     "sampling": 3,
                     "timeout": "5s"
                 ]

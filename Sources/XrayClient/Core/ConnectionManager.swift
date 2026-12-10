@@ -631,7 +631,7 @@ final class ConnectionManager {
         state = .connected
         isReconnecting = false
         if connectedSince == nil { connectedSince = Date() }
-        holdActivity(true)
+        holdActivity(ownsChildCore)
         startWatchdog()
         scheduleNativeDNSRefresh()
         if notifyOnConnect {
@@ -725,6 +725,13 @@ final class ConnectionManager {
 
     // MARK: - App Nap
 
+    /// True while this process directly owns a running core or bridge child.
+    /// In native TUN mode without Xray bridges the routing core lives inside
+    /// the root helper daemon, so the GUI process can safely enter App Nap.
+    private var ownsChildCore: Bool {
+        !activeUsedProfile || activeMode != .tun || hasXrayBridges
+    }
+
     private func holdActivity(_ hold: Bool) {
         if hold, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
@@ -773,12 +780,18 @@ final class ConnectionManager {
             var failures = 0
             while !Task.isCancelled {
                 // Each probe is a real connection through the tunnel, and on a
-                // laptop every one of them wakes the radio. A healthy link is
-                // checked once a minute, with slack so the system can batch the
-                // wake-up with others; after a miss the confirmation comes
-                // quickly, so a dead link is still noticed within ~70s.
-                let interval: Duration = failures == 0 ? .seconds(60) : .seconds(10)
-                try? await Task.sleep(for: interval, tolerance: .seconds(failures == 0 ? 15 : 2))
+                // laptop every one of them wakes the radio and resets sing-box
+                // urltest idle timers. A healthy link is checked every 3 minutes
+                // (5 minutes in Low Power Mode) with generous slack so macOS can
+                // coalesce wake-ups; after a miss the confirmation comes quickly.
+                let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                let interval: Duration = failures == 0
+                    ? .seconds(lowPower ? 300 : 180)
+                    : .seconds(10)
+                let tolerance: Duration = failures == 0
+                    ? .seconds(lowPower ? 60 : 30)
+                    : .seconds(2)
+                try? await Task.sleep(for: interval, tolerance: tolerance)
                 if Task.isCancelled { return }
                 guard let self else { return }
                 // Only probe while we believe we're connected and idle.

@@ -3,6 +3,42 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] — 2026-12-10
+
+### Added
+
+- Support SOCKS (`socks://`, `socks5://`, `socks5h://`, `socks4://`,
+  `socks4a://`, `tg://socks?...`) and HTTP/HTTPS (`http://`, `https://`)
+  proxies across sing-box and Xray-core, including Clash/sing-box/Xray
+  subscription payloads and a Subscription/Proxy selector in the Add sheet when
+  an HTTP(S) URL is ambiguous.
+- Include core versions (`sing-box`, `xray`, helper `sing-box`), architecture,
+  live connection state, full macOS TUN/DNS/routing settings, skipped
+  subscription node counts, and the redacted native TUN core log in exported
+  diagnostics even when the log pane was never opened.
+
+### Changed
+
+- Refresh the macOS interface: floating Liquid Glass bottom dock, redesigned
+  connection hero card and Proxy/TUN switch, inset status banners, updated
+  subscription cards with uniform hover actions and click-to-expand notes,
+  tighter server list spacing, responsive compact log pane, cleaned-up Add
+  sheet, Update window and About dialog, and capsule buttons with a stable
+  sidebar toggle in Settings.
+- Reduce idle battery usage: allow macOS App Nap in native TUN mode when the
+  GUI process owns no child cores, stretch the healthy watchdog interval to 3m
+  (5m in Low Power Mode), increase derived balancer probe intervals from 1m to
+  3m, and set a 10m `idle_timeout` on sing-box `urltest` groups.
+- Move UI translations from a Swift table into standard `.lproj` resource
+  bundles and allow `swift run XrayClient` to open the GUI directly during
+  development.
+
+### Fixed
+
+- Prevent launching a second Veil instance from running crash cleanup,
+  tearing down the live tunnel, or unlinking the primary instance's control
+  socket.
+
 ## [1.15.1] — 2026-12-07
 
 ### Changed
