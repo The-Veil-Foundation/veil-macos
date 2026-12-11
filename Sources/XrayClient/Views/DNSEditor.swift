@@ -21,6 +21,7 @@ struct DNSEditor: View {
             rulesSection
         }
         .formStyle(.grouped)
+        .amoledScrollBackground()
     }
 
     // MARK: - General

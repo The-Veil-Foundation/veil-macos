@@ -11,6 +11,7 @@
 "A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn." = "Aturan cocok bila semua kolom yang diisi cocok. Domain: example.com, domain:example.com, keyword:google, geosite:netflix. IP: 1.2.3.0/24, geoip:cn.";
 "A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual." = "Server dalam langganan milik panel. Mengganti nama, memberi tag, dan menyematkan adalah milik Anda dan bertahan setelah pembaruan; untuk mengubah tujuan koneksinya, gandakan ke Manual.";
 "AI agents (MCP)" = "Agen AI (MCP)";
+"AMOLED" = "AMOLED";
 "About" = "Tentang";
 "About Veil" = "Tentang Veil";
 "Active member" = "Anggota aktif";
