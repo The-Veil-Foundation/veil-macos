@@ -11,6 +11,7 @@
 "A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn." = "Uma regra corresponde quando todos os campos preenchidos correspondem. Domínios: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn.";
 "A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual." = "Os servidores de uma assinatura são do painel. Renomear, etiquetar e fixar é seu e sobrevive a uma atualização; para mudar aquilo a que um servidor se liga, duplique-o em Manual.";
 "AI agents (MCP)" = "Agentes de IA (MCP)";
+"AMOLED" = "AMOLED";
 "About" = "Sobre";
 "About Veil" = "Sobre o Veil";
 "Active member" = "Membro ativo";

@@ -97,6 +97,7 @@ struct SettingsView: View {
                     ForEach(Pane.routingPanes) { item in row(item) }
                 }
             }
+            .amoledScrollBackground()
             .navigationSplitViewColumnWidth(184)
             .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -151,6 +152,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .amoledScrollBackground()
             .scrollBounceBehavior(.basedOnSize)
         }
     }

@@ -1,7 +1,9 @@
 import SwiftUI
+import AppKit
 
 struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.isAMOLED) private var isAMOLED
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
@@ -116,6 +118,7 @@ struct ContentView: View {
                 footer
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
         // A resize only needs to invalidate the list when the layout changes.
         .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: { compact in
             withAnimation(.snappy(duration: 0.2)) {
@@ -123,7 +126,7 @@ struct ContentView: View {
             }
         }
         .environment(\.compactLayout, isCompact)
-        .sheet(isPresented: $showAddSheet) { AddServerSheet() }
+        .sheet(isPresented: $showAddSheet) { AddServerSheet().amoledSurface() }
         // Measure once on the first appearance, so the list carries latencies
         // without the user having to know a Test Ping button exists.
         .task {
@@ -277,10 +280,10 @@ struct ContentView: View {
         .padding(.leading, 11)
         .padding(.trailing, 4)
         .frame(height: 32)
-        .background(.primary.opacity(0.055), in: Capsule())
+        .background(Color.primary.opacity(isAMOLED ? 0.07 : 0.055), in: Capsule())
         .overlay {
             Capsule()
-                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.08))
+                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(isAMOLED ? 0.13 : 0.08))
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 4)
@@ -572,7 +575,8 @@ struct ContentView: View {
                 LinearGradient(
                     colors: [
                         .clear,
-                        Color(nsColor: .windowBackgroundColor).opacity(0.8)
+                        isAMOLED ? Color.black.opacity(0.92)
+                                 : Color(nsColor: .windowBackgroundColor).opacity(0.8)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -790,9 +794,11 @@ extension EnvironmentValues {
 
 // MARK: - Header (status + connect)
 
-/// Status, mode switch and the connect button.
+/// Full-bleed status header extending to the top edge of the window behind the
+/// traffic lights, with a soft ambient glow matching the connection state.
 private struct ConnectionHeader: View {
     @Environment(\.compactLayout) private var compact
+    @Environment(\.isAMOLED) private var isAMOLED
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(Loc.self) private var loc
@@ -820,64 +826,115 @@ private struct ConnectionHeader: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(connection.isConnected ? Color.green.opacity(0.06) : Color.primary.opacity(0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(
-                    connection.isConnected ? Color.green.opacity(0.22) : Color.primary.opacity(0.08),
-                    lineWidth: 0.5
-                )
+        .padding(.horizontal, 16)
+        .padding(.top, 36)
+        .padding(.bottom, 14)
+        .background {
+            ZStack {
+                headerGradient
+                WindowDragArea()
+            }
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(bottomDividerColor)
+                .frame(height: 0.5)
                 .allowsHitTesting(false)
-        )
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
+        }
         .padding(.bottom, 4)
-        .animation(.easeOut(duration: 0.2), value: connection.isConnected)
+        .animation(.easeOut(duration: 0.2), value: connection.state)
+    }
+
+    private var headerGradient: LinearGradient {
+        switch connection.state {
+        case .connected:
+            return LinearGradient(
+                colors: [
+                    Color.green.opacity(isAMOLED ? 0.20 : 0.13),
+                    Color.green.opacity(isAMOLED ? 0.05 : 0.03)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        case .connecting:
+            return LinearGradient(
+                colors: [
+                    Color.orange.opacity(isAMOLED ? 0.16 : 0.10),
+                    Color.orange.opacity(isAMOLED ? 0.04 : 0.02)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        case .failed:
+            return LinearGradient(
+                colors: [
+                    Color.red.opacity(isAMOLED ? 0.16 : 0.10),
+                    Color.red.opacity(isAMOLED ? 0.04 : 0.02)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        case .disconnected:
+            return LinearGradient(
+                colors: [
+                    Color.primary.opacity(isAMOLED ? 0.075 : 0.045),
+                    Color.primary.opacity(isAMOLED ? 0.03 : 0.015)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    private var bottomDividerColor: Color {
+        switch connection.state {
+        case .connected:    return Color.green.opacity(isAMOLED ? 0.30 : 0.22)
+        case .connecting:   return Color.orange.opacity(isAMOLED ? 0.26 : 0.18)
+        case .failed:       return Color.red.opacity(isAMOLED ? 0.26 : 0.18)
+        case .disconnected: return Color.primary.opacity(isAMOLED ? 0.12 : 0.08)
+        }
     }
 
     @ViewBuilder
     private func status(selected: ProxyConfig?) -> some View {
-            ZStack {
-                Circle()
-                    .fill(statusColor.opacity(connection.isConnected ? 0.16 : 0.12))
-                    .frame(width: 42, height: 42)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(statusColor.opacity(connection.isConnected ? 0.35 : 0.16), lineWidth: 0.75)
-                    )
-                    .shadow(color: connection.isConnected ? statusColor.opacity(0.28) : .clear, radius: 8)
-                Image(systemName: connection.isConnected ? "shield.lefthalf.filled" : "shield.slash")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(statusColor)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(statusLabel)
-                    .font(.headline)
-                    .foregroundStyle(statusColor)
-                if connection.isConnected {
-                    HStack(spacing: 0) {
-                        Text(verbatim: "\(connection.activeServerName) · ")
-                        // Drawn by the system from the start date: no app
-                        // timer, no redraw of anything else once a second.
-                        if let since = connection.connectedSince {
-                            Text(since, style: .timer).monospacedDigit()
-                        }
+        ZStack {
+            Circle()
+                .fill(statusColor.opacity(connection.isConnected ? 0.16 : 0.12))
+                .frame(width: 42, height: 42)
+                .overlay(
+                    Circle()
+                        .strokeBorder(statusColor.opacity(connection.isConnected ? 0.35 : 0.16), lineWidth: 0.75)
+                )
+                .shadow(color: connection.isConnected ? statusColor.opacity(0.28) : .clear, radius: 8)
+            Image(systemName: connection.isConnected ? "shield.lefthalf.filled" : "shield.slash")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(statusColor)
+        }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(statusLabel)
+                .font(.headline)
+                .foregroundStyle(statusColor)
+                .lineLimit(1)
+            if connection.isConnected {
+                HStack(spacing: 0) {
+                    Text(verbatim: "\(connection.activeServerName) · ")
+                    // Drawn by the system from the start date: no app
+                    // timer, no redraw of anything else once a second.
+                    if let since = connection.connectedSince {
+                        Text(since, style: .timer).monospacedDigit()
                     }
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(1)
+            } else if let selected {
+                Text(selected.name)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(1)
-                } else if let selected {
-                    Text(selected.name)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text(loc("Select a server")).font(.subheadline).foregroundStyle(.secondary)
-                }
+            } else {
+                Text(loc("Select a server")).font(.subheadline).foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+        }
     }
 
     private var modePicker: some View {
@@ -1410,26 +1467,44 @@ private struct LogTextView: NSViewRepresentable {
     }
 }
 
+private struct LogPaneBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        if isAMOLED {
+            content.background(Color(red: 0.03, green: 0.03, blue: 0.03))
+        } else if #available(macOS 26.0, *) {
+            content.background(.regularMaterial)
+        } else {
+            content.background(Color(nsColor: .textBackgroundColor))
+        }
+    }
+}
+
+private struct LogHeaderBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        if isAMOLED {
+            content.background(Color(red: 0.06, green: 0.06, blue: 0.06))
+        } else if #available(macOS 26.0, *) {
+            content.background(.thinMaterial)
+        } else {
+            content.background(Color.primary.opacity(0.05))
+        }
+    }
+}
+
 extension View {
     /// Glass material behind the log panel on macOS 26+, with a solid
-    /// text-background fallback on earlier systems.
-    @ViewBuilder
+    /// text-background fallback on earlier systems and near-black in AMOLED.
     func logPaneBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self.background(.regularMaterial)
-        } else {
-            self.background(Color(nsColor: .textBackgroundColor))
-        }
+        modifier(LogPaneBackgroundModifier())
     }
 
     /// Slightly tinted header strip so the toolbar reads above the body.
-    @ViewBuilder
     func logHeaderBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self.background(.thinMaterial)
-        } else {
-            self.background(Color.primary.opacity(0.05))
-        }
+        modifier(LogHeaderBackgroundModifier())
     }
 }
 
@@ -1548,6 +1623,7 @@ private struct DockIconButton: View {
 /// tapped on either side or grabbed and dragged across to flip between System
 /// Proxy and TUN. Falls back to a plain segmented look on pre-macOS 26.
 private struct ModeGlassSwitch: View {
+    @Environment(\.isAMOLED) private var isAMOLED
     @Binding var mode: TunnelMode
     var isDisabled: Bool
     var onChange: (TunnelMode) -> Void
@@ -1624,7 +1700,7 @@ private struct ModeGlassSwitch: View {
                 .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
         } else {
             Capsule(style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(isAMOLED ? Color.white.opacity(0.14) : Color(nsColor: .controlBackgroundColor))
                 .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
         }
     }
@@ -1633,5 +1709,31 @@ private struct ModeGlassSwitch: View {
         guard newMode != mode else { return }
         mode = newMode
         onChange(newMode)
+    }
+}
+
+// MARK: - Window drag area
+
+/// Lets the user drag the window from any non-interactive region of the header,
+/// and double-click to zoom/minimize according to system preference.
+private struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ nsView: DragView, context: Context) {}
+
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+                if action == "Minimize" {
+                    window?.miniaturize(nil)
+                } else if action == "Maximize" {
+                    window?.zoom(nil)
+                }
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
     }
 }

@@ -75,6 +75,7 @@ struct ProcessPickerSheet: View {
             }
         }
         .listStyle(.inset)
+        .amoledScrollBackground()
         .alternatingRowBackgrounds(.enabled)
     }
 

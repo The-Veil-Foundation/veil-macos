@@ -31,6 +31,7 @@ struct ListSectionView: View {
     @Environment(PingTester.self) private var pinger
     @Environment(Loc.self) private var loc
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.isAMOLED) private var isAMOLED
 
     let section: ListSection
     var selectionMode: Bool = false
@@ -81,17 +82,17 @@ struct ListSectionView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
+                .fill(Color.primary.opacity(isAMOLED ? 0.05 : 0.035))
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .strokeBorder(Color.primary.opacity(isAMOLED ? 0.12 : 0.08), lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
-        .sheet(item: $qrServer) { server in QRDisplaySheet(server: server) }
+        .sheet(item: $qrServer) { server in QRDisplaySheet(server: server).amoledSurface() }
         .sheet(item: $editing) { server in
-            NodeAnnotationSheet(server: server)
+            NodeAnnotationSheet(server: server).amoledSurface()
         }
     }
 
@@ -246,7 +247,7 @@ struct ListSectionView: View {
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color(nsColor: .windowBackgroundColor))
+                    .fill(isAMOLED ? Color.black : Color(nsColor: .windowBackgroundColor))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)

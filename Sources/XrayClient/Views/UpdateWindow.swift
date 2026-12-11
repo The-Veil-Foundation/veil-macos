@@ -406,15 +406,25 @@ struct UpdateWindow: View {
     }
 }
 
-extension View {
-    /// Material behind the release notes on macOS 26+, plain background before.
-    @ViewBuilder
-    func updateNotesBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self.background(.regularMaterial)
+private struct UpdateNotesBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        if isAMOLED {
+            content.background(Color(red: 0.04, green: 0.04, blue: 0.04))
+        } else if #available(macOS 26.0, *) {
+            content.background(.regularMaterial)
         } else {
-            self.background(Color(nsColor: .textBackgroundColor))
+            content.background(Color(nsColor: .textBackgroundColor))
         }
+    }
+}
+
+extension View {
+    /// Material behind the release notes on macOS 26+, plain background before,
+    /// and near-black in AMOLED mode.
+    func updateNotesBackground() -> some View {
+        modifier(UpdateNotesBackgroundModifier())
     }
 }
 

@@ -16,6 +16,7 @@ struct VeilMainWindow<Content: View>: Scene {
 
     var body: some Scene {
         Window("Veil", id: WindowID.main, content: content)
+            .windowStyle(.hiddenTitleBar)
     }
 }
 

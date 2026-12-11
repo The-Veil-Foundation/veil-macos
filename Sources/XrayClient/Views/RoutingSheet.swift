@@ -7,6 +7,7 @@ struct RoutingSheet: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(Loc.self) private var loc
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isAMOLED) private var isAMOLED
 
     private var geo = GeoAssetManager.shared
     private var communityLists = CommunityListManager.shared
@@ -312,7 +313,7 @@ struct RoutingSheet: View {
                             .padding(.vertical, 6)
                             .background(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(Color(nsColor: .windowBackgroundColor))
+                                    .fill(isAMOLED ? Color.black : Color(nsColor: .windowBackgroundColor))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -809,6 +810,7 @@ private struct RuleTargetBadge: View {
 private struct RuleEditorSheet: View {
     @Environment(Loc.self) private var loc
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isAMOLED) private var isAMOLED
 
     @State var rule: RoutingRule
     let isNew: Bool

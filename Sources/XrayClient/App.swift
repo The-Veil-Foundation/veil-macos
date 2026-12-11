@@ -192,6 +192,11 @@ private final class SchedulerCompletion: @unchecked Sendable {
     func finish() { handler(.finished) }
 }
 
+extension EnvironmentValues {
+    /// True while the user selected the true-black AMOLED theme.
+    @Entry var isAMOLED: Bool = false
+}
+
 /// Injects the app-wide observable objects and the appearance/writing-direction
 /// settings every window needs, so a new window is one modifier away from
 /// behaving like the main one.
@@ -203,14 +208,20 @@ private struct VeilEnvironment: ViewModifier {
     let control: ControlServer
     let updater: UpdateChecker
 
+    private var isAMOLED: Bool {
+        store.settings.appearance == .amoled
+    }
+
     func body(content: Content) -> some View {
         content
+            .amoledSurface()
             .environment(store)
             .environment(connection)
             .environment(pinger)
             .environment(loc)
             .environment(control)
             .environment(updater)
+            .environment(\.isAMOLED, isAMOLED)
             .preferredColorScheme(colorScheme)
             .environment(\.layoutDirection, loc.isRTL ? .rightToLeft : .leftToRight)
     }
@@ -220,6 +231,93 @@ private struct VeilEnvironment: ViewModifier {
         case .system: return nil
         case .light:  return .light
         case .dark:   return .dark
+        case .amoled: return .dark
+        }
+    }
+}
+
+/// Applies a pure-black canvas and matching `NSWindow` chrome when AMOLED mode
+/// is active, restoring the system defaults when the user switches away.
+private struct AMOLEDSurfaceModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    if isAMOLED {
+                        Color.black.ignoresSafeArea()
+                    }
+                    AMOLEDWindowStyler(enabled: isAMOLED)
+                }
+            }
+    }
+}
+
+/// Hides the default grey `Form` / `List` backing in AMOLED mode so pure black
+/// shows through behind grouped cards and rows.
+private struct AMOLEDScrollBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(isAMOLED ? .hidden : .automatic)
+            .background(isAMOLED ? Color.black : Color.clear)
+    }
+}
+
+/// Syncs the hosting `NSWindow`'s background color and titlebar transparency
+/// with the AMOLED setting so the titlebar never leaves a grey band above a
+/// pitch-black window.
+private struct AMOLEDWindowStyler: NSViewRepresentable {
+    let enabled: Bool
+
+    func makeNSView(context: Context) -> StylerView {
+        let view = StylerView()
+        view.enabled = enabled
+        return view
+    }
+
+    func updateNSView(_ nsView: StylerView, context: Context) {
+        nsView.enabled = enabled
+        nsView.apply()
+    }
+
+    final class StylerView: NSView {
+        var enabled = false
+        private var originalTitlebarTransparent: Bool?
+        private var originalSeparatorStyle: NSTitlebarSeparatorStyle?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            if originalTitlebarTransparent == nil {
+                originalTitlebarTransparent = window.titlebarAppearsTransparent
+            }
+            if originalSeparatorStyle == nil {
+                originalSeparatorStyle = window.titlebarSeparatorStyle
+            }
+            if enabled {
+                window.backgroundColor = .black
+                window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
+            } else {
+                window.backgroundColor = .windowBackgroundColor
+                // Windows using a hidden unified titlebar own their transparency
+                // and separator style regardless of theme.
+                if window.titleVisibility != .hidden {
+                    if let original = originalTitlebarTransparent {
+                        window.titlebarAppearsTransparent = original
+                    }
+                    if let originalSep = originalSeparatorStyle {
+                        window.titlebarSeparatorStyle = originalSep
+                    }
+                }
+            }
         }
     }
 }
@@ -231,6 +329,14 @@ extension View {
         modifier(VeilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater))
+    }
+
+    func amoledSurface() -> some View {
+        modifier(AMOLEDSurfaceModifier())
+    }
+
+    func amoledScrollBackground() -> some View {
+        modifier(AMOLEDScrollBackgroundModifier())
     }
 }
 
