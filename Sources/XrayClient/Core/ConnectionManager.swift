@@ -43,6 +43,12 @@ final class ConnectionManager {
 
     var runningCores: [RunningCore] {
         guard isConnected else { return [] }
+        if activeUsedVeilCore {
+            let binary = activeMode == .tun
+                ? URL(fileURLWithPath: VeilHelperInfo.veilCorePath)
+                : CoreBinary.locate("veil-core")
+            return [RunningCore(name: "veil-core", binary: binary)]
+        }
         if activeUsedProfile {
             let router = activeMode == .tun
                 ? URL(fileURLWithPath: VeilHelperInfo.singBoxPath)
@@ -123,6 +129,7 @@ final class ConnectionManager {
     /// True when the active connection is a full profile rather than the
     /// single-server + tun2socks path, so teardown knows what to undo.
     private var activeUsedProfile = false
+    private var activeUsedVeilCore = false
     private var transportStarted = false
     private var connectionAttempt = UUID()
     /// Token the local control API is protected with. Random per launch: it is
@@ -386,8 +393,9 @@ final class ConnectionManager {
     /// core ever saw the connection. In system-proxy mode the same profile runs
     /// as the user behind the local SOCKS/HTTP inbounds.
     private func connectWithProfile(to server: ProxyConfig, forceTransportRefresh: Bool) {
+        let useVeilCore = VeilCoreProfileBuilder.canHandle(server: server, rules: routingRules)
         let keepTransport = isConnected && activeMode == mode
-            && activeUsedProfile && !forceTransportRefresh
+            && activeUsedProfile && activeUsedVeilCore == useVeilCore && !forceTransportRefresh
 
         activeServer = server
         if !keepTransport { teardownTransport() }
@@ -402,7 +410,8 @@ final class ConnectionManager {
         state = .connecting
         if !isReconnecting { logs = ""; pendingLog = "" }
         activeServerName = server.name
-        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), sing-box)\n")
+        let coreLabel = useVeilCore ? "veil-core" : "sing-box"
+        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), \(coreLabel))\n")
         if !server.carriesEverything {
             appendLog("[warn] \(server.name) only carries \(server.effectiveAllowedIPs.joined(separator: ", ")) — it is a route to one network, not a way out. Point a rule at it and connect to a server that carries everything.\n")
         }
@@ -412,7 +421,33 @@ final class ConnectionManager {
 
         let data: Data
         do {
-            data = try renderProfile(for: server)
+            if useVeilCore {
+                let controlPort = settings.clashAPIEnabled
+                    ? settings.controlAPIPort
+                    : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
+                activeControlPort = controlPort
+                activePhysicalDNS = nil
+                hasXrayBridges = false
+                bridges.stopAll()
+                activeUsedVeilCore = true
+                var targets: [UUID: String] = [:]
+                for candidate in allServers where VeilCoreProfileBuilder.supports(candidate) {
+                    targets[candidate.id] = ProfileTags.server(candidate.id)
+                }
+                targets[server.id] = ProfileTags.server(server.id)
+                activeSelectableTargets = targets
+                data = try VeilCoreProfileBuilder.jsonData(
+                    active: server,
+                    allServers: allServers,
+                    settings: settings,
+                    ports: ports,
+                    includeTun: mode == .tun,
+                    controlPort: controlPort,
+                    controlSecret: controlSecret)
+            } else {
+                activeUsedVeilCore = false
+                data = try renderProfile(for: server)
+            }
         } catch {
             fail(error.localizedDescription)
             return
@@ -422,8 +457,13 @@ final class ConnectionManager {
         case .tun:
             startProfileInHelper(data, serverID: server.id, reusing: keepTransport)
         case .systemProxy:
-            guard let binary = CoreBinary.locate(for: .singbox) else {
-                fail("sing-box binary not found. Run Scripts/fetch-singbox.sh")
+            let binary: URL? = useVeilCore
+                ? CoreBinary.locate("veil-core")
+                : CoreBinary.locate(for: .singbox)
+            guard let binary else {
+                fail(useVeilCore
+                     ? "veil-core binary not found. Run Scripts/build-veil-core.sh"
+                     : "sing-box binary not found. Run Scripts/fetch-singbox.sh")
                 return
             }
             startLocalCore(data, binary: binary, server: server, mode: .systemProxy,

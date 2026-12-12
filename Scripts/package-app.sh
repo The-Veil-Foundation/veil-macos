@@ -83,6 +83,9 @@ fi
 if [ -f "${ROOT}/Sources/XrayClient/Resources/sing-box" ]; then
   cp "${ROOT}/Sources/XrayClient/Resources/sing-box" "${HELPER_DIR}/sing-box"
 fi
+if [ -f "${ROOT}/Sources/XrayClient/Resources/veil-core" ]; then
+  cp "${ROOT}/Sources/XrayClient/Resources/veil-core" "${HELPER_DIR}/veil-core"
+fi
 cp "${ROOT}/Scripts/install-daemon.sh" "${HELPER_DIR}/install-daemon.sh"
 cp "${ROOT}/Scripts/uninstall-daemon.sh" "${HELPER_DIR}/uninstall-daemon.sh"
 chmod +x "${HELPER_DIR}"/* 2>/dev/null || true

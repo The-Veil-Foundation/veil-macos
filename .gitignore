@@ -10,10 +10,11 @@ Package.resolved
 *.app/
 Veil.app/
 
-# Bundled core binaries (fetch with Scripts/fetch-xray.sh & fetch-tun2socks.sh)
+# Bundled core binaries (fetch with Scripts/fetch-xray.sh & fetch-tun2socks.sh, or build with Scripts/build-veil-core.sh)
 Sources/XrayClient/Resources/xray
 Sources/XrayClient/Resources/sing-box
 Sources/XrayClient/Resources/tun2socks
+Sources/XrayClient/Resources/veil-core
 
 # Release artifacts
 *.zip
