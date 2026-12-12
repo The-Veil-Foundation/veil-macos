@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 
 struct XrayClientApp: App {
     @State private var store: ServerStore
@@ -23,6 +24,7 @@ struct XrayClientApp: App {
     var body: some Scene {
         VeilMainWindow {
             ContentView()
+                .hideWindowTitle()
                 .veilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
@@ -236,6 +238,31 @@ private struct VeilEnvironment: ViewModifier {
     }
 }
 
+/// Runs a GPU-composited `CATransition(.fade)` on every visible app window
+/// when appearance or language changes, avoiding CPU snapshot glitches on
+/// `NSVisualEffectView` titlebars and sidebars.
+@MainActor
+enum WindowCrossfade {
+    static func run(duration: TimeInterval = 0.25, apply: () -> Void) {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = duration
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+        for window in NSApp.windows where window.isVisible {
+            if let content = window.contentView {
+                content.wantsLayer = true
+                content.layer?.add(transition, forKey: "veil.crossfade")
+            }
+            if let themeFrame = window.contentView?.superview {
+                themeFrame.wantsLayer = true
+                themeFrame.layer?.add(transition, forKey: "veil.crossfade")
+            }
+        }
+        apply()
+    }
+}
+
 /// Applies a pure-black canvas and matching `NSWindow` chrome when AMOLED mode
 /// is active, restoring the system defaults when the user switches away.
 private struct AMOLEDSurfaceModifier: ViewModifier {
@@ -262,7 +289,11 @@ private struct AMOLEDScrollBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(isAMOLED ? .hidden : .automatic)
-            .background(isAMOLED ? Color.black : Color.clear)
+            .background(
+                Color.black
+                    .opacity(isAMOLED ? 1 : 0)
+                    .ignoresSafeArea()
+            )
     }
 }
 
@@ -301,14 +332,13 @@ private struct AMOLEDWindowStyler: NSViewRepresentable {
             if originalSeparatorStyle == nil {
                 originalSeparatorStyle = window.titlebarSeparatorStyle
             }
+            window.backgroundColor = enabled ? .black : .windowBackgroundColor
             if enabled {
-                window.backgroundColor = .black
                 window.titlebarAppearsTransparent = true
                 window.titlebarSeparatorStyle = .none
             } else {
-                window.backgroundColor = .windowBackgroundColor
-                // Windows using a hidden unified titlebar own their transparency
-                // and separator style regardless of theme.
+                // Windows with a hidden title own their transparent,
+                // separator-free titlebar across all themes.
                 if window.titleVisibility != .hidden {
                     if let original = originalTitlebarTransparent {
                         window.titlebarAppearsTransparent = original
@@ -322,7 +352,41 @@ private struct AMOLEDWindowStyler: NSViewRepresentable {
     }
 }
 
+/// Keeps the standard native titlebar height and traffic-light positioning
+/// while hiding the title text, background tint and separator line so the
+/// header card below sits on one seamless window surface.
+private struct HiddenWindowTitle: NSViewRepresentable {
+    func makeNSView(context: Context) -> TitleHidingView { TitleHidingView() }
+
+    func updateNSView(_ nsView: TitleHidingView, context: Context) {
+        nsView.apply()
+    }
+
+    final class TitleHidingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            if window.titleVisibility != .hidden {
+                window.titleVisibility = .hidden
+            }
+            if !window.titlebarAppearsTransparent {
+                window.titlebarAppearsTransparent = true
+            }
+            if window.titlebarSeparatorStyle != .none {
+                window.titlebarSeparatorStyle = .none
+            }
+        }
+    }
+}
+
 extension View {
+    func hideWindowTitle() -> some View {
+        background(HiddenWindowTitle())
+    }
     func veilEnvironment(store: ServerStore, connection: ConnectionManager,
                          pinger: PingTester, loc: Loc, control: ControlServer,
                          updater: UpdateChecker) -> some View {

@@ -165,18 +165,33 @@ struct SettingsView: View {
         @Bindable var updater = updater
 
         Section(loc("Appearance")) {
-            Picker(loc("Theme"), selection: $store.settings.appearance) {
+            Picker(loc("Theme"), selection: Binding(
+                get: { store.settings.appearance },
+                set: { newValue in
+                    guard newValue != store.settings.appearance else { return }
+                    WindowCrossfade.run(duration: 0.28) {
+                        store.settings.appearance = newValue
+                    }
+                    Task { @MainActor in store.save() }
+                }
+            )) {
                 ForEach(AppAppearance.allCases) { a in Text(loc(a.title)).tag(a) }
             }
-            .onChange(of: store.settings.appearance) { _, _ in store.save() }
 
-            Picker(loc("Language"), selection: $store.settings.language) {
+            Picker(loc("Language"), selection: Binding(
+                get: { store.settings.language },
+                set: { newLang in
+                    guard newLang != store.settings.language else { return }
+                    WindowCrossfade.run(duration: 0.22) {
+                        store.settings.language = newLang
+                        loc.language = newLang
+                    }
+                    Task { @MainActor in store.save() }
+                }
+            )) {
                 ForEach(AppLanguage.allCases) { l in
                     Text(l == .system ? loc("System") : l.displayName).tag(l)
                 }
-            }
-            .onChange(of: store.settings.language) { _, newLang in
-                loc.language = newLang; store.save()
             }
         }
 
