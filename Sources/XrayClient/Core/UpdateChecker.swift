@@ -120,12 +120,26 @@ final class UpdateChecker {
         defaults.object(forKey: Keys.lastCheck) as? Date
     }
 
+    /// Called when a background check finds an update that should be presented
+    /// to the user (either ready to review or actively downloading).
+    var onPresentUpdate: (() -> Void)?
+
     /// The release currently on offer, if any.
     var pendingRelease: Release? {
         switch phase {
         case .available(let release), .readyToInstall(let release): return release
         default: return nil
         }
+    }
+
+    var isChecking: Bool {
+        if case .checking = phase { return true }
+        return false
+    }
+
+    var isDownloading: Bool {
+        if case .downloading = phase { return true }
+        return false
     }
 
     private enum Keys {
@@ -137,6 +151,7 @@ final class UpdateChecker {
 
     private let defaults = UserDefaults.standard
     private var downloadedArchive: URL?
+    private var checkTask: Task<Void, Never>?
     private var downloadTask: Task<URL, Error>?
 
     init() {
@@ -149,7 +164,16 @@ final class UpdateChecker {
 
     // MARK: - Checking
 
-    /// Runs a check at most once a day. Called at launch.
+    /// Runs a silent check when the app starts, if automatic checks are on.
+    /// Unlike `checkInBackgroundIfDue`, this is not throttled by the 24-hour
+    /// interval because `startUp()` only runs once per process launch.
+    func checkOnLaunch() {
+        guard automaticallyChecks else { return }
+        Task { await check(userInitiated: false) }
+    }
+
+    /// Runs a check at most once a day. Called by the periodic background
+    /// refresh while the app stays open in the menu bar.
     func checkInBackgroundIfDue() {
         guard automaticallyChecks else { return }
         if let last = lastCheck, Date().timeIntervalSince(last) < 24 * 3600 { return }
@@ -162,7 +186,28 @@ final class UpdateChecker {
     /// for always reports, including "you already have the newest build",
     /// because silence there reads as a broken button.
     func check(userInitiated: Bool) async {
+        // Never interrupt an active download or discard a staged archive.
+        switch phase {
+        case .downloading, .readyToInstall:
+            return
+        default:
+            break
+        }
+        // Coalesce concurrent checks (e.g. user clicks Check Now while the
+        // launch check is still in flight) instead of clobbering state.
+        if let existing = checkTask {
+            if userInitiated { isUserInitiated = true }
+            await existing.value
+            return
+        }
         isUserInitiated = userInitiated
+        let task = Task { await performCheck() }
+        checkTask = task
+        await task.value
+        checkTask = nil
+    }
+
+    private func performCheck() async {
         phase = .checking
         do {
             let release = try await fetchLatest()
@@ -172,12 +217,20 @@ final class UpdateChecker {
                 return
             }
             defaults.set(Date(), forKey: Keys.lastCheck)
-            if !userInitiated, skippedVersion == release.version {
+            if !isUserInitiated, skippedVersion == release.version {
                 phase = .idle
                 return
             }
             phase = .available(release)
-            if automaticallyInstalls { await download() }
+            if automaticallyInstalls {
+                // Start downloading asynchronously so callers (e.g. UpdateAlert)
+                // can immediately open the update window and show progress,
+                // instead of blocking silently until the archive finishes.
+                startDownloadIfAvailable()
+            }
+            if !isUserInitiated {
+                onPresentUpdate?()
+            }
         } catch {
             phase = .failed(error.localizedDescription)
         }
@@ -243,8 +296,23 @@ final class UpdateChecker {
     // MARK: - Downloading
 
     func download() async {
-        guard let release = pendingRelease else { return }
+        guard case .available(let release) = phase else { return }
+        await performDownload(release)
+    }
+
+    private func startDownloadIfAvailable() {
+        guard case .available(let release) = phase, downloadTask == nil else { return }
         phase = .downloading(DownloadProgress(received: 0, total: release.downloadSize))
+        Task { await performDownload(release) }
+    }
+
+    private func performDownload(_ release: Release) async {
+        guard downloadTask == nil else { return }
+        if case .downloading = phase {
+            // Already transitioned synchronously by startDownloadIfAvailable().
+        } else {
+            phase = .downloading(DownloadProgress(received: 0, total: release.downloadSize))
+        }
 
         let task = Task { try await downloadArchive(release) }
         downloadTask = task

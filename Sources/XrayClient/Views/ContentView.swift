@@ -96,7 +96,7 @@ struct ContentView: View {
     }
 
     private var showUpdateBanner: Bool {
-        updater.pendingRelease != nil
+        updater.pendingRelease != nil || updater.isDownloading
     }
 
     var body: some View {
@@ -202,7 +202,35 @@ struct ContentView: View {
 
     @ViewBuilder
     private var updateBanner: some View {
-        if let release = updater.pendingRelease {
+        if case .downloading(let progress) = updater.phase {
+            let received = progress.received.formatted(.byteCount(style: .file))
+            let detail: String = {
+                if progress.total > 0 {
+                    let total = progress.total.formatted(.byteCount(style: .file))
+                    let bytes = String(format: loc("%@ of %@"), received, total)
+                    if let fraction = progress.fraction {
+                        return "\(Int((fraction * 100).rounded()))% · \(bytes)"
+                    }
+                    return bytes
+                }
+                return received
+            }()
+            statusBanner(
+                symbol: "arrow.down.circle.fill",
+                title: loc("Downloading update…"),
+                detail: detail,
+                tint: .accentColor
+            ) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Button(loc("Update")) { openWindow(id: WindowID.update) }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                        .controlSize(.small)
+                }
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+        } else if let release = updater.pendingRelease {
             statusBanner(
                 symbol: "arrow.down.circle.fill",
                 title: loc("A new version of Veil is available!"),

@@ -290,21 +290,46 @@ struct SettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: "Veil \(AppVersion.current)")
-                    if let last = updater.lastCheck {
-                        Text(verbatim: "\(loc("Last checked")) \(last.formatted(date: .abbreviated, time: .shortened))")
+                    switch updater.phase {
+                    case .checking:
+                        Text(loc("Checking for updates…"))
                             .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Button(loc("Check Now")) {
-                    Task {
-                        await UpdateAlert.runUserCheck(updater, loc: loc) {
-                            openWindow(id: WindowID.update)
+                    case .downloading(let progress):
+                        let pct = progress.fraction.map { " \(Int(($0 * 100).rounded()))%" } ?? ""
+                        Text(verbatim: "\(loc("Downloading update…"))\(pct)")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    default:
+                        if let last = updater.lastCheck {
+                            Text(verbatim: "\(loc("Last checked")) \(last.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
-                .buttonBorderShape(.capsule)
-                .glassButton()
+                Spacer()
+                switch updater.phase {
+                case .checking:
+                    ProgressView().controlSize(.small)
+                case .downloading:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Button(loc("Update")) {
+                            openWindow(id: WindowID.update)
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                    }
+                default:
+                    Button(loc("Check Now")) {
+                        Task {
+                            await UpdateAlert.runUserCheck(updater, loc: loc) {
+                                openWindow(id: WindowID.update)
+                            }
+                        }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                }
             }
         } header: {
             Text(loc("Updates"))

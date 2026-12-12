@@ -3,6 +3,14 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.17.1] — 2026-12-13
+
+### Fixed
+
+- Show the Software Update window immediately with live download progress when checking for updates with automatic install enabled, instead of downloading silently in the background.
+- Show live checking and downloading status indicators in Settings and the main window update banner, and reuse an in-progress check or open the existing update window instead of starting a duplicate check.
+- Check for updates on app launch (when automatic checks are enabled) and open the Software Update window automatically when a newer release is available.
+
 ## [1.17.0] — 2026-12-13
 
 ### Added

@@ -12,6 +12,13 @@ enum UpdateAlert {
     static func runUserCheck(_ updater: UpdateChecker,
                              loc: Loc,
                              showWindow: @escaping () -> Void) async {
+        switch updater.phase {
+        case .downloading, .available, .readyToInstall:
+            showWindow()
+            return
+        default:
+            break
+        }
         while true {
             await updater.check(userInitiated: true)
             switch updater.phase {

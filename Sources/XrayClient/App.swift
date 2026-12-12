@@ -146,6 +146,11 @@ struct XrayClientApp: App {
         }
         // Keep the community rule lists fresh in the background.
         Task { await CommunityListManager.shared.refreshDue(store.settings) }
+        // Open the update window whenever a background check (on launch or
+        // scheduled) discovers a newer release or starts downloading it.
+        updater.onPresentUpdate = { [openWindow] in
+            openWindow(id: WindowID.update)
+        }
         // An install runs after this process is gone, so a failed one can only
         // be reported by the launch that follows it. Checked before the next
         // check is scheduled, which would otherwise offer the same update
@@ -153,7 +158,7 @@ struct XrayClientApp: App {
         if updater.reportPreviousInstall() {
             openWindow(id: WindowID.update)
         } else {
-            updater.checkInBackgroundIfDue()
+            updater.checkOnLaunch()
         }
         scheduleBackgroundRefresh()
     }
