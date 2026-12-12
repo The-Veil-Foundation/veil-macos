@@ -40,7 +40,8 @@ final class Loc {
         didSet { refresh() }
     }
     private var resolved: String = "en"
-    @ObservationIgnored private var bundle: Bundle?
+    @ObservationIgnored private var strings: [String: String] = [:]
+    @ObservationIgnored private static var tableCache: [String: [String: String]] = [:]
 
     init(language: AppLanguage = .system) {
         self.language = language
@@ -54,28 +55,38 @@ final class Loc {
     /// Look up a translation by its English key. Falls back to the key itself.
     func callAsFunction(_ key: String) -> String {
         if resolved == "en" { return key }
-        return bundle?.localizedString(forKey: key, value: key, table: nil) ?? key
+        return strings[key] ?? key
     }
 
     private func refresh() {
         let code = Loc.resolve(language)
         resolved = code
-        bundle = code == "en" ? nil : Loc.localizationBundle(for: code)
+        if code == "en" {
+            strings = [:]
+        } else if let cached = Self.tableCache[code] {
+            strings = cached
+        } else {
+            let loaded = Loc.loadStringsTable(for: code)
+            Self.tableCache[code] = loaded
+            strings = loaded
+        }
     }
 
-    private static func localizationBundle(for lang: String) -> Bundle? {
+    private static func loadStringsTable(for lang: String) -> [String: String] {
         #if os(macOS)
         let bases = [ResourceBundle.module, Bundle.main].compactMap { $0 }
         #else
         let bases = [Bundle.main]
         #endif
         for base in bases {
-            if let path = base.path(forResource: lang, ofType: "lproj"),
-               let localized = Bundle(path: path) {
-                return localized
+            if let lprojPath = base.path(forResource: lang, ofType: "lproj"),
+               let localized = Bundle(path: lprojPath),
+               let stringsPath = localized.path(forResource: "Localizable", ofType: "strings"),
+               let dict = NSDictionary(contentsOfFile: stringsPath) as? [String: String] {
+                return dict
             }
         }
-        return nil
+        return [:]
     }
 
     /// Map `.system` to the best matching supported language code.

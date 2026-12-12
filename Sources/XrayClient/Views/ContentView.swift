@@ -1,7 +1,9 @@
 import SwiftUI
+import AppKit
 
 struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.isAMOLED) private var isAMOLED
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
@@ -89,6 +91,14 @@ struct ContentView: View {
         }
     }
 
+    private var showStaleHelperBanner: Bool {
+        helperStale && store.settings.mode == .tun
+    }
+
+    private var showUpdateBanner: Bool {
+        updater.pendingRelease != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Its own view, so a change of connection state redraws the header
@@ -97,24 +107,45 @@ struct ContentView: View {
             staleHelperBanner
             updateBanner
             if mode == .sources && store.settings.showSourcesTab {
-                SourcesView()
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if !showLog { footer }
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        SourcesView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                                if !showLog { footer }
+                            }
+                        if showLog {
+                            ConnectionLogPane(maxHeight: max(96, Double(geo.size.height - 156)))
+                            footer
+                        }
                     }
+                }
             } else {
                 searchBar
                 listControls
-                serverList
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if !showLog { footer }
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        serverList
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                                if !showLog { footer }
+                            }
+                        if showLog {
+                            // Reads the log itself: read here, every line the core printed
+                            // would re-run this whole body — filters, chips and list.
+                            ConnectionLogPane(maxHeight: max(96, Double(geo.size.height - 156)))
+                            footer
+                        }
                     }
+                }
             }
-            if showLog {
-                // Reads the log itself: read here, every line the core printed
-                // would re-run this whole body — filters, chips and list.
-                ConnectionLogPane()
-                footer
-            }
+        }
+        .animation(.snappy(duration: 0.26), value: showStaleHelperBanner)
+        .animation(.snappy(duration: 0.26), value: showUpdateBanner)
+        .background(alignment: .top) {
+            WindowDragArea()
+                .frame(height: 36)
+                .ignoresSafeArea(.container, edges: .top)
         }
         // A resize only needs to invalidate the list when the layout changes.
         .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: { compact in
@@ -123,7 +154,7 @@ struct ContentView: View {
             }
         }
         .environment(\.compactLayout, isCompact)
-        .sheet(isPresented: $showAddSheet) { AddServerSheet() }
+        .sheet(isPresented: $showAddSheet) { AddServerSheet().amoledSurface() }
         // Measure once on the first appearance, so the list carries latencies
         // without the user having to know a Test Ping button exists.
         .task {
@@ -149,7 +180,7 @@ struct ContentView: View {
     /// this cannot wait for the user to open Settings and read the helper row.
     @ViewBuilder
     private var staleHelperBanner: some View {
-        if helperStale, store.settings.mode == .tun {
+        if showStaleHelperBanner {
             statusBanner(
                 symbol: "exclamationmark.shield.fill",
                 title: loc("Helper needs reinstalling"),
@@ -165,6 +196,7 @@ struct ContentView: View {
                         .controlSize(.small)
                 }
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
         }
     }
 
@@ -182,6 +214,7 @@ struct ContentView: View {
                     .glassProminentButton()
                     .controlSize(.small)
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
         }
     }
 
@@ -277,10 +310,10 @@ struct ContentView: View {
         .padding(.leading, 11)
         .padding(.trailing, 4)
         .frame(height: 32)
-        .background(.primary.opacity(0.055), in: Capsule())
+        .background(Color.primary.opacity(isAMOLED ? 0.07 : 0.055), in: Capsule())
         .overlay {
             Capsule()
-                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.08))
+                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(isAMOLED ? 0.13 : 0.08))
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 4)
@@ -572,7 +605,8 @@ struct ContentView: View {
                 LinearGradient(
                     colors: [
                         .clear,
-                        Color(nsColor: .windowBackgroundColor).opacity(0.8)
+                        isAMOLED ? Color.black.opacity(0.92)
+                                 : Color(nsColor: .windowBackgroundColor).opacity(0.8)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -658,6 +692,11 @@ struct ContentView: View {
             .dockCapsule()
 
             Spacer(minLength: 8)
+
+            if !isCompact {
+                DockStatusPill()
+                Spacer(minLength: 8)
+            }
 
             // Quiet utility capsule on the right: Sources + Log + Settings (32pt height).
             HStack(spacing: 2) {
@@ -790,12 +829,27 @@ extension EnvironmentValues {
 
 // MARK: - Header (status + connect)
 
-/// Status, mode switch and the connect button.
+/// Elevated neutral status card directly below the seamless titlebar — no
+/// divider lines and no coloured background tint.
 private struct ConnectionHeader: View {
     @Environment(\.compactLayout) private var compact
+    @Environment(\.isAMOLED) private var isAMOLED
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(Loc.self) private var loc
+
+    @State private var connectingPulse = false
+
+    private static let connectedEmerald = Color(red: 0.204, green: 0.780, blue: 0.482)
+
+    private var statusTitleColor: Color {
+        switch connection.state {
+        case .connected:    return .primary
+        case .connecting:   return .orange
+        case .failed:       return .red
+        case .disconnected: return .secondary
+        }
+    }
 
     var body: some View {
         let selected = store.server(withID: store.selectedServerID)
@@ -822,69 +876,102 @@ private struct ConnectionHeader: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(connection.isConnected ? Color.green.opacity(0.06) : Color.primary.opacity(0.035))
-        )
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(isAMOLED ? Color.white.opacity(0.055) : Color.primary.opacity(0.045))
+                WindowDragArea()
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    connection.isConnected ? Color.green.opacity(0.22) : Color.primary.opacity(0.08),
+                    isAMOLED ? Color.white.opacity(0.11) : Color.primary.opacity(0.08),
                     lineWidth: 0.5
                 )
                 .allowsHitTesting(false)
         )
+        .shadow(color: isAMOLED ? .clear : .black.opacity(0.06), radius: 6, y: 2)
         .padding(.horizontal, 12)
         .padding(.top, 8)
-        .padding(.bottom, 4)
-        .animation(.easeOut(duration: 0.2), value: connection.isConnected)
+        .padding(.bottom, 6)
+        .animation(.snappy(duration: 0.26), value: connection.state)
+        .onChange(of: connection.state == .connecting, initial: true) { _, isConnecting in
+            if isConnecting {
+                connectingPulse = false
+                withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                    connectingPulse = true
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    connectingPulse = false
+                }
+            }
+        }
+    }
+
+    private var shieldSymbolName: String {
+        switch connection.state {
+        case .connected:    return "shield.lefthalf.filled"
+        case .connecting:   return "shield"
+        case .disconnected, .failed: return "shield.slash"
+        }
     }
 
     @ViewBuilder
     private func status(selected: ProxyConfig?) -> some View {
-            ZStack {
+        ZStack {
+            if connection.state == .connecting {
                 Circle()
-                    .fill(statusColor.opacity(connection.isConnected ? 0.16 : 0.12))
+                    .stroke(Color.orange.opacity(connectingPulse ? 0.0 : 0.45), lineWidth: 1.5)
                     .frame(width: 42, height: 42)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(statusColor.opacity(connection.isConnected ? 0.35 : 0.16), lineWidth: 0.75)
-                    )
-                    .shadow(color: connection.isConnected ? statusColor.opacity(0.28) : .clear, radius: 8)
-                Image(systemName: connection.isConnected ? "shield.lefthalf.filled" : "shield.slash")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(statusColor)
+                    .scaleEffect(connectingPulse ? 1.28 : 0.96)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(statusLabel)
-                    .font(.headline)
-                    .foregroundStyle(statusColor)
-                if connection.isConnected {
-                    HStack(spacing: 0) {
-                        Text(verbatim: "\(connection.activeServerName) · ")
-                        // Drawn by the system from the start date: no app
-                        // timer, no redraw of anything else once a second.
-                        if let since = connection.connectedSince {
-                            Text(since, style: .timer).monospacedDigit()
-                        }
+            Circle()
+                .fill(statusColor.opacity(connection.isConnected ? 0.14 : 0.12))
+                .frame(width: 42, height: 42)
+                .overlay(
+                    Circle()
+                        .strokeBorder(statusColor.opacity(connection.isConnected ? 0.32 : 0.16), lineWidth: 0.75)
+                )
+            Image(systemName: shieldSymbolName)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(statusColor)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.pulse, isActive: connection.state == .connecting)
+        }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(statusLabel)
+                .font(.headline)
+                .foregroundStyle(statusTitleColor)
+                .lineLimit(1)
+            if connection.isConnected {
+                HStack(spacing: 0) {
+                    Text(verbatim: "\(connection.activeServerName) · ")
+                    // Drawn by the system from the start date: no app
+                    // timer, no redraw of anything else once a second.
+                    if let since = connection.connectedSince {
+                        Text(since, style: .timer).monospacedDigit()
                     }
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(1)
+            } else if let selected {
+                Text(selected.name)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(1)
-                } else if let selected {
-                    Text(selected.name)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text(loc("Select a server")).font(.subheadline).foregroundStyle(.secondary)
-                }
+            } else {
+                Text(loc("Select a server")).font(.subheadline).foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+        }
     }
 
     private var modePicker: some View {
         @Bindable var conn = connection
         return ModeGlassSwitch(
             mode: $conn.mode,
-            isDisabled: connection.isConnected
+            isDisabled: connection.isConnected || connection.state == .connecting
         ) { newMode in
             store.settings.mode = newMode
             store.save()
@@ -894,22 +981,35 @@ private struct ConnectionHeader: View {
 
     @ViewBuilder
     private func connectButton(selected: ProxyConfig?) -> some View {
-        if connection.isConnected || connection.state == .connecting {
-            Button(role: .destructive) { connection.disconnect() } label: {
-                Label(loc("Disconnect"), systemImage: "stop.fill").frame(minWidth: 96)
+        let isActive = connection.isConnected || connection.state == .connecting
+        Button(role: isActive ? .destructive : nil) {
+            withAnimation(.snappy(duration: 0.26)) {
+                if isActive {
+                    connection.disconnect()
+                } else if let s = selected {
+                    connection.connect(to: s)
+                }
             }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large).glassProminentButton().tint(.red)
-        } else {
-            Button {
-                if let s = selected { connection.connect(to: s) }
-            } label: {
-                Label(loc("Connect"), systemImage: "bolt.fill").frame(minWidth: 96)
+        } label: {
+            HStack(spacing: 6) {
+                if connection.state == .connecting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                } else {
+                    Image(systemName: isActive ? "stop.fill" : "bolt.fill")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                Text(isActive ? loc("Disconnect") : loc("Connect"))
             }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large).glassProminentButton()
-            .disabled(selected == nil)
+            .frame(minWidth: 96)
         }
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .glassProminentButton()
+        .tint(isActive ? .red : .accentColor)
+        .disabled(!isActive && selected == nil)
+        .animation(.snappy(duration: 0.24), value: connection.state)
     }
 
     /// The connection state, translated. `failed` carries the core's own
@@ -925,9 +1025,9 @@ private struct ConnectionHeader: View {
 
     private var statusColor: Color {
         switch connection.state {
-        case .connected:  return .green
-        case .connecting: return .orange
-        case .failed:     return .red
+        case .connected:    return Self.connectedEmerald
+        case .connecting:   return .orange
+        case .failed:       return .red
         case .disconnected: return .secondary
         }
     }
@@ -941,10 +1041,12 @@ private struct ConnectionHeader: View {
 private struct ConnectionLogPane: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(ServerStore.self) private var store
+    var maxHeight: Double = 520
 
     var body: some View {
         LogPane(text: connection.logs,
                 height: store.settings.logPaneHeight,
+                maxHeight: maxHeight,
                 onClear: { connection.clearLogs() },
                 onHeightCommit: { height in
                     store.settings.logPaneHeight = height
@@ -1056,7 +1158,8 @@ struct ServerRow: View {
         // Wrapping badges changes row heights and shifts the lazy list's
         // estimated scroll position while the window is being resized.
         .lineLimit(1)
-        .padding(.horizontal, 10).padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .frame(height: 32)
         .background {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(rowBackground)
@@ -1113,9 +1216,14 @@ struct LogPane: View {
     @Environment(Loc.self) private var loc
     let text: String
     let height: Double
+    var maxHeight: Double = 520
     var onClear: (() -> Void)? = nil
     var onHeightCommit: ((Double) -> Void)? = nil
     @GestureState private var dragOffset: CGFloat = 0
+
+    private func clamped(_ proposed: Double) -> Double {
+        min(AppSettings.clampedLogHeight(proposed), max(96, maxHeight))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1131,7 +1239,7 @@ struct LogPane: View {
         )
         .padding(.horizontal, 12)
         .padding(.top, 4)
-        .frame(height: AppSettings.clampedLogHeight(height - Double(dragOffset)))
+        .frame(height: clamped(height - Double(dragOffset)))
     }
 
     private var grabber: some View {
@@ -1150,7 +1258,7 @@ struct LogPane: View {
                         offset = value.translation.height
                     }
                     .onEnded { value in
-                        onHeightCommit?(AppSettings.clampedLogHeight(height - Double(value.translation.height)))
+                        onHeightCommit?(clamped(height - Double(value.translation.height)))
                     }
             )
             .onHover { inside in
@@ -1410,26 +1518,44 @@ private struct LogTextView: NSViewRepresentable {
     }
 }
 
+private struct LogPaneBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        if isAMOLED {
+            content.background(Color(red: 0.03, green: 0.03, blue: 0.03))
+        } else if #available(macOS 26.0, *) {
+            content.background(.regularMaterial)
+        } else {
+            content.background(Color(nsColor: .textBackgroundColor))
+        }
+    }
+}
+
+private struct LogHeaderBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        if isAMOLED {
+            content.background(Color(red: 0.06, green: 0.06, blue: 0.06))
+        } else if #available(macOS 26.0, *) {
+            content.background(.thinMaterial)
+        } else {
+            content.background(Color.primary.opacity(0.05))
+        }
+    }
+}
+
 extension View {
     /// Glass material behind the log panel on macOS 26+, with a solid
-    /// text-background fallback on earlier systems.
-    @ViewBuilder
+    /// text-background fallback on earlier systems and near-black in AMOLED.
     func logPaneBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self.background(.regularMaterial)
-        } else {
-            self.background(Color(nsColor: .textBackgroundColor))
-        }
+        modifier(LogPaneBackgroundModifier())
     }
 
     /// Slightly tinted header strip so the toolbar reads above the body.
-    @ViewBuilder
     func logHeaderBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self.background(.thinMaterial)
-        } else {
-            self.background(Color.primary.opacity(0.05))
-        }
+        modifier(LogHeaderBackgroundModifier())
     }
 }
 
@@ -1498,6 +1624,175 @@ extension View {
     }
 }
 
+/// Center dock pill: shows live network throughput (↓ / ↑) while connected,
+/// and total / alive server counts while disconnected. Isolated in its own
+/// view so the 1-second traffic tick never redraws the server list.
+private struct DockStatusPill: View {
+    @Environment(ServerStore.self) private var store
+    @Environment(ConnectionManager.self) private var connection
+    @Environment(PingTester.self) private var pinger
+    @Environment(Loc.self) private var loc
+
+    @State private var rxPerSec: Double = 0
+    @State private var txPerSec: Double = 0
+
+    private static let emerald = Color(red: 0.204, green: 0.780, blue: 0.482)
+
+    private var totalServers: Int { store.allServers.count }
+
+    private var aliveServers: Int {
+        store.allServers.reduce(into: 0) { count, server in
+            if let outer = pinger.latency(for: server.id), outer != nil {
+                count += 1
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if connection.isConnected {
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Self.emerald)
+                        Text(Self.formatRate(rxPerSec))
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .contentTransition(.numericText())
+                            .frame(minWidth: 58, alignment: .leading)
+                    }
+
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.14))
+                        .frame(width: 1, height: 12)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.accentColor)
+                        Text(Self.formatRate(txPerSec))
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText())
+                            .frame(minWidth: 58, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .dockCapsule()
+                .transition(.opacity)
+            } else if totalServers > 0 {
+                HStack(spacing: 7) {
+                    Image(systemName: "server.rack")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(String(format: loc("%d servers"), totalServers))
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    if pinger.hasResults {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.14))
+                            .frame(width: 1, height: 12)
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(aliveServers > 0 ? Self.emerald : Color.red)
+                                .frame(width: 6, height: 6)
+                            Text(verbatim: "\(aliveServers)")
+                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                        .help(loc("Alive"))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .dockCapsule()
+                .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: connection.isConnected)
+        .animation(.easeOut(duration: 0.2), value: rxPerSec)
+        .animation(.easeOut(duration: 0.2), value: txPerSec)
+        .task(id: connection.isConnected) {
+            guard connection.isConnected else {
+                rxPerSec = 0
+                txPerSec = 0
+                return
+            }
+            var prev = Self.readInterfaceBytes()
+            var prevTime = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                let now = Self.readInterfaceBytes()
+                let nowTime = ContinuousClock.now
+                let elapsed = prevTime.duration(to: nowTime)
+                let seconds = Double(elapsed.components.seconds)
+                    + Double(elapsed.components.attoseconds) / 1e18
+                if let prev, let now, seconds > 0.1 {
+                    let drx = now.rx >= prev.rx
+                        ? UInt64(now.rx - prev.rx)
+                        : UInt64(UInt32.max - prev.rx) + UInt64(now.rx) + 1
+                    let dtx = now.tx >= prev.tx
+                        ? UInt64(now.tx - prev.tx)
+                        : UInt64(UInt32.max - prev.tx) + UInt64(now.tx) + 1
+                    rxPerSec = Double(drx) / seconds
+                    txPerSec = Double(dtx) / seconds
+                }
+                prev = now
+                prevTime = nowTime
+            }
+        }
+    }
+
+    private struct ByteSample {
+        var rx: UInt32
+        var tx: UInt32
+    }
+
+    /// Reads cumulative RX/TX bytes on the primary physical interface via
+    /// `getifaddrs` (zero subprocesses, works in both System Proxy and TUN).
+    private static func readInterfaceBytes() -> ByteSample? {
+        let targetName = PhysicalInterface.current()?.name
+        var addresses: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addresses) == 0, let first = addresses else { return nil }
+        defer { freeifaddrs(addresses) }
+
+        var rx: UInt32 = 0
+        var tx: UInt32 = 0
+        var matched = false
+        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let addr = entry.pointee.ifa_addr,
+                  addr.pointee.sa_family == UInt8(AF_LINK),
+                  let data = entry.pointee.ifa_data else { continue }
+            let name = String(cString: entry.pointee.ifa_name)
+            if let targetName {
+                guard name == targetName else { continue }
+            } else {
+                guard name.hasPrefix("en") else { continue }
+            }
+            let ifData = data.assumingMemoryBound(to: if_data.self).pointee
+            rx &+= ifData.ifi_ibytes
+            tx &+= ifData.ifi_obytes
+            matched = true
+            if targetName != nil { break }
+        }
+        return matched ? ByteSample(rx: rx, tx: tx) : nil
+    }
+
+    private static func formatRate(_ bytesPerSec: Double) -> String {
+        if bytesPerSec < 100 {
+            return "0 KB/s"
+        } else if bytesPerSec < 1024 * 1024 {
+            return String(format: "%.0f KB/s", bytesPerSec / 1024)
+        } else {
+            return String(format: "%.1f MB/s", bytesPerSec / (1024 * 1024))
+        }
+    }
+}
+
 /// Tactile icon button that lives inside a grouped floating glass capsule.
 private struct DockIconButton: View {
     let systemImage: String
@@ -1548,6 +1843,7 @@ private struct DockIconButton: View {
 /// tapped on either side or grabbed and dragged across to flip between System
 /// Proxy and TUN. Falls back to a plain segmented look on pre-macOS 26.
 private struct ModeGlassSwitch: View {
+    @Environment(\.isAMOLED) private var isAMOLED
     @Binding var mode: TunnelMode
     var isDisabled: Bool
     var onChange: (TunnelMode) -> Void
@@ -1576,8 +1872,6 @@ private struct ModeGlassSwitch: View {
             thumb
                 .frame(width: thumbWidth, height: height - 2 * thumbInset)
                 .offset(x: thumbOffset)
-                .animation(dragX == nil ? .spring(response: 0.28, dampingFraction: 0.8) : nil,
-                           value: selectedIndex)
 
             // Labels on top.
             HStack(spacing: 0) {
@@ -1593,10 +1887,12 @@ private struct ModeGlassSwitch: View {
         }
         .frame(width: trackWidth, height: height)
         .clipShape(Capsule(style: .continuous))
+        .animation(dragX == nil ? .spring(response: 0.28, dampingFraction: 0.78) : nil,
+                   value: thumbOffset)
         .opacity(isDisabled ? 0.5 : 1)
         .allowsHitTesting(!isDisabled)
         .gesture(
-            DragGesture(minimumDistance: 1)
+            DragGesture(minimumDistance: 4)
                 .onChanged { v in
                     // Centre the thumb under the finger, clamped to the track.
                     let leadingEdge = v.location.x - thumbWidth / 2
@@ -1604,8 +1900,10 @@ private struct ModeGlassSwitch: View {
                 }
                 .onEnded { v in
                     let target: TunnelMode = v.location.x > trackWidth / 2 ? .tun : .systemProxy
-                    dragX = nil
-                    select(target)
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                        dragX = nil
+                        select(target)
+                    }
                 }
         )
     }
@@ -1624,14 +1922,42 @@ private struct ModeGlassSwitch: View {
                 .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
         } else {
             Capsule(style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(isAMOLED ? Color.white.opacity(0.14) : Color(nsColor: .controlBackgroundColor))
                 .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
         }
     }
 
     private func select(_ newMode: TunnelMode) {
         guard newMode != mode else { return }
-        mode = newMode
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+            mode = newMode
+        }
         onChange(newMode)
+    }
+}
+
+// MARK: - Window drag area
+
+/// Lets the user drag the window from any non-interactive region of the header,
+/// and double-click to zoom/minimize according to system preference.
+private struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ nsView: DragView, context: Context) {}
+
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+                if action == "Minimize" {
+                    window?.miniaturize(nil)
+                } else if action == "Maximize" {
+                    window?.zoom(nil)
+                }
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
     }
 }

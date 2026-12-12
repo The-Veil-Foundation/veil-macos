@@ -11,6 +11,7 @@
 "A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn." = "تتطابق القاعدة عندما تتطابق كل الحقول المعبأة. النطاقات: example.com وdomain:example.com وkeyword:google وgeosite:netflix. عناوين IP: 1.2.3.0/24 وgeoip:cn.";
 "A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual." = "خوادم الاشتراك تخص اللوحة. إعادة التسمية والوسم والتثبيت ملكك وتبقى بعد التحديث، أما لتغيير ما يتصل به الخادم فانسخه إلى «يدوي».";
 "AI agents (MCP)" = "وكلاء الذكاء الاصطناعي (MCP)";
+"AMOLED" = "AMOLED";
 "About" = "حول";
 "About Veil" = "حول Veil";
 "Active member" = "العضو النشط";

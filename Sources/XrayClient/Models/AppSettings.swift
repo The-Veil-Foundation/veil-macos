@@ -21,13 +21,14 @@ enum TunnelMode: String, Codable, CaseIterable, Identifiable {
 }
 
 enum AppAppearance: String, Codable, CaseIterable, Identifiable {
-    case system, light, dark
+    case system, light, dark, amoled
     var id: String { rawValue }
     var title: String {
         switch self {
         case .system: return "System"
         case .light:  return "Light"
         case .dark:   return "Dark"
+        case .amoled: return "AMOLED"
         }
     }
 }

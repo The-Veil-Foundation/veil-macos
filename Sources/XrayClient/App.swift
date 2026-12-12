@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 
 struct XrayClientApp: App {
     @State private var store: ServerStore
@@ -23,6 +24,7 @@ struct XrayClientApp: App {
     var body: some Scene {
         VeilMainWindow {
             ContentView()
+                .hideWindowTitle()
                 .veilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
@@ -192,6 +194,11 @@ private final class SchedulerCompletion: @unchecked Sendable {
     func finish() { handler(.finished) }
 }
 
+extension EnvironmentValues {
+    /// True while the user selected the true-black AMOLED theme.
+    @Entry var isAMOLED: Bool = false
+}
+
 /// Injects the app-wide observable objects and the appearance/writing-direction
 /// settings every window needs, so a new window is one modifier away from
 /// behaving like the main one.
@@ -203,14 +210,20 @@ private struct VeilEnvironment: ViewModifier {
     let control: ControlServer
     let updater: UpdateChecker
 
+    private var isAMOLED: Bool {
+        store.settings.appearance == .amoled
+    }
+
     func body(content: Content) -> some View {
         content
+            .amoledSurface()
             .environment(store)
             .environment(connection)
             .environment(pinger)
             .environment(loc)
             .environment(control)
             .environment(updater)
+            .environment(\.isAMOLED, isAMOLED)
             .preferredColorScheme(colorScheme)
             .environment(\.layoutDirection, loc.isRTL ? .rightToLeft : .leftToRight)
     }
@@ -220,17 +233,174 @@ private struct VeilEnvironment: ViewModifier {
         case .system: return nil
         case .light:  return .light
         case .dark:   return .dark
+        case .amoled: return .dark
+        }
+    }
+}
+
+/// Runs a GPU-composited `CATransition(.fade)` on every visible app window
+/// when appearance or language changes, avoiding CPU snapshot glitches on
+/// `NSVisualEffectView` titlebars and sidebars.
+@MainActor
+enum WindowCrossfade {
+    static func run(duration: TimeInterval = 0.25, apply: () -> Void) {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = duration
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+        for window in NSApp.windows where window.isVisible {
+            if let content = window.contentView {
+                content.wantsLayer = true
+                content.layer?.add(transition, forKey: "veil.crossfade")
+            }
+            if let themeFrame = window.contentView?.superview {
+                themeFrame.wantsLayer = true
+                themeFrame.layer?.add(transition, forKey: "veil.crossfade")
+            }
+        }
+        apply()
+    }
+}
+
+/// Applies a pure-black canvas and matching `NSWindow` chrome when AMOLED mode
+/// is active, restoring the system defaults when the user switches away.
+private struct AMOLEDSurfaceModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    if isAMOLED {
+                        Color.black.ignoresSafeArea()
+                    }
+                    AMOLEDWindowStyler(enabled: isAMOLED)
+                }
+            }
+    }
+}
+
+/// Hides the default grey `Form` / `List` backing in AMOLED mode so pure black
+/// shows through behind grouped cards and rows.
+private struct AMOLEDScrollBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(isAMOLED ? .hidden : .automatic)
+            .background(
+                Color.black
+                    .opacity(isAMOLED ? 1 : 0)
+                    .ignoresSafeArea()
+            )
+    }
+}
+
+/// Syncs the hosting `NSWindow`'s background color and titlebar transparency
+/// with the AMOLED setting so the titlebar never leaves a grey band above a
+/// pitch-black window.
+private struct AMOLEDWindowStyler: NSViewRepresentable {
+    let enabled: Bool
+
+    func makeNSView(context: Context) -> StylerView {
+        let view = StylerView()
+        view.enabled = enabled
+        return view
+    }
+
+    func updateNSView(_ nsView: StylerView, context: Context) {
+        nsView.enabled = enabled
+        nsView.apply()
+    }
+
+    final class StylerView: NSView {
+        var enabled = false
+        private var originalTitlebarTransparent: Bool?
+        private var originalSeparatorStyle: NSTitlebarSeparatorStyle?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            if originalTitlebarTransparent == nil {
+                originalTitlebarTransparent = window.titlebarAppearsTransparent
+            }
+            if originalSeparatorStyle == nil {
+                originalSeparatorStyle = window.titlebarSeparatorStyle
+            }
+            window.backgroundColor = enabled ? .black : .windowBackgroundColor
+            if enabled {
+                window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
+            } else {
+                // Windows with a hidden title own their transparent,
+                // separator-free titlebar across all themes.
+                if window.titleVisibility != .hidden {
+                    if let original = originalTitlebarTransparent {
+                        window.titlebarAppearsTransparent = original
+                    }
+                    if let originalSep = originalSeparatorStyle {
+                        window.titlebarSeparatorStyle = originalSep
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the standard native titlebar height and traffic-light positioning
+/// while hiding the title text, background tint and separator line so the
+/// header card below sits on one seamless window surface.
+private struct HiddenWindowTitle: NSViewRepresentable {
+    func makeNSView(context: Context) -> TitleHidingView { TitleHidingView() }
+
+    func updateNSView(_ nsView: TitleHidingView, context: Context) {
+        nsView.apply()
+    }
+
+    final class TitleHidingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            if window.titleVisibility != .hidden {
+                window.titleVisibility = .hidden
+            }
+            if !window.titlebarAppearsTransparent {
+                window.titlebarAppearsTransparent = true
+            }
+            if window.titlebarSeparatorStyle != .none {
+                window.titlebarSeparatorStyle = .none
+            }
         }
     }
 }
 
 extension View {
+    func hideWindowTitle() -> some View {
+        background(HiddenWindowTitle())
+    }
     func veilEnvironment(store: ServerStore, connection: ConnectionManager,
                          pinger: PingTester, loc: Loc, control: ControlServer,
                          updater: UpdateChecker) -> some View {
         modifier(VeilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater))
+    }
+
+    func amoledSurface() -> some View {
+        modifier(AMOLEDSurfaceModifier())
+    }
+
+    func amoledScrollBackground() -> some View {
+        modifier(AMOLEDScrollBackgroundModifier())
     }
 }
 

@@ -11,6 +11,7 @@
 "A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn." = "Правило срабатывает, когда совпали все заполненные поля. Домены: example.com, domain:example.com, keyword:google, geosite:netflix. IP: 1.2.3.0/24, geoip:cn.";
 "A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual." = "Серверы подписки принадлежат панели. Переименовать, пометить тегом, закрепить — это ваше и переживает обновление, но чтобы изменить параметры подключения, скопируйте сервер в «Свои».";
 "AI agents (MCP)" = "ИИ-агенты (MCP)";
+"AMOLED" = "AMOLED";
 "About" = "О программе";
 "About Veil" = "О программе Veil";
 "Active member" = "Активный участник";

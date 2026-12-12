@@ -11,6 +11,7 @@
 "A rule matches when every filled-in field matches. Domains: example.com, domain:example.com, keyword:google, geosite:netflix. IPs: 1.2.3.0/24, geoip:cn." = "入力したすべての条件が一致したときにルールが適用されます。ドメイン: example.com、domain:example.com、keyword:google、geosite:netflix。IP: 1.2.3.0/24、geoip:cn。";
 "A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual." = "サブスクリプションのサーバーはパネルのものです。名前・タグ・ピン留めはあなたの設定で更新後も残りますが、接続先を変えるには「手動」に複製してください。";
 "AI agents (MCP)" = "AIエージェント（MCP）";
+"AMOLED" = "AMOLED";
 "About" = "情報";
 "About Veil" = "Veil について";
 "Active member" = "使用中のメンバー";

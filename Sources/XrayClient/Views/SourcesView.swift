@@ -53,6 +53,7 @@ struct SourcesView: View {
                             isEditable: selectedSource?.isManual == true) { manualID in
                 if let manualID { selectedSourceID = manualID }
             }
+            .amoledSurface()
         }
     }
 
