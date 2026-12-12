@@ -3,6 +3,23 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.17.0] — 2026-12-13
+
+### Added
+
+- Add an **AMOLED** theme option under Settings → General → Appearance → Theme
+  with true-black `#000000` window, sheet, and scroll surfaces, tuned contrast
+  across cards, search bar, log pane, drag previews, forms, lists, and release
+  notes, smooth transitions, and full localization across all 12 languages.
+
+### Changed
+
+- Switch the main window to a hidden titlebar and extend the connection status
+  header full-bleed behind the traffic lights with state-reactive ambient
+  gradients and a draggable header region.
+- Refine the status card layout, bottom dock traffic pill, and interface
+  animations.
+
 ## [1.16.2] — 2026-12-10
 
 ### Changed
