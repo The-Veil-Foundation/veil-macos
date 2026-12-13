@@ -551,7 +551,8 @@ final class ConnectionManager {
             switch result {
             case .success:
                 self.finishConnect(serverID: serverID, mode: .tun)
-                self.appendLog("[info] tunnel up (sing-box owns the interface)\n")
+                let owner = self.activeUsedVeilCore ? "veil-core" : "sing-box"
+                self.appendLog("[info] tunnel up (\(owner) owns the interface)\n")
                 self.updateCoreLogPump()
             case .failure(let error):
                 if let tail, !tail.isEmpty { self.appendLog("[core] \(tail)\n") }
