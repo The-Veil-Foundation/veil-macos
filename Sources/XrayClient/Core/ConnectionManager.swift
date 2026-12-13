@@ -176,6 +176,9 @@ final class ConnectionManager {
     private var logViewers = 0
     /// Last line already shown, so a repeated tail is not printed twice.
     private var coreLogSeen = ""
+    /// Bumped on every `clearLogs()` so an in-flight helper log read advances
+    /// the watermark instead of re-emitting lines the user just cleared.
+    private var logClearGeneration: UInt64 = 0
 
     /// When the current connect attempt began, for the "ready in Ns" log line.
     private var connectStarted: Date?
@@ -900,15 +903,23 @@ final class ConnectionManager {
         // A server switch restarts the core but keeps the same log; leaving the
         // existing pump alone is what stops the last few lines being reprinted.
         guard coreLogTask == nil else { return }
+        let core = nativeCore
         coreLogTask = Task { [weak self] in
             while !Task.isCancelled {
+                let clearGen = await MainActor.run { self?.logClearGeneration }
                 let tail = await Task.detached(priority: .utility) {
-                    TunManager.nativeCoreStatus.log
+                    core.log()
                 }.value
                 if Task.isCancelled { return }
                 await MainActor.run {
                     guard let self, self.activeMode == .tun else { return }
-                    if let tail { self.emitCoreLog(tail) }
+                    if let tail {
+                        if self.logClearGeneration == clearGen {
+                            self.emitCoreLog(tail)
+                        } else {
+                            self.advanceCoreLogWatermark(tail)
+                        }
+                    }
                 }
                 try? await Task.sleep(for: .seconds(2), tolerance: .milliseconds(500))
             }
@@ -918,7 +929,12 @@ final class ConnectionManager {
     private func stopCoreLogPump() {
         coreLogTask?.cancel()
         coreLogTask = nil
-        coreLogSeen = ""
+    }
+
+    private func advanceCoreLogWatermark(_ tail: String) {
+        if let last = tail.split(separator: "\n", omittingEmptySubsequences: true).last {
+            coreLogSeen = String(last)
+        }
     }
 
     /// Prints the lines of `tail` that have not been printed yet.
@@ -1135,7 +1151,24 @@ final class ConnectionManager {
     // MARK: - Logs
 
     /// Clears the in-memory log buffer (does not affect the running core).
-    func clearLogs() { logs = ""; pendingLog = "" }
+    func clearLogs() {
+        logs = ""
+        pendingLog = ""
+        logFlushTask?.cancel()
+        logFlushTask = nil
+        logClearGeneration &+= 1
+        if mode == .tun || activeMode == .tun {
+            let core = nativeCore
+            let gen = logClearGeneration
+            Task.detached(priority: .utility) { [weak self] in
+                guard let tail = core.log() else { return }
+                await MainActor.run {
+                    guard let self, self.logClearGeneration == gen else { return }
+                    self.advanceCoreLogWatermark(tail)
+                }
+            }
+        }
+    }
 
     /// Appends a line to the log the UI shows. Anything that runs alongside
     /// the tunnel — the bridges, the control API — reports through here, so

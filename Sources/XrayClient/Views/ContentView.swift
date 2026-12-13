@@ -31,6 +31,12 @@ struct ContentView: View {
     @State private var helperBusy = false
     /// Set only on keyboard navigation so mouse clicks never jump the list.
     @State private var keyboardScrollTargetID: UUID?
+    /// Owned here rather than in `DockStatusPill` so toggling the log pane or
+    /// switching tabs does not tear down the sampler and flash `0 KB/s`.
+    @State private var traffic = TrafficMonitor()
+    /// False while the main window is minimized, hidden (Cmd+H), on another
+    /// Space, or completely occluded, so background traffic polling pauses.
+    @State private var isWindowVisible = true
 
     /// True when the active tunnel is TUN — ping probes need host-routes then.
     private var tunActive: Bool {
@@ -99,6 +105,10 @@ struct ContentView: View {
         updater.pendingRelease != nil || updater.isDownloading
     }
 
+    private var shouldMonitorTraffic: Bool {
+        connection.isConnected && isWindowVisible && !isCompact
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Its own view, so a change of connection state redraws the header
@@ -147,6 +157,12 @@ struct ContentView: View {
                 .frame(height: 36)
                 .ignoresSafeArea(.container, edges: .top)
         }
+        .background {
+            WindowVisibilityObserver { visible in
+                isWindowVisible = visible
+            }
+            .allowsHitTesting(false)
+        }
         // A resize only needs to invalidate the list when the layout changes.
         .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: { compact in
             withAnimation(.snappy(duration: 0.2)) {
@@ -163,7 +179,14 @@ struct ContentView: View {
             pingAllIfUntested()
         }
         .task { await refreshHelperStaleness() }
+        .task(id: shouldMonitorTraffic) {
+            guard shouldMonitorTraffic else { return }
+            await traffic.run(whileConnected: true)
+        }
         .onChange(of: connection.isConnected) { _, connected in
+            if !connected {
+                traffic.reset()
+            }
             if connected && helperStale {
                 helperStale = false
             }
@@ -722,7 +745,7 @@ struct ContentView: View {
             Spacer(minLength: 8)
 
             if !isCompact {
-                DockStatusPill()
+                DockStatusPill(traffic: traffic)
                 Spacer(minLength: 8)
             }
 
@@ -1661,8 +1684,7 @@ private struct DockStatusPill: View {
     @Environment(PingTester.self) private var pinger
     @Environment(Loc.self) private var loc
 
-    @State private var rxPerSec: Double = 0
-    @State private var txPerSec: Double = 0
+    let traffic: TrafficMonitor
 
     private static let emerald = Color(red: 0.204, green: 0.780, blue: 0.482)
 
@@ -1684,7 +1706,7 @@ private struct DockStatusPill: View {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Self.emerald)
-                        Text(Self.formatRate(rxPerSec))
+                        Text(Self.formatRate(traffic.rxPerSec))
                             .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.primary)
                             .contentTransition(.numericText())
@@ -1699,7 +1721,7 @@ private struct DockStatusPill: View {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Color.accentColor)
-                        Text(Self.formatRate(txPerSec))
+                        Text(Self.formatRate(traffic.txPerSec))
                             .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                             .contentTransition(.numericText())
@@ -1741,73 +1763,8 @@ private struct DockStatusPill: View {
             }
         }
         .animation(.snappy(duration: 0.25), value: connection.isConnected)
-        .animation(.easeOut(duration: 0.2), value: rxPerSec)
-        .animation(.easeOut(duration: 0.2), value: txPerSec)
-        .task(id: connection.isConnected) {
-            guard connection.isConnected else {
-                rxPerSec = 0
-                txPerSec = 0
-                return
-            }
-            var prev = Self.readInterfaceBytes()
-            var prevTime = ContinuousClock.now
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { break }
-                let now = Self.readInterfaceBytes()
-                let nowTime = ContinuousClock.now
-                let elapsed = prevTime.duration(to: nowTime)
-                let seconds = Double(elapsed.components.seconds)
-                    + Double(elapsed.components.attoseconds) / 1e18
-                if let prev, let now, seconds > 0.1 {
-                    let drx = now.rx >= prev.rx
-                        ? UInt64(now.rx - prev.rx)
-                        : UInt64(UInt32.max - prev.rx) + UInt64(now.rx) + 1
-                    let dtx = now.tx >= prev.tx
-                        ? UInt64(now.tx - prev.tx)
-                        : UInt64(UInt32.max - prev.tx) + UInt64(now.tx) + 1
-                    rxPerSec = Double(drx) / seconds
-                    txPerSec = Double(dtx) / seconds
-                }
-                prev = now
-                prevTime = nowTime
-            }
-        }
-    }
-
-    private struct ByteSample {
-        var rx: UInt32
-        var tx: UInt32
-    }
-
-    /// Reads cumulative RX/TX bytes on the primary physical interface via
-    /// `getifaddrs` (zero subprocesses, works in both System Proxy and TUN).
-    private static func readInterfaceBytes() -> ByteSample? {
-        let targetName = PhysicalInterface.current()?.name
-        var addresses: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&addresses) == 0, let first = addresses else { return nil }
-        defer { freeifaddrs(addresses) }
-
-        var rx: UInt32 = 0
-        var tx: UInt32 = 0
-        var matched = false
-        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            guard let addr = entry.pointee.ifa_addr,
-                  addr.pointee.sa_family == UInt8(AF_LINK),
-                  let data = entry.pointee.ifa_data else { continue }
-            let name = String(cString: entry.pointee.ifa_name)
-            if let targetName {
-                guard name == targetName else { continue }
-            } else {
-                guard name.hasPrefix("en") else { continue }
-            }
-            let ifData = data.assumingMemoryBound(to: if_data.self).pointee
-            rx &+= ifData.ifi_ibytes
-            tx &+= ifData.ifi_obytes
-            matched = true
-            if targetName != nil { break }
-        }
-        return matched ? ByteSample(rx: rx, tx: tx) : nil
+        .animation(.easeOut(duration: 0.2), value: traffic.rxPerSec)
+        .animation(.easeOut(duration: 0.2), value: traffic.txPerSec)
     }
 
     private static func formatRate(_ bytesPerSec: Double) -> String {
@@ -1961,6 +1918,63 @@ private struct ModeGlassSwitch: View {
             mode = newMode
         }
         onChange(newMode)
+    }
+}
+
+/// Reports whether the hosting `NSWindow` is currently visible on screen
+/// (not closed, minimized, hidden via Cmd+H, on another Space, or occluded).
+private struct WindowVisibilityObserver: NSViewRepresentable {
+    var onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.onChange = onChange
+    }
+
+    final class ObserverView: NSView {
+        var onChange: ((Bool) -> Void)?
+        nonisolated(unsafe) private var token: NSObjectProtocol?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil, let token {
+                NotificationCenter.default.removeObserver(token)
+                self.token = nil
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let token {
+                NotificationCenter.default.removeObserver(token)
+                self.token = nil
+            }
+            guard let window else {
+                onChange?(false)
+                return
+            }
+            onChange?(window.occlusionState.contains(.visible))
+            token = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    self?.onChange?(window?.occlusionState.contains(.visible) ?? false)
+                }
+            }
+        }
+
+        deinit {
+            if let token {
+                NotificationCenter.default.removeObserver(token)
+            }
+        }
     }
 }
 

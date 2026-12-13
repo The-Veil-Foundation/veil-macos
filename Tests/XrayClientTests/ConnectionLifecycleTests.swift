@@ -118,6 +118,48 @@ final class ConnectionLifecycleTests: XCTestCase {
         XCTAssertEqual(manager.state, .disconnected)
     }
 
+    @MainActor
+    func testClearedCoreLogsDoNotReappearAfterReconnect() async {
+        let logTail = OSAllocatedUnfairLock(initialState: "old-line-1\nold-line-2\n")
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in },
+            stop: {},
+            log: { logTail.withLock { $0 } }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        defer {
+            manager.setLogVisible(false)
+            manager.disconnect()
+        }
+
+        let target = server("Node")
+        manager.setLogVisible(true)
+        manager.connect(to: target)
+
+        let firstDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("old-line-2"), ContinuousClock.now < firstDeadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("old-line-1"))
+        XCTAssertTrue(manager.logs.contains("old-line-2"))
+
+        manager.clearLogs()
+        XCTAssertEqual(manager.logs, "")
+
+        manager.disconnect()
+        logTail.withLock { $0 += "new-line-3\n" }
+        manager.connect(to: target)
+
+        let secondDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("new-line-3"), ContinuousClock.now < secondDeadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("new-line-3"))
+        XCTAssertFalse(manager.logs.contains("old-line-1"))
+        XCTAssertFalse(manager.logs.contains("old-line-2"))
+    }
+
     private func server(_ name: String) -> ProxyConfig {
         var server = ProxyConfig(name: name, proto: .trojan, address: "127.0.0.1", port: 443)
         server.password = "sample"
