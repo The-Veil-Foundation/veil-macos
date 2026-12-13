@@ -102,8 +102,10 @@ enum VeilCoreProfileBuilder {
             var entry: [String: Any] = ["type": "field"]
             if !rule.domains.isEmpty { entry["domain"] = rule.domains }
             if !rule.ips.isEmpty { entry["ip"] = rule.ips }
-            let port = rule.port.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !port.isEmpty { entry["port"] = port }
+            let ports = portMatchers(rule.port)
+            if !ports.isEmpty {
+                entry[rule.direction == .source ? "sourcePort" : "port"] = ports.joined(separator: ",")
+            }
             guard entry.count > 1 else { continue }
 
             switch rule.target {
@@ -276,7 +278,7 @@ enum VeilCoreProfileBuilder {
 
         let userRules = mihomoRules(from: settings.effectiveRoutingRules)
         var dnsServers: [String] = []
-        var fakeDns = false
+        var fakeDns = settings.dns.enabled && settings.dns.fakeIPEnabled
         if settings.dns.enabled {
             let sanitized = settings.dns.sanitized()
             for entry in sanitized.servers {
@@ -361,6 +363,15 @@ enum VeilCoreProfileBuilder {
         return try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
     }
 
+    /// Veil Core parses inclusive ranges with a dash and requires both bounds.
+    private static func portMatchers(_ spec: String) -> [String] {
+        let parsed = MatcherSyntax.ports(spec)
+        return parsed.ports.map(String.init) + parsed.ranges.map { range in
+            let parts = range.split(separator: ":", omittingEmptySubsequences: false)
+            return "\(parts[0].isEmpty ? "1" : parts[0])-\(parts[1].isEmpty ? "65535" : parts[1])"
+        }
+    }
+
     /// Translates Veil's `RoutingRule` list into mihomo rule syntax for `rv-rules`.
     static func mihomoRules(from rules: [RoutingRule]) -> String {
         var lines: [String] = []
@@ -413,13 +424,12 @@ enum VeilCoreProfileBuilder {
                     lines.append("IP-CIDR,\(ip)/32,\(target),no-resolve")
                 }
             }
-            let portSpec = rule.port.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !portSpec.isEmpty && rule.domains.isEmpty && rule.ips.isEmpty && rule.processNames.isEmpty {
-                for part in portSpec.split(separator: ",") {
-                    let p = part.trimmingCharacters(in: .whitespaces)
-                    if !p.isEmpty {
-                        lines.append("DST-PORT,\(p),\(target)")
-                    }
+            if rule.domains.isEmpty && rule.ips.isEmpty && rule.processNames.isEmpty && rule.processPaths.isEmpty {
+                // Source-port matching is unavailable in the current core. Keep
+                // the direction explicit so it cannot match destination ports.
+                let kind = rule.direction == .source ? "SRC-PORT" : "DST-PORT"
+                for port in portMatchers(rule.port) {
+                    lines.append("\(kind),\(port),\(target)")
                 }
             }
         }

@@ -3,6 +3,11 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Check edited server profiles with the bundled Veil Core and reject missing addresses or invalid ports before saving.
+- Honor the FakeIP toggle in TUN profiles and normalize port ranges for Veil Core. Source ports are no longer treated as destination ports. Veil Core 0.1.0 cannot match source ports yet.
+
 ## [1.18.0] — 2026-12-13
 
 A milestone release: Veil for macOS now runs on our own unified Rust engine, **[veil-core](https://github.com/The-Veil-Foundation/veil-core)** (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)), completely replacing `sing-box`, `Xray-core`, and `tun2socks` on macOS.

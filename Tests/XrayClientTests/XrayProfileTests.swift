@@ -1,10 +1,7 @@
 import XCTest
 @testable import XrayClient
 
-/// The iOS build runs the whole outbound graph on Xray alone. These pin down
-/// what that graph looks like — a node per outbound, a balancer per "fastest"
-/// group, rules that reach the node they name — and that the real core accepts
-/// it, since a config Xray refuses is a tunnel that never comes up.
+/// Unit tests for the Xray-format profile renderer.
 final class XrayProfileTests: XCTestCase {
 
     // MARK: - Fixtures
@@ -296,61 +293,6 @@ final class XrayProfileTests: XCTestCase {
         XCTAssertTrue(sniff?.contains("fakedns") == true)
     }
 
-    // MARK: - The real core
-
-    /// Every shape above, put together and handed to the Xray binary in the
-    /// same fd mode the iOS extension uses.
-    func testTheRealCoreAcceptsAFullProfile() throws {
-        let binary = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/XrayClient/Resources/xray")
-        try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: binary.path),
-                          "xray is not fetched in this checkout")
-
-        let a = vless("A", "1.1.1.2"), b = vless("B", "1.1.1.3"), peer = wireguard("Home")
-        var socks = ProxyConfig(name: "Socks", proto: .socks, address: "4.4.4.4", port: 1080)
-        socks.username = "u"; socks.password = "p"
-        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "proxy.example.com", port: 443)
-        https.security = .tls; https.sni = "proxy.example.com"
-        https.username = "u"; https.password = "p"
-        let fastest = ServerGroup(name: "Fast", kind: .urltest, memberIDs: [a.id, b.id])
-        var profile = XrayProfile()
-        profile.servers = [a, b, peer, socks, https]
-        profile.groups = [fastest]
-        profile.activeID = fastest.id
-        profile.rules = [
-            RoutingRule(name: "LAN", target: .direct, ips: RoutingPreset.privateCIDRs),
-            RoutingRule(name: "Office", target: .server(peer.id), ips: ["172.16.4.0/24"]),
-            RoutingRule(name: "Socks", target: .server(socks.id), domains: ["socks.example"]),
-            RoutingRule(name: "HTTPS", target: .server(https.id), domains: ["https.example"]),
-            RoutingRule(name: "Ads", target: .block, domains: ["doubleclick.net"]),
-            RoutingRule(name: "Via B", target: .server(b.id), domains: ["example.org"])
-        ]
-        profile.dns.fakeIPEnabled = true
-        profile.hasGeoAssets = false
-        profile.logFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("veil-xray-test.log").path
-
-        let json = try XrayProfileBuilder.jsonString(profile)
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("veil-xray-profile-\(UUID().uuidString).json")
-        try Data(json.utf8).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = ["run", "-test", "-config", file.path]
-        var environment = ProcessInfo.processInfo.environment
-        environment["XRAY_TUN_FD"] = "1"
-        process.environment = environment
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0, output)
-    }
 }
 
 /// A balancer entry follows the strategy the user picked, and the measuring

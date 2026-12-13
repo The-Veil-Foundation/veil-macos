@@ -1,0 +1,167 @@
+import VeilHelperKit
+import XCTest
+@testable import XrayClient
+
+/// Validate the actual active profile. For TUN, pass the config through the
+/// helper guard first. The validator leaves the machine's networking alone.
+@discardableResult
+func checkedVeilProfile(_ active: ProxyConfig, _ servers: [ProxyConfig],
+                        _ settings: AppSettings = AppSettings(), tun: Bool = false,
+                        file: StaticString = #filePath, line: UInt = #line) async throws -> [String: Any] {
+    var data = try VeilCoreProfileBuilder.jsonData(
+        active: active, allServers: servers, settings: settings,
+        ports: InboundPorts(), includeTun: tun, controlPort: 0, controlSecret: "")
+    if tun {
+        data = try CoreConfigGuard.sanitize(data, cachePath: "/tmp/unused", workingDirectory: "/tmp/unused")
+    }
+    let config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    XCTAssertEqual((config["tun"] as? [String: Any])?["enabled"] as? Bool, tun, file: file, line: line)
+    let outcome = await ConfigValidator.checkProfile(config)
+    XCTAssertEqual(outcome, .ok, "Could not load \(active.name)", file: file, line: line)
+    return config
+}
+
+final class VeilCoreProfileTests: XCTestCase {
+    private func reality() -> ProxyConfig {
+        var node = ProxyConfig(name: "DE", proto: .vless, address: "127.0.0.1", port: 443)
+        node.uuid = "11111111-2222-3333-4444-555555555555"
+        node.flow = "xtls-rprx-vision"
+        node.security = .reality
+        node.sni = "example.org"
+        node.fingerprint = "chrome"
+        node.publicKey = "xr0PXbLQvB0qCLLm7d5MO_9y2Bqk5DoMHKcVAKTZ1UA"
+        node.shortId = "0123abcd"
+        return node
+    }
+
+    private func options(_ config: [String: Any]) throws -> [String: Any] {
+        try XCTUnwrap(config["options"] as? [String: Any])
+    }
+
+    func testTunProfileWithProcessesGroupsAndXHTTP() async throws {
+        let de = reality()
+        var jp = ProxyConfig(name: "JP", proto: .hysteria2, address: "127.0.0.1", port: 8443)
+        jp.password = "secret"
+        var xhttp = reality()
+        xhttp.id = UUID()
+        xhttp.network = .xhttp
+        let group = ServerGroup(name: "Auto", kind: .urltest, memberIDs: [de.id, jp.id])
+        var settings = AppSettings()
+        settings.serverGroups = [group]
+        settings.customRules = [
+            RoutingRule(target: .server(jp.id), processNames: ["Telegram"]),
+            RoutingRule(target: .server(xhttp.id), domains: ["corp.example.com"],
+                        processPaths: ["/Applications/Slack.app/Contents/MacOS/Slack"]),
+            RoutingRule(target: .group(group.id), domains: ["group.example"]),
+            RoutingRule(target: .direct, domains: ["geosite:cn"], ips: ["geoip:cn"]),
+            RoutingRule(target: .block, domains: ["geosite:category-ads-all"])
+        ]
+        let config = try await checkedVeilProfile(de, [de, jp, xhttp], settings, tun: true)
+        let rules = try XCTUnwrap(try options(config)["userRules"] as? String)
+        XCTAssertTrue(rules.contains("PROCESS-NAME,Telegram,PROXY"))
+        XCTAssertTrue(rules.contains("PROCESS-NAME,Slack,PROXY"))
+        XCTAssertTrue(rules.contains("GEOSITE,category-ads-all,REJECT"))
+        let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
+        let routing = try XCTUnwrap(profiles[ProfileTags.server(de.id)]?["routing"] as? [String: Any])
+        let balancers = try XCTUnwrap(routing["balancers"] as? [[String: Any]])
+        XCTAssertEqual(balancers.first?["selector"] as? [String], [de.id, jp.id].map(ProfileTags.server))
+    }
+
+    func testProxyOnlyWithBypassLANAndAdBlocking() async throws {
+        let node = reality()
+        var settings = AppSettings()
+        settings.routingPreset = .bypassLAN
+        settings.blockAds = true
+        let config = try await checkedVeilProfile(node, [node], settings)
+        let rules = try XCTUnwrap(try options(config)["userRules"] as? String)
+        XCTAssertTrue(rules.contains(",DIRECT"))
+        XCTAssertTrue(rules.contains(",REJECT"))
+    }
+
+    func testDestinationAndSourcePortRanges() async throws {
+        let node = reality()
+        var source = RoutingRule(target: .direct, port: "50000-60000")
+        source.direction = .source
+        var settings = AppSettings()
+        settings.customRules = [RoutingRule(target: .direct, port: "443, 1000-2000, 3000:4000, :1024"), source]
+        let config = try await checkedVeilProfile(node, [node], settings)
+        let rules = try XCTUnwrap(try options(config)["userRules"] as? String)
+        for port in ["443", "1000-2000", "3000-4000", "1-1024"] {
+            XCTAssertTrue(rules.contains("DST-PORT,\(port),DIRECT"), port)
+        }
+        XCTAssertTrue(rules.contains("SRC-PORT,50000-60000,DIRECT"))
+        XCTAssertFalse(rules.contains("DST-PORT,50000-60000"))
+
+        source.target = .server(node.id)
+        settings.customRules = [source, RoutingRule(target: .server(node.id), port: "3000:4000, 50000:")]
+        let named = try await checkedVeilProfile(node, [node], settings)
+        let profiles = try XCTUnwrap(named["profiles"] as? [String: [String: Any]])
+        let routing = try XCTUnwrap(profiles[ProfileTags.server(node.id)]?["routing"] as? [String: Any])
+        let entries = try XCTUnwrap(routing["rules"] as? [[String: Any]])
+        XCTAssertEqual(entries.first?["sourcePort"] as? String, "50000-60000")
+        XCTAssertNil(entries.first?["port"])
+        XCTAssertEqual(entries.last?["port"] as? String, "3000-4000,50000-65535")
+    }
+
+    func testSOCKSAndHTTPProfiles() async throws {
+        var socks = ProxyConfig(name: "SOCKS5", proto: .socks, address: "127.0.0.1", port: 1080)
+        socks.username = "user"
+        socks.password = "secret"
+        var s4 = ProxyConfig(name: "SOCKS4", proto: .socks, address: "127.0.0.1", port: 1081)
+        s4.socksVersion = "4"
+        let http = ProxyConfig(name: "HTTP", proto: .http, address: "127.0.0.1", port: 8080)
+        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "127.0.0.1", port: 443)
+        https.security = .tls
+        https.sni = "proxy.example.com"
+        https.username = "user"
+        https.password = "secret"
+        let servers = [socks, s4, http, https]
+        for node in servers {
+            try await checkedVeilProfile(node, servers)
+        }
+    }
+
+    func testFakeIPToggleReachesTunOptions() async throws {
+        let node = reality()
+        for enabled in [false, true] {
+            var settings = AppSettings()
+            settings.dns.fakeIPEnabled = enabled
+            let config = try await checkedVeilProfile(node, [node], settings, tun: true)
+            XCTAssertEqual(try options(config)["fakeDns"] as? Bool, enabled)
+        }
+    }
+
+    func testMixedProfileWithWireGuardAndNamedRoutes() async throws {
+        let a = reality()
+        var b = reality()
+        b.id = UUID()
+        var peer = ProxyConfig(name: "Home", proto: .wireguard, address: "127.0.0.1", port: 51820)
+        peer.privateKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        peer.peerPublicKey = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        peer.localAddresses = ["10.0.0.2/32"]
+        let socks = ProxyConfig(name: "SOCKS", proto: .socks, address: "127.0.0.1", port: 1080)
+        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "127.0.0.1", port: 443)
+        https.security = .tls
+        https.sni = "proxy.example.com"
+        let fastest = ServerGroup(name: "Fast", kind: .urltest, memberIDs: [a.id, b.id])
+        var settings = AppSettings()
+        settings.serverGroups = [fastest]
+        settings.dns.fakeIPEnabled = true
+        settings.customRules = [
+            RoutingRule(target: .direct, ips: RoutingPreset.privateCIDRs),
+            RoutingRule(target: .server(peer.id), ips: ["172.16.4.0/24"]),
+            RoutingRule(target: .server(socks.id), domains: ["socks.example"]),
+            RoutingRule(target: .server(https.id), domains: ["https.example"]),
+            RoutingRule(target: .block, domains: ["doubleclick.net"]),
+            RoutingRule(target: .server(b.id), domains: ["example.org"]),
+            RoutingRule(target: .group(fastest.id), domains: ["fast.example"])
+        ]
+        let config = try await checkedVeilProfile(a, [a, b, peer, socks, https], settings)
+        let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
+        let routing = try XCTUnwrap(profiles[ProfileTags.server(a.id)]?["routing"] as? [String: Any])
+        let rules = try XCTUnwrap(routing["rules"] as? [[String: Any]])
+        XCTAssertEqual(rules.compactMap { $0["outboundTag"] as? String },
+                       [peer, socks, https, b].map { ProfileTags.server($0.id) })
+        XCTAssertEqual(rules.last?["balancerTag"] as? String, fastest.tag)
+    }
+}

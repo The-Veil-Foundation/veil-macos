@@ -4,7 +4,7 @@ Guidance for Claude Code (and other agents) working in this repository.
 
 ## What this is
 
-**Veil** — a native macOS VPN client for the Xray-core and sing-box proxy engines, written in
+**Veil** is a native macOS VPN client powered by Veil Core and written in
 SwiftUI. Swift 6, macOS 14+. The iPhone/iPad app lives in `The-Veil-Foundation/veil-ios` and
 compiles `Sources/XrayClient/Models` and `Core` from this repository as a submodule, so keep
 those two folders building for iOS (`#if os(macOS)` around anything Mac-only).
@@ -15,9 +15,8 @@ to open for the Mac app.
 ## Build and run
 
 ```bash
-Scripts/fetch-xray.sh        # once — the three cores are gitignored SPM resources,
-Scripts/fetch-singbox.sh     # so the build fails without them
-Scripts/fetch-tun2socks.sh
+Scripts/fetch-veil-core.sh   # fetch the pinned release before running tests
+# Or build from the adjacent veil-core checkout with Scripts/build-veil-core.sh
 
 swift build                  # compile check
 swift test                   # tests
@@ -37,18 +36,12 @@ argument and an optional architecture. `x86_64` cross-builds the Intel archive a
 
 ## Architecture
 
-Two cores, launched as subprocesses, chosen per server by `ProxyConfig.engine`:
+The macOS bundle ships one Rust executable, `veil-core`. The app uses
+`VeilCoreProfileBuilder` for both `run` and `ping`. Xray and sing-box names
+remain in Swift types and JSON formats. Tests need only the Veil Core executable.
 
-| Core | Protocols |
-| --- | --- |
-| Xray-core | VLESS, VMess, Trojan, Shadowsocks — Reality/TLS, `tcp`/`ws`/`grpc`/`http`/`xhttp` |
-| sing-box | Hysteria2, TUIC, WireGuard, AnyTLS |
-
-Both expose SOCKS + HTTP inbounds on `127.0.0.1`. Two tunnel modes consume them:
-
-- **System Proxy** — `networksetup` points the active service at those ports. No admin rights.
-  Only proxy-aware apps route; Telegram, the terminal and UDP do not.
-- **TUN** — `tun2socks` driven by a **root launchd daemon** (`org.veil.app.helper`).
+- **System Proxy** runs Veil Core as the current user with local SOCKS and HTTP listeners.
+- **TUN** uses the privileged helper to start Veil Core with native macOS utun.
 
 ### Layout
 
@@ -78,21 +71,8 @@ requirement file makes the daemon refuse *all* clients, by design.
 Bump `VeilHelperInfo.protocolVersion` whenever helper behaviour changes, so the app rejects an
 already-installed older daemon instead of driving it.
 
-Helper logs are root-owned and never reach the app UI:
-
-```bash
-sudo tail /Library/Application\ Support/Veil/helper/tun2socks.log
-log show --predicate 'subsystem == "org.veil.app.helper"' --last 10m
-```
-
-### The TUN stack must be `gvisor`
-
-sing-box 1.14's default `mixed` stack kills all TCP in TUN mode while every indicator still
-says connected. Pin it.
-
-### mux.cool must stay off
-
-It silently kills bridged XHTTP nodes.
+The helper keeps the core log in a root-owned file and serves bounded snapshots over XPC.
+Reinstalling the daemon is unnecessary for the Swift test suite.
 
 ### Localization lives in `.lproj/Localizable.strings`
 
@@ -121,14 +101,10 @@ Do not use `geoip:private`; it needs `geoip.dat`. Use explicit private CIDRs.
 Must pick the interface holding the default route (`route -n get default`), **not** the first
 service in the order — otherwise it configures a serial or USB device.
 
-### Cores are pinned
+### Veil Core version
 
-`Scripts/cores.lock` records version + SHA-256 per architecture. Re-record with
-`RECORD_HASHES=1 Scripts/fetch-xray.sh`; the release pipeline cross-builds the Intel zip on an
-Apple Silicon runner with `TARGET_ARCH=x86_64 Scripts/fetch-*.sh`, so every core needs both an
-`arm64` and an `x86_64` line. After bumping a core, **smoke-test the real
-invocation**: tun2socks 2.7 switched to POSIX flags, read `-device` as `-d evice`, and exited
-with a usage message — shipping a TUN mode that never came up.
+`Scripts/fetch-veil-core.sh` selects the release asset by architecture and checks
+its SHA-256 against the release checksums. Test the actual bundled binary after any update.
 
 ### macOS appearance is decided by the build SDK
 
@@ -147,9 +123,12 @@ stdout in that mode** — log to stderr. `settings.noAI` removes the socket enti
 ## Validating generated configs
 
 ```bash
-Sources/XrayClient/Resources/xray run -test -config <file>
-Sources/XrayClient/Resources/sing-box check -c <file>
+swift test --filter 'ConfigValidatorTests|VeilCore|RuleTargetReachTests|PingProbe|ControlAPISwitchLiveTests'
 ```
+
+The validator loads a profile through the authenticated loopback API of a temporary
+Veil Core process with TUN and both proxy listeners disabled. Ping tests use loopback
+fixtures and do not require a public test service.
 
 ## Secrets
 

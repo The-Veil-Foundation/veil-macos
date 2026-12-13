@@ -773,7 +773,7 @@ struct NodeEditorSheet: View {
             isBad = false
             return node
         case .failed(let reason):
-            message = reason
+            message = loc(reason)
             isBad = true
             return nil
         case .unavailable:

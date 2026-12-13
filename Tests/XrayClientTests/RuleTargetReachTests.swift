@@ -32,37 +32,20 @@ final class RuleTargetReachTests: XCTestCase {
                       "the rule does not send anything to the peer")
     }
 
-    func testTheSameProfileIsAcceptedByTheRealCore() async throws {
-        try XCTSkipUnless(CoreBinary.locate(for: .singbox) != nil,
-                          "sing-box is not fetched in this checkout")
+    func testVeilCoreLoadsTheRuleAndItsWireGuardTarget() async throws {
         let active = vless("NL-01")
         let peer = wireguard("Home")
-        var profile = SingBoxProfile()
-        profile.servers = [active, peer]
-        profile.defaultTarget = .server(active.id)
-        var rule = RoutingRule()
-        rule.domains = ["office.example"]
-        rule.target = .server(peer.id)
-        profile.rules = [rule]
-
-        let data = try SingBoxProfileBuilder.jsonData(profile)
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("veil-reach-\(UUID().uuidString).json")
-        try data.write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-
-        let process = Process()
-        process.executableURL = CoreBinary.locate(for: .singbox)!
-        process.arguments = ["check", "-c", file.path]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let output = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
-        process.waitUntilExit()
-
-        XCTAssertEqual(process.terminationStatus, 0,
-                       String(data: output, encoding: .utf8) ?? "")
+        var settings = AppSettings()
+        settings.customRules = [RoutingRule(target: .server(peer.id), domains: ["office.example"])]
+        let config = try await checkedVeilProfile(active, [active, peer], settings)
+        let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
+        let selected = try XCTUnwrap(profiles[ProfileTags.server(active.id)])
+        let outbounds = try XCTUnwrap(selected["outbounds"] as? [[String: Any]])
+        let routing = try XCTUnwrap(selected["routing"] as? [String: Any])
+        let rules = try XCTUnwrap(routing["rules"] as? [[String: Any]])
+        let tag = ProfileTags.server(peer.id)
+        XCTAssertTrue(outbounds.contains { $0["tag"] as? String == tag && $0["protocol"] as? String == "wireguard" })
+        XCTAssertEqual(rules.first?["outboundTag"] as? String, tag)
     }
 
     // MARK: - Helpers
