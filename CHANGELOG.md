@@ -3,6 +3,23 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.18.0] — 2026-12-13
+
+A milestone release: Veil for macOS now runs on our own unified Rust engine, **[veil-core](https://github.com/The-Veil-Foundation/veil-core)** (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)), completely replacing `sing-box`, `Xray-core`, and `tun2socks` on macOS.
+
+### Added
+
+- **Unified Rust core (`veil-core` 0.1.0):** a single ~5.3 MB Rust binary now powers both System Proxy and native macOS `utun` TUN modes, bringing ~10× lower RAM usage (~4 MB peak RSS vs ~45 MB), ~8.5× faster cold startup (~2.7 ms vs ~23 ms), zero idle wakeups, and shrinking `Veil.app.zip` to ~13 MB.
+- **Native protocol support across all 10 protocols:** VLESS (REALITY, TLS, Vision, post-quantum `mlkem768x25519plus`, XHTTP, gRPC, WebSocket, HTTPUpgrade), VMess AEAD, Trojan, Shadowsocks (AEAD & 2022), Hysteria2 (QUIC, Salamander, BBR/Brutal, port hopping), **TUIC v5**, **AnyTLS**, **WireGuard** (Noise_IKpsk2 over embedded `smoltcp`), SOCKS4/4a/5, and HTTP/HTTPS.
+- **Native macOS `utun` & Darwin `libproc` per-process routing:** built-in Rust userspace TCP/UDP/DNS stack, `-ifscope` physical interface binding (`IP_BOUND_IF`/`IPV6_BOUND_IF`), upstream DNS caching and clean restoration on disconnect, multi-outbound `.server`/`.group` routing, and on-demand `geosite.dat`/`geoip.dat` loading.
+- **Hot-swap Control API & fast parallel ping:** instant server switching over the loopback Clash-compatible Control API and parallel real-delay probing via `veil-core ping`.
+
+### Changed
+
+- **Bundle identifier migration (`dev.local.veil` → `org.veil.app`):** aligns macOS with the unified `org.veil.app` identifier across Veil platforms and updates the privileged helper Mach service to `org.veil.app.helper` (automatically removing the legacy `dev.local.veil.helper` LaunchDaemon and old `sing-box`/`tun2socks` binaries on reinstall). Servers (`Application Support/XrayClient`) and Keychain secrets (`com.veil.client`) are preserved; reinstall the helper once in **Settings** after updating.
+- **Simplified Settings & native About window:** removed legacy `sing-box` TUN stack/strict-route/tun2socks toggles from Settings, and redesigned the About window to match the clean frameless native macOS About panel with the build's short git commit hash.
+- **CI & release pipeline:** `Scripts/fetch-veil-core.sh` downloads pinned `veil-core` releases (`arm64` and `x86_64`) with SHA-256 verification.
+
 ## [1.17.1] — 2026-12-13
 
 ### Fixed
