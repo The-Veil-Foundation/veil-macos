@@ -1,14 +1,12 @@
 import SwiftUI
 import AppKit
 
-/// Compact macOS About window styled like the standard native About panel:
-/// seamless transparent titlebar, close-only traffic lights, centered icon,
-/// version, core info, and subtle links.
+/// Minimal native-style macOS About window: seamless transparent titlebar,
+/// close-only traffic lights, icon, name, version, and license line.
 struct AboutWindow: View {
     @Environment(Loc.self) private var loc
 
     @State private var copiedVersion = false
-    @State private var veilCoreVersion: String?
 
     private var build: String {
         (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "—"
@@ -22,73 +20,32 @@ struct AboutWindow: View {
         VStack(spacing: 10) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable()
-                .frame(width: 72, height: 72)
-                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                .frame(width: 68, height: 68)
+                .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
+                .padding(.bottom, 4)
 
             Text(verbatim: "Veil")
-                .font(.title2.weight(.bold))
-                .padding(.top, 2)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
 
             Button(action: copyVersion) {
-                HStack(spacing: 4) {
-                    Text(verbatim: "\(loc("Version")) \(versionString)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    if copiedVersion {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.green)
-                    }
-                }
+                Text(verbatim: "\(loc("Version")) \(versionString)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.primary.opacity(0.85))
             }
             .buttonStyle(.plain)
             .help(copiedVersion ? loc("Copied") : loc("Copy"))
 
-            Text(verbatim: coreCredits)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
-
-            HStack(spacing: 6) {
-                compactLink(loc("GitHub"), url: "https://github.com/\(UpdateChecker.repository)")
-                dot
-                compactLink(loc("Changelog"), url: "https://github.com/\(UpdateChecker.repository)/blob/main/CHANGELOG.md")
-                dot
-                compactLink(loc("Issues"), url: "https://github.com/\(UpdateChecker.repository)/issues")
-                dot
-                compactLink(loc("Donate"), url: "https://github.com/\(UpdateChecker.repository)/blob/main/README.md#why-there-is-no-ios-build-to-download-yet")
-            }
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-            .padding(.top, 4)
+            Text(verbatim: "AGPLv3 · veil-core")
+                .font(.footnote)
+                .foregroundStyle(.primary.opacity(0.85))
         }
         .padding(.top, 28)
         .padding(.bottom, 22)
-        .padding(.horizontal, 28)
-        .frame(width: 300)
+        .padding(.horizontal, 36)
+        .frame(width: 284)
         .fixedSize(horizontal: false, vertical: true)
         .background(AboutWindowChrome())
-        .task {
-            veilCoreVersion = await Task.detached(priority: .utility) {
-                CoreBinary.locate("veil-core").flatMap { CoreBinary.version(at: $0) }
-            }.value
-        }
-    }
-
-    private var coreCredits: String {
-        if let v = veilCoreVersion {
-            return "AGPLv3 · veil-core \(v)"
-        }
-        return "AGPLv3 · veil-core"
-    }
-
-    private var dot: some View {
-        Text(verbatim: "·").foregroundStyle(.quaternary)
-    }
-
-    private func compactLink(_ title: String, url: String) -> some View {
-        Link(title, destination: URL(string: url)!)
-            .foregroundStyle(.secondary)
     }
 
     private func copyVersion() {
