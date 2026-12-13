@@ -1044,17 +1044,10 @@ private struct ConnectionHeader: View {
 
     private var modePicker: some View {
         @Bindable var conn = connection
-        return Picker(loc("Mode"), selection: $conn.mode) {
-            Text(loc("Proxy")).tag(TunnelMode.systemProxy)
-            Text(loc("TUN")).tag(TunnelMode.tun)
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        .controlSize(.large)
-        .frame(width: 132)
-        .disabled(connection.modeLocked)
-        .onChange(of: connection.mode) { _, newMode in
-            guard store.settings.mode != newMode else { return }
+        return ModeGlassSwitch(
+            mode: $conn.mode,
+            isDisabled: connection.isConnected || connection.state == .connecting
+        ) { newMode in
             store.settings.mode = newMode
             store.save()
         }
@@ -1921,6 +1914,105 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(token)
             }
         }
+    }
+}
+
+// MARK: - Draggable Liquid Glass mode switch (Proxy / TUN)
+
+/// A two-position switch styled with Liquid Glass. The glass thumb can be
+/// tapped on either side or grabbed and dragged across to flip between System
+/// Proxy and TUN. Falls back to a plain segmented look on pre-macOS 26.
+private struct ModeGlassSwitch: View {
+    @Environment(\.isAMOLED) private var isAMOLED
+    @Binding var mode: TunnelMode
+    var isDisabled: Bool
+    var onChange: (TunnelMode) -> Void
+
+    /// Live horizontal offset of the thumb while dragging (nil = snapped).
+    @State private var dragX: CGFloat? = nil
+
+    private let labels: [(TunnelMode, String)] = [
+        (.systemProxy, "Proxy"), (.tun, "TUN"),
+    ]
+    private let height: CGFloat = 32
+    private let segWidth: CGFloat = 66
+    private let thumbInset: CGFloat = 3
+
+    private var trackWidth: CGFloat { segWidth * 2 }
+    private var thumbWidth: CGFloat { segWidth - 2 * thumbInset }
+    private var selectedIndex: Int { mode == .systemProxy ? 0 : 1 }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            // Track.
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(0.08))
+
+            // Sliding glass thumb.
+            thumb
+                .frame(width: thumbWidth, height: height - 2 * thumbInset)
+                .offset(x: thumbOffset)
+
+            // Labels on top.
+            HStack(spacing: 0) {
+                ForEach(Array(labels.enumerated()), id: \.offset) { idx, item in
+                    Text(item.1)
+                        .font(.system(size: 12, weight: idx == selectedIndex ? .semibold : .regular))
+                        .foregroundStyle(idx == selectedIndex ? Color.primary : .secondary)
+                        .frame(width: segWidth, height: height)
+                        .contentShape(Rectangle())
+                        .onTapGesture { select(labels[idx].0) }
+                }
+            }
+        }
+        .frame(width: trackWidth, height: height)
+        .clipShape(Capsule(style: .continuous))
+        .animation(dragX == nil ? .spring(response: 0.28, dampingFraction: 0.78) : nil,
+                   value: thumbOffset)
+        .opacity(isDisabled ? 0.5 : 1)
+        .allowsHitTesting(!isDisabled)
+        .gesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { v in
+                    // Centre the thumb under the finger, clamped to the track.
+                    let leadingEdge = v.location.x - thumbWidth / 2
+                    dragX = min(max(leadingEdge, thumbInset), trackWidth - thumbWidth - thumbInset)
+                }
+                .onEnded { v in
+                    let target: TunnelMode = v.location.x > trackWidth / 2 ? .tun : .systemProxy
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                        dragX = nil
+                        select(target)
+                    }
+                }
+        )
+    }
+
+    /// Where the thumb sits: follows the finger mid-drag, else snaps to segment.
+    private var thumbOffset: CGFloat {
+        if let dragX { return dragX }
+        return CGFloat(selectedIndex) * segWidth + thumbInset
+    }
+
+    @ViewBuilder
+    private var thumb: some View {
+        if #available(macOS 26.0, *) {
+            Capsule(style: .continuous)
+                .fill(.clear)
+                .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+        } else {
+            Capsule(style: .continuous)
+                .fill(isAMOLED ? Color.white.opacity(0.14) : Color(nsColor: .controlBackgroundColor))
+                .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+        }
+    }
+
+    private func select(_ newMode: TunnelMode) {
+        guard newMode != mode else { return }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+            mode = newMode
+        }
+        onChange(newMode)
     }
 }
 

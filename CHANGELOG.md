@@ -5,6 +5,8 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [1.19.0] — 2026-12-14
 
+This build keeps the draggable Liquid Glass Proxy/TUN switch from 1.18.0. If you installed the earlier 1.19.0 build (`3a414aef`), download the replacement archive manually. The updater only offers higher version numbers.
+
 **TUN users** — Reinstall the helper once in **Settings → Tunnel** after updating. This release requires helper protocol 11.
 
 ### Routing
