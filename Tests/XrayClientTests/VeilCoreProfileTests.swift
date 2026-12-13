@@ -57,10 +57,14 @@ final class VeilCoreProfileTests: XCTestCase {
             RoutingRule(target: .block, domains: ["geosite:category-ads-all"])
         ]
         let config = try await checkedVeilProfile(de, [de, jp, xhttp], settings, tun: true)
-        let rules = try XCTUnwrap(try options(config)["userRules"] as? String)
-        XCTAssertTrue(rules.contains("PROCESS-NAME,Telegram,PROXY"))
-        XCTAssertTrue(rules.contains("PROCESS-NAME,Slack,PROXY"))
-        XCTAssertTrue(rules.contains("GEOSITE,category-ads-all,REJECT"))
+        let rules = try XCTUnwrap(try options(config)["routingRules"] as? [[String: Any]])
+        XCTAssertTrue(rules.contains { $0["processName"] as? [String] == ["Telegram"]
+            && $0["outboundTag"] as? String == ProfileTags.server(jp.id) })
+        XCTAssertTrue(rules.contains { $0["processName"] as? [String] == ["Slack"]
+            && $0["domain"] as? [String] == ["domain:corp.example.com"]
+            && $0["outboundTag"] as? String == ProfileTags.server(xhttp.id) })
+        XCTAssertTrue(rules.contains { $0["domain"] as? [String] == ["geosite:category-ads-all"]
+            && $0["outboundTag"] as? String == "block" })
         let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
         let routing = try XCTUnwrap(profiles[ProfileTags.server(de.id)]?["routing"] as? [String: Any])
         let balancers = try XCTUnwrap(routing["balancers"] as? [[String: Any]])
@@ -73,9 +77,9 @@ final class VeilCoreProfileTests: XCTestCase {
         settings.routingPreset = .bypassLAN
         settings.blockAds = true
         let config = try await checkedVeilProfile(node, [node], settings)
-        let rules = try XCTUnwrap(try options(config)["userRules"] as? String)
-        XCTAssertTrue(rules.contains(",DIRECT"))
-        XCTAssertTrue(rules.contains(",REJECT"))
+        let rules = try XCTUnwrap(try options(config)["routingRules"] as? [[String: Any]])
+        XCTAssertTrue(rules.contains { $0["outboundTag"] as? String == "direct" })
+        XCTAssertTrue(rules.contains { $0["outboundTag"] as? String == "block" })
     }
 
     func testDestinationAndSourcePortRanges() async throws {
@@ -85,19 +89,17 @@ final class VeilCoreProfileTests: XCTestCase {
         var settings = AppSettings()
         settings.customRules = [RoutingRule(target: .direct, port: "443, 1000-2000, 3000:4000, :1024"), source]
         let config = try await checkedVeilProfile(node, [node], settings)
-        let rules = try XCTUnwrap(try options(config)["userRules"] as? String)
-        for port in ["443", "1000-2000", "3000-4000", "1-1024"] {
-            XCTAssertTrue(rules.contains("DST-PORT,\(port),DIRECT"), port)
-        }
-        XCTAssertTrue(rules.contains("SRC-PORT,50000-60000,DIRECT"))
-        XCTAssertFalse(rules.contains("DST-PORT,50000-60000"))
+        let rules = try XCTUnwrap(try options(config)["routingRules"] as? [[String: Any]])
+        XCTAssertEqual(rules.compactMap { $0["port"] as? String }, ["443,1000-2000,3000-4000,1-1024"])
+        XCTAssertEqual(rules.compactMap { $0["sourcePort"] as? String }, ["50000-60000"])
+        XCTAssertNil(try options(config)["userRules"])
 
         source.target = .server(node.id)
         settings.customRules = [source, RoutingRule(target: .server(node.id), port: "3000:4000, 50000:")]
         let named = try await checkedVeilProfile(node, [node], settings)
-        let profiles = try XCTUnwrap(named["profiles"] as? [String: [String: Any]])
-        let routing = try XCTUnwrap(profiles[ProfileTags.server(node.id)]?["routing"] as? [String: Any])
-        let entries = try XCTUnwrap(routing["rules"] as? [[String: Any]])
+        let entries = try XCTUnwrap(try options(named)["routingRules"] as? [[String: Any]])
+            .filter { $0["outboundTag"] as? String == ProfileTags.server(node.id) }
+        XCTAssertEqual(entries.count, 2)
         XCTAssertEqual(entries.first?["sourcePort"] as? String, "50000-60000")
         XCTAssertNil(entries.first?["port"])
         XCTAssertEqual(entries.last?["port"] as? String, "3000-4000,50000-65535")
@@ -157,11 +159,9 @@ final class VeilCoreProfileTests: XCTestCase {
             RoutingRule(target: .group(fastest.id), domains: ["fast.example"])
         ]
         let config = try await checkedVeilProfile(a, [a, b, peer, socks, https], settings)
-        let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
-        let routing = try XCTUnwrap(profiles[ProfileTags.server(a.id)]?["routing"] as? [String: Any])
-        let rules = try XCTUnwrap(routing["rules"] as? [[String: Any]])
-        XCTAssertEqual(rules.compactMap { $0["outboundTag"] as? String },
+        let rules = try XCTUnwrap(try options(config)["routingRules"] as? [[String: Any]])
+        XCTAssertEqual(rules.compactMap { $0["outboundTag"] as? String }.filter { $0.hasPrefix("srv-") },
                        [peer, socks, https, b].map { ProfileTags.server($0.id) })
-        XCTAssertEqual(rules.last?["balancerTag"] as? String, fastest.tag)
+        XCTAssertEqual(rules.compactMap { $0["balancerTag"] as? String }, [fastest.tag])
     }
 }

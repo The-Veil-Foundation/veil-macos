@@ -562,3 +562,4 @@
 "Some links or device IDs are stored locally outside Keychain." = "Beberapa tautan atau ID perangkat disimpan secara lokal di luar Rantai Kunci.";
 "Local file" = "File lokal";
 "This node needs an address and a port between 1 and 65535." = "Masukkan alamat simpul dan porta antara 1 dan 65535.";
+"The routing core failed to start." = "Inti perutean gagal dimulai.";

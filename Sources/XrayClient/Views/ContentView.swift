@@ -189,7 +189,7 @@ struct ContentView: View {
         .task { await refreshHelperStaleness() }
         .task(id: shouldMonitorTraffic) {
             guard shouldMonitorTraffic else { return }
-            await traffic.run(whileConnected: true)
+            await traffic.run()
         }
         .onChange(of: connection.isConnected) { _, connected in
             if !connected {
@@ -1045,8 +1045,8 @@ private struct ConnectionHeader: View {
     private var modePicker: some View {
         @Bindable var conn = connection
         return Picker(loc("Mode"), selection: $conn.mode) {
-            Text("Proxy").tag(TunnelMode.systemProxy)
-            Text("TUN").tag(TunnelMode.tun)
+            Text(loc("Proxy")).tag(TunnelMode.systemProxy)
+            Text(loc("TUN")).tag(TunnelMode.tun)
         }
         .labelsHidden()
         .pickerStyle(.segmented)
@@ -1101,7 +1101,7 @@ private struct ConnectionHeader: View {
         case .disconnected:  return loc("Disconnected")
         case .connecting:    return loc("Connecting…")
         case .connected:     return loc("Connected")
-        case .failed(let m): return "\(loc("Failed")): \(m)"
+        case .failed(let m): return "\(loc("Failed")): \(loc(m))"
         }
     }
 
@@ -1347,6 +1347,7 @@ struct LogPane: View {
 /// AppKit removes the cursor rect with the view, even when the pointer
 /// never exits the grabber before its window or log pane disappears.
 private struct ResizeCursor: NSViewRepresentable {
+    /// Installs the resize cursor only over the grabber.
     final class CursorView: NSView {
         override func resetCursorRects() {
             addCursorRect(bounds, cursor: .resizeUpDown)
@@ -1357,6 +1358,7 @@ private struct ResizeCursor: NSViewRepresentable {
     func updateNSView(_ nsView: CursorView, context: Context) {}
 }
 
+/// Keeps the text view stable when unrelated connection state changes.
 private struct LogPaneContent: View, Equatable {
     @Environment(ConnectionManager.self) private var connection
 
@@ -1879,6 +1881,7 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
         nsView.onChange = onChange
     }
 
+    /// Follows the hosting window as SwiftUI moves or detaches this view.
     final class ObserverView: NSView {
         var onChange: ((Bool) -> Void)?
         nonisolated(unsafe) private var token: NSObjectProtocol?

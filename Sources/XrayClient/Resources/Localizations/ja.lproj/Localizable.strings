@@ -562,3 +562,4 @@
 "Some links or device IDs are stored locally outside Keychain." = "一部のリンクまたはデバイスIDはキーチェーンの外にローカル保存されています。";
 "Local file" = "ローカルファイル";
 "This node needs an address and a port between 1 and 65535." = "このノードのアドレスと 1～65535 のポート番号を入力してください。";
+"The routing core failed to start." = "ルーティングコアを起動できませんでした。";

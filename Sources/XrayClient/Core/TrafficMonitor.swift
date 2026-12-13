@@ -10,6 +10,7 @@ import Observation
 @MainActor
 @Observable
 final class TrafficMonitor {
+    /// Counters and the interfaces that contributed to this reading.
     struct ByteSample: Equatable, Sendable {
         var rx: UInt32
         var tx: UInt32
@@ -30,13 +31,9 @@ final class TrafficMonitor {
         self.sampleProvider = sampleProvider
     }
 
-    /// Samples interface counters while `connected` is true; resets to zero
-    /// when disconnected.
-    func run(whileConnected connected: Bool) async {
-        guard connected else {
-            reset()
-            return
-        }
+    /// SwiftUI cancels sampling when the window or the rate display hides.
+    func run() async {
+        guard !Task.isCancelled else { return }
         var prev = sampleProvider()
         var prevTime = ContinuousClock.now
         while !Task.isCancelled {
@@ -67,19 +64,14 @@ final class TrafficMonitor {
         // The next sample becomes the baseline. A smaller counter on another
         // interface is not a UInt32 wrap on the old one.
         guard previous.interface == current.interface else { return }
-        let drx = current.rx >= previous.rx
-            ? UInt64(current.rx - previous.rx)
-            : UInt64(UInt32.max - previous.rx) + UInt64(current.rx) + 1
-        let dtx = current.tx >= previous.tx
-            ? UInt64(current.tx - previous.tx)
-            : UInt64(UInt32.max - previous.tx) + UInt64(current.tx) + 1
-        rxPerSec = Double(drx) / seconds
-        txPerSec = Double(dtx) / seconds
+        // The interface counters wrap at UInt32.max.
+        rxPerSec = Double(current.rx &- previous.rx) / seconds
+        txPerSec = Double(current.tx &- previous.tx) / seconds
     }
 
     /// Reads cumulative RX/TX bytes on the primary physical interface via
     /// `getifaddrs` (zero subprocesses, works in both System Proxy and TUN).
-    nonisolated static func readInterfaceBytes() -> ByteSample? {
+    private nonisolated static func readInterfaceBytes() -> ByteSample? {
         let targetName = PhysicalInterface.current()?.name
         var addresses: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&addresses) == 0, let first = addresses else { return nil }

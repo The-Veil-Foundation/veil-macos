@@ -1165,8 +1165,9 @@ final class ConnectionManager {
         let generation = logClearGeneration
         Self.enqueueTransport({ core.snapshot(checkVersion)?.cursor }) { [weak self] cursor in
             guard let self, self.logClearGeneration == generation else { return }
-            if let cursor { self.logCursor = cursor }
-            self.needsLogBaseline = self.logCursor == nil
+            // An older cursor cannot cover output written since the last poll.
+            self.logCursor = cursor
+            self.needsLogBaseline = cursor == nil
             self.awaitingLogBoundary = false
             self.updateCoreLogPump()
         }

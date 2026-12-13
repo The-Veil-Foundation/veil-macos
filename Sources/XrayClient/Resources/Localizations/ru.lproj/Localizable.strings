@@ -562,3 +562,4 @@
 "Some links or device IDs are stored locally outside Keychain." = "Некоторые ссылки или ID устройств сохранены на Mac вне Связки ключей.";
 "Local file" = "Локальный файл";
 "This node needs an address and a port between 1 and 65535." = "Укажите адрес сервера и порт от 1 до 65535.";
+"The routing core failed to start." = "Не удалось запустить ядро маршрутизации.";

@@ -3,10 +3,27 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.19.0] — 2026-12-14
 
-- Check edited server profiles with the bundled Veil Core and reject missing addresses or invalid ports before saving.
-- Honor the FakeIP toggle in TUN profiles and normalize port ranges for Veil Core. Source ports are no longer treated as destination ports. Veil Core 0.1.0 cannot match source ports yet.
+**TUN users** — Reinstall the helper once in **Settings → Tunnel** after updating. This release requires helper protocol 11.
+
+### Routing
+
+- Bundle Veil Core 0.2.0 for Apple Silicon and Intel. Rules can match TCP and UDP source ports, including ranges. In System Proxy mode, the source port belongs to the app’s connection to the local proxy.
+- Keep port, network, process and domain conditions together. Rules targeting a specific server or group now use that target in custom mode.
+- Honor the FakeIP setting and check edited server profiles with Veil Core before saving.
+
+### Traffic and logs
+
+- Keep the current transfer rate when opening or closing logs. Pause sampling while the window is hidden or compact and avoid spikes when switching interfaces.
+- Keep cleared TUN logs out of the window and diagnostic exports after reconnecting. Clear affects the displayed history. The helper keeps its size-limited log on disk.
+- Switch servers without an unnecessary restart and report the app and helper core versions in diagnostics.
+
+### Privacy and usability
+
+- Require opt-in for local AI control on new installations. Existing preferences are preserved. The routing preview excludes server credentials.
+- Show subscription request details and Keychain fallback. Use a separate random device ID for each new source that requires one. Ignore stale refreshes after a subscription is removed.
+- Support undo for manual server deletion, improve settings navigation and respect Reduce Motion.
 
 ## [1.18.0] — 2026-12-13
 

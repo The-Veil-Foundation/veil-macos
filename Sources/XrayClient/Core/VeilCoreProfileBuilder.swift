@@ -36,29 +36,8 @@ enum VeilCoreProfileBuilder {
     }
 
     /// Builds a single-node (or balancer) profile object that `rv-config` parses.
-    static func singleProfileObject(for server: ProxyConfig,
-                                    balancerStrategy: BalancerStrategy = .leastPing,
-                                    extraServers: [ProxyConfig] = [],
-                                    groups: [ServerGroup] = [],
-                                    rules: [RoutingRule] = []) -> [String: Any] {
-        // When routing rules target specific servers or groups, build a unified
-        // multi-outbound Xray-format profile so `rv-core`'s Engine routes each
-        // rule directly to the target outbound or balancer.
-        let profileRules = rules.filter { rule in
-            guard rule.enabled else { return false }
-            switch rule.target {
-            case .server, .group: return true
-            default: return false
-            }
-        }
-        if !profileRules.isEmpty {
-            return multiOutboundProfile(active: server,
-                                        allServers: extraServers,
-                                        groups: groups,
-                                        rules: profileRules,
-                                        balancerStrategy: balancerStrategy)
-        }
-
+    private static func singleProfileObject(for server: ProxyConfig,
+                                            balancerStrategy: BalancerStrategy = .leastPing) -> [String: Any] {
         switch server.proto {
         case .vless, .vmess, .trojan, .shadowsocks:
             return XrayConfigBuilder.build(for: server,
@@ -74,80 +53,85 @@ enum VeilCoreProfileBuilder {
         }
     }
 
-    /// Builds a multi-outbound `rv-config` profile with named server outbounds
-    /// and group balancers for rules targeting `.server(UUID)` or `.group(UUID)`.
-    private static func multiOutboundProfile(active: ProxyConfig,
-                                             allServers: [ProxyConfig],
-                                             groups: [ServerGroup],
-                                             rules: [RoutingRule],
-                                             balancerStrategy: BalancerStrategy) -> [String: Any] {
-        let serverByID = Dictionary(uniqueKeysWithValues: allServers.map { ($0.id, $0) })
-        let groupByID = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
-
-        var outbounds: [[String: Any]] = [outboundObject(for: active, tag: "proxy")]
-        var addedTags: Set<String> = ["proxy", "direct", "block"]
+    /// Compile the ordered client rules once. Each switchable profile needs
+    /// the named outbounds, but the predicates live only in options.routingRules.
+    private struct RoutingPlan {
+        var rules: [[String: Any]] = []
+        var outbounds: [[String: Any]] = []
         var balancers: [[String: Any]] = []
-        var addedBalancers: Set<String> = []
-        var xrayRules: [[String: Any]] = []
+    }
 
-        func ensureServer(_ srv: ProxyConfig) -> String {
-            let tag = ProfileTags.server(srv.id)
+    private static func routingPlan(_ settings: AppSettings, servers: [ProxyConfig]) -> RoutingPlan {
+        let serverByID = Dictionary(servers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let groupByID = Dictionary(settings.serverGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var plan = RoutingPlan()
+        var addedTags: Set<String> = []
+        var addedBalancers: Set<String> = []
+
+        func ensureServer(_ server: ProxyConfig) -> String {
+            let tag = ProfileTags.server(server.id)
             if addedTags.insert(tag).inserted {
-                outbounds.append(outboundObject(for: srv, tag: tag))
+                plan.outbounds.append(outboundObject(for: server, tag: tag))
             }
             return tag
         }
 
-        for rule in rules {
-            var entry: [String: Any] = ["type": "field"]
-            if !rule.domains.isEmpty { entry["domain"] = rule.domains }
-            if !rule.ips.isEmpty { entry["ip"] = rule.ips }
-            let ports = portMatchers(rule.port)
-            if !ports.isEmpty {
-                entry[rule.direction == .source ? "sourcePort" : "port"] = ports.joined(separator: ",")
-            }
-            guard entry.count > 1 else { continue }
-
+        // A downloaded list can contain independent domain and IP entries.
+        // Hand-written rules instead require every populated field to match.
+        let lists = Set(CommunityListManager.rules(for: settings).map(\.id))
+        for rule in settings.effectiveRoutingRules where rule.enabled {
+            guard var entry = matchers(for: rule) else { continue }
             switch rule.target {
             case .server(let id):
-                guard let srv = serverByID[id] else { continue }
-                entry["outboundTag"] = ensureServer(srv)
-                xrayRules.append(entry)
+                guard let server = serverByID[id] else { continue }
+                entry["outboundTag"] = ensureServer(server)
             case .group(let id):
                 guard let group = groupByID[id] else { continue }
-                let members = group.memberIDs.compactMap { serverByID[$0] }
-                guard !members.isEmpty else { continue }
-                let memberTags = members.map(ensureServer)
-                if memberTags.count == 1 {
-                    entry["outboundTag"] = memberTags[0]
+                let tags = group.memberIDs.compactMap { serverByID[$0] }.map(ensureServer)
+                guard let first = tags.first else { continue }
+                if tags.count == 1 {
+                    entry["outboundTag"] = first
                 } else {
-                    let bTag = ProfileTags.group(group.id)
-                    if addedBalancers.insert(bTag).inserted {
-                        balancers.append([
-                            "tag": bTag,
-                            "selector": memberTags,
-                            "strategy": ["type": balancerStrategy.rawValue]
-                        ])
+                    if addedBalancers.insert(group.tag).inserted {
+                        plan.balancers.append(["tag": group.tag, "selector": tags,
+                                               "strategy": ["type": settings.balancerStrategy.rawValue]])
                     }
-                    entry["balancerTag"] = bTag
+                    entry["balancerTag"] = group.tag
                 }
-                xrayRules.append(entry)
             default:
-                break
+                entry["outboundTag"] = rule.target.tag
             }
+            if lists.contains(rule.id), entry["ip"] != nil, entry["domain"] != nil {
+                plan.rules.append(entry.filter { $0.key != "ip" })
+                entry["domain"] = nil
+            }
+            plan.rules.append(entry)
         }
+        return plan
+    }
 
-        outbounds.append(["tag": "direct", "protocol": "freedom"])
-        outbounds.append(["tag": "block", "protocol": "blackhole"])
-
-        var routing: [String: Any] = ["rules": xrayRules]
-        if !balancers.isEmpty {
-            routing["balancers"] = balancers
+    /// Keep constraints together so a partial match cannot bypass the proxy.
+    static func matchers(for rule: RoutingRule) -> [String: Any]? {
+        guard !rule.invert, rule.ruleSets.isEmpty, rule.clashMode.isEmpty,
+              rule.direction != .source || rule.ips.isEmpty else { return nil }
+        var entry: [String: Any] = [:]
+        if !rule.domains.isEmpty {
+            entry["domain"] = rule.domains.map { $0.contains(":") ? $0 : "domain:" + $0 }
         }
-        return [
-            "outbounds": outbounds,
-            "routing": routing
-        ]
+        if !rule.ips.isEmpty { entry["ip"] = rule.ips }
+        let processes = rule.processNames + rule.processPaths.map { URL(fileURLWithPath: $0).lastPathComponent }
+        if !processes.isEmpty { entry["processName"] = processes }
+        if !rule.network.isEmpty {
+            guard ["tcp", "udp"].contains(rule.network.lowercased()) else { return nil }
+            entry["network"] = rule.network.lowercased()
+        }
+        if !rule.protocols.isEmpty { entry["protocol"] = rule.protocols }
+        if !rule.port.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let ports = portMatchers(rule.port)
+            guard !ports.isEmpty else { return nil }
+            entry[rule.direction == .source ? "sourcePort" : "port"] = ports.joined(separator: ",")
+        }
+        return entry.isEmpty ? nil : entry
     }
 
     /// Converts a single `ProxyConfig` into an `rv-config` native outbound dict.
@@ -175,7 +159,7 @@ enum VeilCoreProfileBuilder {
                     "network": "tcp",
                     "security": "tls",
                     "tlsSettings": [
-                        "serverName": (server.sni?.isEmpty == false ? server.sni! : server.address),
+                        "serverName": (server.sni.flatMap { $0.isEmpty ? nil : $0 } ?? server.address),
                         "alpn": server.alpn ?? ["h3"],
                         "allowInsecure": server.allowInsecure
                     ]
@@ -194,7 +178,7 @@ enum VeilCoreProfileBuilder {
                     "network": "tcp",
                     "security": "tls",
                     "tlsSettings": [
-                        "serverName": (server.sni?.isEmpty == false ? server.sni! : server.address),
+                        "serverName": (server.sni.flatMap { $0.isEmpty ? nil : $0 } ?? server.address),
                         "alpn": server.alpn ?? ["h2", "http/1.1"],
                         "allowInsecure": server.allowInsecure
                     ]
@@ -221,7 +205,7 @@ enum VeilCoreProfileBuilder {
                 "hysteriaSettings": ["version": 2, "auth": server.password ?? ""],
                 "security": "tls",
                 "tlsSettings": [
-                    "serverName": (server.sni?.isEmpty == false ? server.sni! : server.address),
+                    "serverName": (server.sni.flatMap { $0.isEmpty ? nil : $0 } ?? server.address),
                     "alpn": server.alpn ?? ["h3"],
                     "allowInsecure": server.allowInsecure
                 ]
@@ -267,16 +251,21 @@ enum VeilCoreProfileBuilder {
         if !candidates.contains(where: { $0.id == active.id }) {
             candidates.append(active)
         }
+        let plan = routingPlan(settings, servers: candidates)
         for candidate in candidates {
             let tag = ProfileTags.server(candidate.id)
-            profiles[tag] = singleProfileObject(for: candidate,
-                                                balancerStrategy: settings.balancerStrategy,
-                                                extraServers: allServers,
-                                                groups: settings.serverGroups,
-                                                rules: settings.effectiveRoutingRules)
+            if plan.outbounds.isEmpty {
+                profiles[tag] = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy)
+            } else {
+                let outbounds = [outboundObject(for: candidate, tag: "proxy")] + plan.outbounds
+                    + [["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]]
+                profiles[tag] = [
+                    "outbounds": outbounds,
+                    "routing": ["rules": [], "balancers": plan.balancers]
+                ]
+            }
         }
 
-        let userRules = mihomoRules(from: settings.effectiveRoutingRules)
         var dnsServers: [String] = []
         var fakeDns = settings.dns.enabled && settings.dns.fakeIPEnabled
         if settings.dns.enabled {
@@ -309,7 +298,7 @@ enum VeilCoreProfileBuilder {
 
         let options: [String: Any] = [
             "routingMode": "custom",
-            "userRules": userRules,
+            "routingRules": plan.rules,
             "dns": dnsServers,
             "fakeDns": fakeDns,
             "ipv4Only": false,
@@ -372,70 +361,6 @@ enum VeilCoreProfileBuilder {
         }
     }
 
-    /// Translates Veil's `RoutingRule` list into mihomo rule syntax for `rv-rules`.
-    static func mihomoRules(from rules: [RoutingRule]) -> String {
-        var lines: [String] = []
-        for rule in rules where rule.enabled {
-            let target: String
-            switch rule.target {
-            case .direct: target = "DIRECT"
-            case .block:  target = "REJECT"
-            default:      target = "PROXY"
-            }
-
-            for proc in rule.processNames {
-                let name = proc.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty {
-                    lines.append("PROCESS-NAME,\(name),\(target)")
-                }
-            }
-            for path in rule.processPaths {
-                let name = URL(fileURLWithPath: path).lastPathComponent
-                if !name.isEmpty {
-                    lines.append("PROCESS-NAME,\(name),\(target)")
-                }
-            }
-            for rawDomain in rule.domains {
-                let d = rawDomain.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !d.isEmpty else { continue }
-                if let rest = d.stripPrefix("full:") {
-                    lines.append("DOMAIN,\(rest),\(target)")
-                } else if let rest = d.stripPrefix("domain:") {
-                    lines.append("DOMAIN-SUFFIX,\(rest),\(target)")
-                } else if let rest = d.stripPrefix("keyword:") {
-                    lines.append("DOMAIN-KEYWORD,\(rest),\(target)")
-                } else if let rest = d.stripPrefix("geosite:") {
-                    lines.append("GEOSITE,\(rest),\(target)")
-                } else if !d.hasPrefix("regexp:") {
-                    lines.append("DOMAIN-SUFFIX,\(d),\(target)")
-                }
-            }
-            for rawIP in rule.ips {
-                let ip = rawIP.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !ip.isEmpty else { continue }
-                if let rest = ip.stripPrefix("geoip:") {
-                    lines.append("GEOIP,\(rest),\(target)")
-                } else if ip.contains("/") {
-                    let kind = ip.contains(":") ? "IP-CIDR6" : "IP-CIDR"
-                    lines.append("\(kind),\(ip),\(target),no-resolve")
-                } else if ip.contains(":") {
-                    lines.append("IP-CIDR6,\(ip)/128,\(target),no-resolve")
-                } else {
-                    lines.append("IP-CIDR,\(ip)/32,\(target),no-resolve")
-                }
-            }
-            if rule.domains.isEmpty && rule.ips.isEmpty && rule.processNames.isEmpty && rule.processPaths.isEmpty {
-                // Source-port matching is unavailable in the current core. Keep
-                // the direction explicit so it cannot match destination ports.
-                let kind = rule.direction == .source ? "SRC-PORT" : "DST-PORT"
-                for port in portMatchers(rule.port) {
-                    lines.append("\(kind),\(port),\(target)")
-                }
-            }
-        }
-        return lines.joined(separator: "\n")
-    }
-
     /// Builds a `veil-core ping -c` JSON payload for parallel real-delay probing.
     static func pingRequestData(items: [(id: String, node: ProxyConfig)],
                                 url: URL,
@@ -454,13 +379,6 @@ enum VeilCoreProfileBuilder {
             "items": encodedItems
         ]
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-    }
-}
-
-private extension String {
-    func stripPrefix(_ prefix: String) -> String? {
-        guard hasPrefix(prefix) else { return nil }
-        return String(dropFirst(prefix.count))
     }
 }
 #endif

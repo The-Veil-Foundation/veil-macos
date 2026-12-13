@@ -3,6 +3,7 @@ import Foundation
 /// A bounded window into the append-only core log. The helper also changes
 /// the generation on in-place truncation, which leaves the inode unchanged.
 public struct CoreLogSnapshot: Codable, Sendable {
+    /// Byte position within one generation of the helper log.
     public struct Cursor: Codable, Equatable, Sendable {
         public let file: String
         public let offset: UInt64

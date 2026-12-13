@@ -562,3 +562,4 @@
 "Some links or device IDs are stored locally outside Keychain." = "Einige Links oder Geräte-IDs sind lokal außerhalb des Schlüsselbunds gespeichert.";
 "Local file" = "Lokale Datei";
 "This node needs an address and a port between 1 and 65535." = "Gib eine Adresse und einen Port zwischen 1 und 65535 für diesen Knoten ein.";
+"The routing core failed to start." = "Der Routing-Kern konnte nicht gestartet werden.";

@@ -55,14 +55,14 @@ final class TrafficMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.txPerSec, 1_024, accuracy: 0.01)
     }
 
-    func testRunDisconnectedResetsRatesToZero() async {
+    func testDisconnectResetsRatesToZero() {
         let monitor = TrafficMonitor()
         monitor.record(
             previous: .init(rx: 0, tx: 0),
             current: .init(rx: 10_000, tx: 5_000),
             elapsedSeconds: 1.0
         )
-        await monitor.run(whileConnected: false)
+        monitor.reset()
         XCTAssertEqual(monitor.rxPerSec, 0)
         XCTAssertEqual(monitor.txPerSec, 0)
     }
@@ -86,7 +86,7 @@ final class TrafficMonitorTests: XCTestCase {
         }
 
         let task = Task {
-            await monitor.run(whileConnected: true)
+            await monitor.run()
         }
         try? await Task.sleep(for: .milliseconds(350))
         task.cancel()

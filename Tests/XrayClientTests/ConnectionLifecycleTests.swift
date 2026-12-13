@@ -203,6 +203,43 @@ final class ConnectionLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedClearSnapshotDiscardsUnreadHistoryAfterRecovery() async throws {
+        let contents = OSAllocatedUnfairLock<String?>(initialState: "seen\n")
+        let recovered = expectation(description: "Helper recovered")
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in }, stop: {}, log: {
+                let text = contents.withLock { $0 }
+                if text == "seen\nunread\n" { recovered.fulfill() }
+                return text
+            }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        manager.setLogVisible(true)
+        defer { manager.setLogVisible(false); manager.disconnect() }
+        manager.connect(to: server("Logs"))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("seen"), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("seen"))
+        manager.setLogVisible(false)
+        contents.withLock { $0 = nil }
+        manager.clearLogs()
+        await ConnectionManager.onTransport {}
+        contents.withLock { $0 = "seen\nunread\n" }
+        manager.setLogVisible(true)
+        await fulfillment(of: [recovered], timeout: 3)
+        contents.withLock { $0 = "seen\nunread\nfresh\n" }
+        let resumed = ContinuousClock.now.advanced(by: .seconds(4))
+        while !manager.logs.contains("fresh"), ContinuousClock.now < resumed {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("fresh"))
+        XCTAssertFalse(manager.logs.contains("unread"))
+    }
+
+    @MainActor
     func testFailedRestartOnlyShowsNewCoreOutput() async {
         let contents = OSAllocatedUnfairLock(initialState: "cleared\n")
         let manager = ConnectionManager(nativeCore: .init(

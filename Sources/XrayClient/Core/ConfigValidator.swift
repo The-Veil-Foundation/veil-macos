@@ -22,7 +22,7 @@ enum ConfigValidator {
         return await checkProfile(profile)
     }
 
-    /// Veil Core 0.1.0 has no check command. Load the profile without a TUN
+    /// Veil Core has no check command. Load the profile without a TUN
     /// or proxy listeners. Its authenticated loopback API only starts after
     /// the engine has successfully built the active profile.
     static func checkProfile(_ profile: [String: Any]) async -> Outcome {

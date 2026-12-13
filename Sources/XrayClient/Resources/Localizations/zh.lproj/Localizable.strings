@@ -562,3 +562,4 @@
 "Some links or device IDs are stored locally outside Keychain." = "部分链接或设备 ID 保存在本机钥匙串之外。";
 "Local file" = "本地文件";
 "This node needs an address and a port between 1 and 65535." = "请为此节点填写地址以及 1 到 65535 之间的端口号。";
+"The routing core failed to start." = "路由核心启动失败。";

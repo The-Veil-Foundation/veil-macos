@@ -562,3 +562,4 @@
 "Some links or device IDs are stored locally outside Keychain." = "Algunos enlaces o ID de dispositivo se guardan localmente fuera del llavero.";
 "Local file" = "Archivo local";
 "This node needs an address and a port between 1 and 65535." = "Indica la dirección del nodo y un puerto entre 1 y 65535.";
+"The routing core failed to start." = "No se pudo iniciar el núcleo de enrutamiento.";
