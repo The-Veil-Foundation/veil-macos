@@ -97,6 +97,8 @@ if [ -f "${ROOT}/Resources/Assets.car" ]; then
   <key>CFBundleIconName</key><string>AppIcon</string>"
 fi
 
+GIT_COMMIT="$(git rev-parse --short=8 HEAD 2>/dev/null || echo "${VERSION}")"
+
 # Info.plist (LSUIElement=false so it shows in the Dock with a window)
 cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -108,6 +110,7 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>dev.local.veil</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>VeilGitCommit</key><string>${GIT_COMMIT}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>${APP_NAME}</string>
 ${ICON_LINE}

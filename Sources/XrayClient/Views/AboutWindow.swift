@@ -9,7 +9,9 @@ struct AboutWindow: View {
     @State private var copiedVersion = false
 
     private var build: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "—"
+        (Bundle.main.infoDictionary?["VeilGitCommit"] as? String)
+            ?? (Bundle.main.infoDictionary?["CFBundleVersion"] as? String)
+            ?? "—"
     }
 
     private var versionString: String {

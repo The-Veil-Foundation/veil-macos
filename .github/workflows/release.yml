@@ -75,11 +75,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
-      - name: Fetch core binaries
-        run: |
-          Scripts/fetch-xray.sh
-          Scripts/fetch-singbox.sh
-          Scripts/fetch-tun2socks.sh
+      - name: Fetch veil-core binary
+        run: Scripts/fetch-veil-core.sh
 
       - name: Build & test
         run: |
@@ -131,13 +128,10 @@ jobs:
       - name: Select Xcode 26.5 (Swift 6.3.2)
         run: sudo xcode-select -s /Applications/Xcode_26.5.app
 
-      - name: Fetch core binaries (x86_64)
+      - name: Fetch veil-core binary (x86_64)
         env:
           TARGET_ARCH: x86_64
-        run: |
-          Scripts/fetch-xray.sh
-          Scripts/fetch-singbox.sh
-          Scripts/fetch-tun2socks.sh
+        run: Scripts/fetch-veil-core.sh
 
       - name: Build & package Veil.app (x86_64)
         run: Scripts/package-app.sh "${{ needs.release.outputs.version }}" x86_64
