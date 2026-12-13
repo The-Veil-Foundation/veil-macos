@@ -62,6 +62,7 @@ struct XrayClientApp: App {
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
 
         Window(loc("Software Update"), id: WindowID.update) {

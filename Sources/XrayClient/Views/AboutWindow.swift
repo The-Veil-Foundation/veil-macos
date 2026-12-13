@@ -1,14 +1,14 @@
 import SwiftUI
 import AppKit
 
-/// The About box. Replaces the standard AppKit panel so the version, bundled
-/// cores and links sit in one compact window matching the rest of the app.
+/// Compact macOS About window styled like the standard native About panel:
+/// seamless transparent titlebar, close-only traffic lights, centered icon,
+/// version, core info, and subtle links.
 struct AboutWindow: View {
     @Environment(Loc.self) private var loc
 
     @State private var copiedVersion = false
-    @State private var singBoxVersion: String?
-    @State private var xrayVersion: String?
+    @State private var veilCoreVersion: String?
 
     private var build: String {
         (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "—"
@@ -19,117 +19,76 @@ struct AboutWindow: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 8) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable()
-                    .frame(width: 80, height: 80)
-                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        VStack(spacing: 10) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .frame(width: 72, height: 72)
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
 
-                Text(verbatim: "Veil")
-                    .font(.title2.weight(.semibold))
+            Text(verbatim: "Veil")
+                .font(.title2.weight(.bold))
+                .padding(.top, 2)
 
-                Button(action: copyVersion) {
-                    HStack(spacing: 5) {
-                        Text(verbatim: "\(loc("Version")) \(versionString)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        Image(systemName: copiedVersion ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(copiedVersion ? Color.green : Color.secondary.opacity(0.75))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                    )
-                }
-                .buttonStyle(.plain)
-                .help(copiedVersion ? loc("Copied") : loc("Copy"))
-            }
-
-            if singBoxVersion != nil || xrayVersion != nil {
-                VStack(spacing: 0) {
-                    if let singBoxVersion {
-                        infoRow("sing-box", value: singBoxVersion)
-                    }
-                    if singBoxVersion != nil && xrayVersion != nil {
-                        Divider().opacity(0.35).padding(.horizontal, 12)
-                    }
-                    if let xrayVersion {
-                        infoRow("Xray-core", value: xrayVersion)
+            Button(action: copyVersion) {
+                HStack(spacing: 4) {
+                    Text(verbatim: "\(loc("Version")) \(versionString)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    if copiedVersion {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.green)
                     }
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(0.035))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                )
             }
+            .buttonStyle(.plain)
+            .help(copiedVersion ? loc("Copied") : loc("Copy"))
 
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                spacing: 8
-            ) {
-                AboutLinkTile(
-                    title: loc("GitHub"),
-                    icon: "chevron.left.forwardslash.chevron.right",
-                    url: "https://github.com/\(UpdateChecker.repository)"
-                )
-                AboutLinkTile(
-                    title: loc("Changelog"),
-                    icon: "doc.text",
-                    url: "https://github.com/\(UpdateChecker.repository)/blob/main/CHANGELOG.md"
-                )
-                AboutLinkTile(
-                    title: loc("Report an issue"),
-                    icon: "ladybug",
-                    url: "https://github.com/\(UpdateChecker.repository)/issues"
-                )
-                AboutLinkTile(
-                    title: loc("Donate"),
-                    icon: "heart",
-                    url: "https://github.com/\(UpdateChecker.repository)/blob/main/README.md#why-there-is-no-ios-build-to-download-yet"
-                )
+            Text(verbatim: coreCredits)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+
+            HStack(spacing: 6) {
+                compactLink(loc("GitHub"), url: "https://github.com/\(UpdateChecker.repository)")
+                dot
+                compactLink(loc("Changelog"), url: "https://github.com/\(UpdateChecker.repository)/blob/main/CHANGELOG.md")
+                dot
+                compactLink(loc("Issues"), url: "https://github.com/\(UpdateChecker.repository)/issues")
+                dot
+                compactLink(loc("Donate"), url: "https://github.com/\(UpdateChecker.repository)/blob/main/README.md#why-there-is-no-ios-build-to-download-yet")
             }
-
-            Text(verbatim: "AGPLv3 · Xray-core · sing-box")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .padding(.top, 4)
         }
-        .padding(20)
-        .frame(width: 360)
+        .padding(.top, 28)
+        .padding(.bottom, 22)
+        .padding(.horizontal, 28)
+        .frame(width: 300)
         .fixedSize(horizontal: false, vertical: true)
+        .background(AboutWindowChrome())
         .task {
-            let versions = await Task.detached(priority: .utility) {
-                (
-                    CoreBinary.locate(for: .singbox).flatMap { CoreBinary.version(at: $0) },
-                    CoreBinary.locate(for: .xray).flatMap { CoreBinary.version(at: $0) }
-                )
+            veilCoreVersion = await Task.detached(priority: .utility) {
+                CoreBinary.locate("veil-core").flatMap { CoreBinary.version(at: $0) }
             }.value
-            singBoxVersion = versions.0
-            xrayVersion = versions.1
         }
     }
 
-    private func infoRow(_ label: String, value: String) -> some View {
-        HStack {
-            Text(verbatim: label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(verbatim: value)
-                .font(.caption.monospaced())
-                .foregroundStyle(.primary.opacity(0.85))
-                .textSelection(.enabled)
+    private var coreCredits: String {
+        if let v = veilCoreVersion {
+            return "AGPLv3 · veil-core \(v)"
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        return "AGPLv3 · veil-core"
+    }
+
+    private var dot: some View {
+        Text(verbatim: "·").foregroundStyle(.quaternary)
+    }
+
+    private func compactLink(_ title: String, url: String) -> some View {
+        Link(title, destination: URL(string: url)!)
+            .foregroundStyle(.secondary)
     }
 
     private func copyVersion() {
@@ -143,42 +102,27 @@ struct AboutWindow: View {
     }
 }
 
-private struct AboutLinkTile: View {
-    let title: String
-    let icon: String
-    let url: String
+/// Configures the hosting NSWindow to match the standard macOS About panel:
+/// transparent frameless titlebar, close-only traffic lights, draggable body.
+private struct AboutWindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { configure(view.window) }
+        return view
+    }
 
-    @State private var isHovered = false
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { configure(nsView.window) }
+    }
 
-    var body: some View {
-        Link(destination: URL(string: url)!) {
-            HStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Text(title)
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(isHovered ? 0.08 : 0.04))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(isHovered ? 0.14 : 0.08), lineWidth: 0.5)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+    private func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.styleMask.remove([.miniaturizable, .resizable])
+        window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.isMovableByWindowBackground = true
     }
 }
