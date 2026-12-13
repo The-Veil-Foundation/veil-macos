@@ -235,7 +235,14 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// once: the check walks the whole document, and a large profile made that
     /// walk a visible part of every server switch.
     private func launchSanitizedCore(_ sanitized: Data) -> String? {
-        let binary = VeilHelperInfo.singBoxPath
+        let isVeilCore: Bool = {
+            guard let obj = try? JSONSerialization.jsonObject(with: sanitized) as? [String: Any] else {
+                return false
+            }
+            return CoreConfigGuard.isVeilCoreConfig(obj)
+        }()
+
+        let binary = isVeilCore ? VeilHelperInfo.veilCorePath : VeilHelperInfo.singBoxPath
         guard FileManager.default.isExecutableFile(atPath: binary) else {
             return "The routing core is not installed alongside the helper. Reinstall it in Settings."
         }
@@ -249,11 +256,18 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
-        process.arguments = [
-            "run",
-            "-c", VeilHelperInfo.coreConfigPath,
-            "-D", VeilHelperInfo.coreWorkingDirectory
-        ]
+        if isVeilCore {
+            process.arguments = [
+                "run",
+                "-c", VeilHelperInfo.coreConfigPath
+            ]
+        } else {
+            process.arguments = [
+                "run",
+                "-c", VeilHelperInfo.coreConfigPath,
+                "-D", VeilHelperInfo.coreWorkingDirectory
+            ]
+        }
         attachLog(VeilHelperInfo.coreLogPath, to: process)
         let devicesBefore = NetworkOps.tunnelDevices()
         do {

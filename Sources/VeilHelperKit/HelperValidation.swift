@@ -123,12 +123,22 @@ public enum CoreConfigGuard {
     /// A configuration bigger than this is a bug, not a profile.
     public static let maxConfigBytes = 4 * 1024 * 1024
 
-    /// Sections the core is allowed to have. Anything else is refused rather
-    /// than passed through, so a new upstream section cannot arrive unnoticed.
+    /// Sections the sing-box core is allowed to have.
     public static let allowedSections: Set<String> = [
         "log", "dns", "inbounds", "outbounds", "endpoints", "route",
         "experimental", "ntp", "certificate"
     ]
+
+    /// Sections the veil-core (Rust) runner is allowed to have.
+    public static let allowedVeilCoreSections: Set<String> = [
+        "log_level", "socks_port", "http_port", "tun", "control",
+        "active", "profiles", "options", "geo_dir"
+    ]
+
+    /// Returns true when a parsed JSON config targets `veil-core` rather than `sing-box`.
+    public static func isVeilCoreConfig(_ config: [String: Any]) -> Bool {
+        config["profiles"] is [String: Any] && config["active"] is String
+    }
 
     /// Keys whose value is a filesystem path or a download destination. None of
     /// them have a legitimate use in a config the helper runs as root.
@@ -158,10 +168,36 @@ public enum CoreConfigGuard {
         guard var config = parsed as? [String: Any] else {
             throw GuardError.notAnObject
         }
-        for key in config.keys where !allowedSections.contains(key) {
+        let veilCore = isVeilCoreConfig(config)
+        let allowed = veilCore ? allowedVeilCoreSections : allowedSections
+        for key in config.keys where !allowed.contains(key) {
             throw GuardError.unknownSection(key)
         }
         try reject(config)
+
+        if veilCore {
+            if let control = config["control"] as? [String: Any],
+               let listen = control["listen"] as? String,
+               !listen.isEmpty,
+               !isLoopbackEndpoint(listen) {
+                throw GuardError.remoteController(listen)
+            }
+            if let geoDir = config["geo_dir"] as? String, !geoDir.isEmpty {
+                let normalized = (geoDir as NSString).standardizingPath
+                if !normalized.hasPrefix("/")
+                    || geoDir.contains("..")
+                    || !normalized.hasSuffix("/XrayClient/geo") {
+                    config.removeValue(forKey: "geo_dir")
+                } else {
+                    config["geo_dir"] = normalized
+                }
+            }
+            guard let encoded = try? JSONSerialization.data(withJSONObject: config,
+                                                            options: [.sortedKeys]) else {
+                throw GuardError.encodingFailed
+            }
+            return encoded
+        }
 
         // The core's stdout is already captured into a root-owned log, so it
         // must not also be told to open a file of its own.

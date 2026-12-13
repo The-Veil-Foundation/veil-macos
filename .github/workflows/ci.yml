@@ -36,11 +36,8 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
-      - name: Fetch core binaries
-        run: |
-          Scripts/fetch-xray.sh
-          Scripts/fetch-singbox.sh
-          Scripts/fetch-tun2socks.sh
+      - name: Fetch veil-core binary
+        run: Scripts/fetch-veil-core.sh
 
       - name: Build
         env:

@@ -8,9 +8,8 @@ public enum VeilHelperInfo {
 
     /// Bumped whenever the protocol changes. The app refuses to talk to a
     /// helper that does not match and asks the user to reinstall it.
-    // The helper installs its own copy of sing-box. Refresh that payload
-    // with the app so native TUN uses the updated REALITY client too.
-    public static let protocolVersion = 8
+    // The helper installs its own copy of veil-core (sing-box removed).
+    public static let protocolVersion = 10
 
     /// Root-owned directory holding the helper, `tun2socks`, the pinned client
     /// requirement and the tunnel state. Nothing here is writable by the user,
@@ -30,6 +29,9 @@ public enum VeilHelperInfo {
     /// directory, not the one in the app bundle: root must not execute a
     /// binary the user can replace.
     public static var singBoxPath: String { installDirectory + "/sing-box" }
+
+    /// Unified Rust routing core (veil-core, based on ryNet core).
+    public static var veilCorePath: String { installDirectory + "/veil-core" }
 
     /// Where the helper writes the configuration it was handed. The app sends
     /// bytes, never a path, so there is nothing for a caller to redirect.

@@ -64,14 +64,11 @@ HELPER_DIR="${APP_DIR}/Contents/Library/VeilHelper"
 mkdir -p "${HELPER_DIR}"
 cp "${BIN_PATH}/VeilHelper" "${HELPER_DIR}/VeilHelper"
 stamp_sdk_version "${HELPER_DIR}/VeilHelper"
-if [ -f "${ROOT}/Sources/XrayClient/Resources/tun2socks" ]; then
-  cp "${ROOT}/Sources/XrayClient/Resources/tun2socks" "${HELPER_DIR}/tun2socks"
-fi
 # The routing core runs as root when the native TUN inbound is used, so the
 # helper gets its own copy: root must not execute a binary inside a bundle the
 # user can write to.
-if [ -f "${ROOT}/Sources/XrayClient/Resources/sing-box" ]; then
-  cp "${ROOT}/Sources/XrayClient/Resources/sing-box" "${HELPER_DIR}/sing-box"
+if [ -f "${ROOT}/Sources/XrayClient/Resources/veil-core" ]; then
+  cp "${ROOT}/Sources/XrayClient/Resources/veil-core" "${HELPER_DIR}/veil-core"
 fi
 cp "${ROOT}/Scripts/install-daemon.sh" "${HELPER_DIR}/install-daemon.sh"
 cp "${ROOT}/Scripts/uninstall-daemon.sh" "${HELPER_DIR}/uninstall-daemon.sh"
@@ -90,6 +87,8 @@ if [ -f "${ROOT}/Resources/Assets.car" ]; then
   <key>CFBundleIconName</key><string>AppIcon</string>"
 fi
 
+GIT_COMMIT="$(git rev-parse --short=8 HEAD 2>/dev/null || echo "${VERSION}")"
+
 # Info.plist (LSUIElement=false so it shows in the Dock with a window)
 cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -101,6 +100,7 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>dev.local.veil</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>VeilGitCommit</key><string>${GIT_COMMIT}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>${APP_NAME}</string>
 ${ICON_LINE}

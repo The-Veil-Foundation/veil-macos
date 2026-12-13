@@ -43,7 +43,18 @@ enum ProxyProbe {
         let counts = Dictionary(items.map { ($0.parentID, 1) }, uniquingKeysWith: +)
         var aggregator = BalancerProbeAggregator(counts: counts)
 
-        let byEngine = Dictionary(grouping: items) { $0.node.engine }
+        var remaining = items
+        if let veilCore = CoreBinary.locate("veil-core") {
+            let supported = items.filter { VeilCoreProfileBuilder.supports($0.node) }
+            remaining = items.filter { !VeilCoreProfileBuilder.supports($0.node) }
+            if !supported.isEmpty {
+                await measureWithVeilCore(supported, binary: veilCore,
+                                          request: request, concurrency: concurrency,
+                                          aggregator: &aggregator, report: report)
+            }
+        }
+
+        let byEngine = Dictionary(grouping: remaining) { $0.node.engine }
         for (engine, engineItems) in byEngine {
             guard let binary = CoreBinary.locate(for: engine) else {
                 var failed: [UUID: Int?] = [:]
@@ -64,6 +75,68 @@ enum ProxyProbe {
                                    aggregator: &aggregator, report: report)
             }
         }
+    }
+
+    private static func measureWithVeilCore(_ items: [(parentID: UUID, node: ProxyConfig)],
+                                            binary: URL,
+                                            request: Request,
+                                            concurrency: Int,
+                                            aggregator: inout BalancerProbeAggregator,
+                                            report: @escaping @Sendable ([UUID: Int?]) async -> Void) async {
+        // Key each item by its index so duplicate parentIDs (balancer members)
+        // stay distinct and aggregate cleanly back onto parentID.
+        let keyed = items.enumerated().map { (id: String($0.offset), node: $0.element.node) }
+        guard let payload = try? VeilCoreProfileBuilder.pingRequestData(
+            items: keyed, url: request.url, timeout: request.timeout, concurrency: concurrency)
+        else { return }
+
+        let cfgURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("veil-ping-\(UUID().uuidString).json")
+        guard FileManager.default.createFile(atPath: cfgURL.path, contents: payload,
+                                             attributes: [.posixPermissions: 0o600]) else { return }
+        defer { try? FileManager.default.removeItem(at: cfgURL) }
+
+        let output: Data = await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                let pipe = Pipe()
+                proc.executableURL = binary
+                proc.arguments = ["ping", "-c", cfgURL.path]
+                proc.standardOutput = pipe
+                proc.standardError = FileHandle.nullDevice
+                do {
+                    try proc.run()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    proc.waitUntilExit()
+                    cont.resume(returning: data)
+                } catch {
+                    cont.resume(returning: Data())
+                }
+            }
+        }
+
+        var seen = Set<Int>()
+        var batch: [UUID: Int?] = [:]
+        if let text = String(data: output, encoding: .utf8) {
+            for line in text.split(whereSeparator: \.isNewline) {
+                guard let lineData = line.data(using: .utf8),
+                      let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+                      let idStr = obj["id"] as? String,
+                      let idx = Int(idStr),
+                      items.indices.contains(idx) else { continue }
+                seen.insert(idx)
+                let ms = obj["ms"] as? Int
+                if let update = aggregator.record(parentID: items[idx].parentID, latency: ms) {
+                    batch[items[idx].parentID] = update
+                }
+            }
+        }
+        for idx in items.indices where !seen.contains(idx) {
+            if let update = aggregator.record(parentID: items[idx].parentID, latency: nil) {
+                batch[items[idx].parentID] = update
+            }
+        }
+        if !batch.isEmpty { await report(batch) }
     }
 
     private static func measureChunk(_ items: [(parentID: UUID, node: ProxyConfig)],
