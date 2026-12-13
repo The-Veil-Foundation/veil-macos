@@ -551,3 +551,13 @@
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
 "Show country filter chips" = "إظهار شرائح تصفية الدول";
 "Shows parsed countries as filter chips above the server list." = "يعرض الدول التي تم التعرف عليها كشرائح تصفية فوق قائمة الخوادم.";
+"The provider receives your Mac model, OS version and User-Agent." = "يتلقى المزوّد طراز Mac وإصدار النظام وبيانات User-Agent.";
+"Use a separate ID for this subscription" = "استخدام معرّف منفصل لهذا الاشتراك";
+"The current device ID will be sent." = "سيتم إرسال معرّف الجهاز الحالي.";
+"No device ID will be sent." = "لن يتم إرسال معرّف الجهاز.";
+"The subscription changed. Try again." = "تغيّر الاشتراك. حاول مرة أخرى.";
+"Approve in Login Items…" = "السماح في عناصر الدخول…";
+"Could not change the login item." = "تعذّر تغيير عنصر الدخول.";
+"Individual subscription settings take precedence." = "تكون الأولوية لإعدادات كل اشتراك.";
+"Some links or device IDs are stored locally outside Keychain." = "تُحفظ بعض الروابط أو معرّفات الأجهزة محليًا خارج سلسلة المفاتيح.";
+"Local file" = "ملف محلي";

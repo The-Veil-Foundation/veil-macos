@@ -21,43 +21,50 @@ enum Diagnostics {
     /// Snapshot of host-level macOS probes so `Diagnostics.report` can be
     /// exercised deterministically in tests without touching XPC or binaries.
     struct HostSnapshot: Sendable {
-        var singBoxVersion: String?
-        var xrayVersion: String?
-        var helperSingBoxVersion: String?
+        var helperVeilCoreVersion: String?
         var helperInstalled: Bool
         var helperProtocol: Int?
         var tunnelUp: Bool
         var nativeCoreRunning: Bool
         var nativeCoreLog: String?
         var physicalInterface: String?
+        var veilCoreVersion: String?
+        var keychainAvailable: Bool = false
 
         static func live() -> HostSnapshot {
             let coreStatus = PrivilegedHelper.isInstalled
                 ? TunManager.nativeCoreStatus
                 : (running: false, log: nil)
-            let helperCoreURL = URL(fileURLWithPath: VeilHelperInfo.singBoxPath)
+            let helperCoreURL = URL(fileURLWithPath: VeilHelperInfo.veilCorePath)
             let helperCoreVer = FileManager.default.isExecutableFile(atPath: helperCoreURL.path)
                 ? CoreBinary.version(at: helperCoreURL)
                 : nil
             return HostSnapshot(
-                singBoxVersion: CoreBinary.locate(for: .singbox).flatMap { CoreBinary.version(at: $0) },
-                xrayVersion: CoreBinary.locate(for: .xray).flatMap { CoreBinary.version(at: $0) },
-                helperSingBoxVersion: helperCoreVer,
+                helperVeilCoreVersion: helperCoreVer,
                 helperInstalled: PrivilegedHelper.isInstalled,
                 helperProtocol: PrivilegedHelper.installedVersion,
                 tunnelUp: PrivilegedHelper.tunnelIsUp,
                 nativeCoreRunning: coreStatus.running,
                 nativeCoreLog: coreStatus.log,
-                physicalInterface: PhysicalInterface.current()?.name
+                physicalInterface: PhysicalInterface.current()?.name,
+                veilCoreVersion: CoreBinary.locate("veil-core").flatMap { CoreBinary.version(at: $0) },
+                keychainAvailable: Keychain.isAvailable
             )
         }
+    }
+
+    static func collect(store: ServerStore, connection: ConnectionManager) async -> String {
+        let host = await Task.detached(priority: .utility) { HostSnapshot.live() }.value
+        // Read the UI buffer only after collecting host data. A clear during
+        // collection must invalidate both copies of the old log.
+        return report(store: store, connection: connection, logText: connection.logs, host: host)
     }
 
     static func report(store: ServerStore,
                        connection: ConnectionManager? = nil,
                        logText: String = "",
-                       host: HostSnapshot? = nil) -> String {
-        render(store: store, connection: connection, logText: logText, host: host ?? .live())
+                       host: HostSnapshot) -> String {
+        render(store: store, connection: connection, logText: logText, host: host)
     }
     #else
     static func report(store: ServerStore, logText: String = "") -> String {
@@ -81,14 +88,10 @@ enum Diagnostics {
         lines.append("os: \(DeviceInfo.osName) \(DeviceInfo.osVersion)")
         lines.append("model: \(DeviceInfo.model)")
         lines.append("hwid: \(Redaction.fingerprint(DeviceID.hwid))")
-        lines.append("keychain: \(Keychain.isAvailable ? "available" : "unavailable")")
-        if let vc = CoreBinary.locate("veil-core").flatMap({ CoreBinary.version(at: $0) }) {
-            lines.append("veil-core: \(vc)")
-        }
-        lines.append("sing-box: \(host.singBoxVersion ?? "missing")")
-        lines.append("xray: \(host.xrayVersion ?? "missing")")
-        if let helperCore = host.helperSingBoxVersion {
-            lines.append("helper sing-box: \(helperCore)")
+        lines.append("keychain: \(host.keychainAvailable ? "available" : "unavailable")")
+        lines.append("veil-core: \(host.veilCoreVersion ?? "unavailable")")
+        if host.helperInstalled {
+            lines.append("helper veil-core: \(host.helperVeilCoreVersion ?? "unavailable")")
         }
         lines.append("")
 
@@ -147,7 +150,9 @@ enum Diagnostics {
             lines.append(Redaction.text(trimmedAppLog, knownSecrets: secrets))
             lines.append("")
         }
-        if let rawCoreLog = host.nativeCoreLog {
+        // The helper tail is independent of the UI buffer. Once cleared,
+        // export only new lines collected through the window's cursor.
+        if (connection?.logClearGeneration ?? 0) == 0, let rawCoreLog = host.nativeCoreLog {
             let cleanedCoreLog = tailLines(ConnectionManager.withoutANSI(rawCoreLog), maxLines: maxLogLines)
             if !cleanedCoreLog.isEmpty && !trimmedAppLog.contains(cleanedCoreLog) {
                 lines.append("## Native core log (redacted)")

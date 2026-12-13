@@ -20,11 +20,13 @@ struct CameraScannerView: NSViewRepresentable {
     func updateNSView(_ nsView: ScannerNSView, context: Context) {}
 
     static func dismantleNSView(_ nsView: ScannerNSView, coordinator: Coordinator) {
+        coordinator.active = false
         nsView.stop()
     }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         private nonisolated(unsafe) let onScan: (String) -> Void
+        var active = true
         private var lastScan: String?
         private var lastScanTime: Date = .distantPast
 
@@ -34,6 +36,7 @@ struct CameraScannerView: NSViewRepresentable {
                             didOutput metadataObjects: [AVMetadataObject],
                             from connection: AVCaptureConnection) {
             // Delegate is set to .main queue, so we're already on the main thread.
+            guard active else { return }
             for obj in metadataObjects {
                 if let qr = obj as? AVMetadataMachineReadableCodeObject,
                    qr.type == .qr, let value = qr.stringValue, !value.isEmpty {
@@ -53,7 +56,8 @@ struct CameraScannerView: NSViewRepresentable {
 /// Hosts the AVCaptureVideoPreviewLayer and owns the capture session.
 final class ScannerNSView: NSView {
     weak var coordinator: CameraScannerView.Coordinator?
-    private let session = AVCaptureSession()
+    private let capture = ScannerCapture()
+    private var startTask: Task<Void, Never>?
     private var preview: AVCaptureVideoPreviewLayer?
     private var statusLayer: CATextLayer?
     private var flashLayer: CALayer?
@@ -99,80 +103,35 @@ final class ScannerNSView: NSView {
     }
 
     private func setStatus(_ status: Status) {
-        DispatchQueue.main.async { [weak self] in
-            self?.statusLayer?.string = status.rawValue
-            self?.statusLayer?.isHidden = status == .running
-        }
+        statusLayer?.string = status.rawValue
+        statusLayer?.isHidden = status == .running
     }
 
     // MARK: - Camera lifecycle
 
     func start() {
         setStatus(.starting)
-        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-            guard let self else { return }
-            guard granted else {
-                Task { @MainActor in self.setStatus(.denied) }
-                return
-            }
-            Task { @MainActor in self.configure() }
+        startTask = Task { [weak self] in
+            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            guard !Task.isCancelled, let self else { return }
+            guard granted else { setStatus(.denied); return }
+            let preview = capture.makePreview(delegate: coordinator)
+            preview.videoGravity = .resizeAspectFill
+            preview.frame = bounds
+            layer?.insertSublayer(preview, below: statusLayer)
+            self.preview = preview
+            let running = await capture.start()
+            guard !Task.isCancelled else { return }
+            setStatus(running ? .running : .noCamera)
         }
-    }
-
-    private func configure() {
-        session.beginConfiguration()
-
-        // Use the highest-quality preset that the session supports.
-        session.sessionPreset = .high
-
-        guard let device = AVCaptureDevice.default(for: .video) else {
-            session.commitConfiguration()
-            setStatus(.noCamera)
-            return
-        }
-
-        guard let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
-            session.commitConfiguration()
-            setStatus(.noCamera)
-            return
-        }
-        session.addInput(input)
-
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else {
-            session.commitConfiguration()
-            setStatus(.noCamera)
-            return
-        }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(coordinator, queue: .main)
-        // Set metadata types *after* the output is added to the session.
-        let types = output.availableMetadataObjectTypes
-        if types.contains(.qr) {
-            output.metadataObjectTypes = [.qr]
-        } else {
-            session.commitConfiguration()
-            setStatus(.noCamera)
-            return
-        }
-
-        session.commitConfiguration()
-
-        // Preview layer — set frame to current bounds (may still be zero,
-        // layout() will fix it when SwiftUI assigns the real frame).
-        let preview = AVCaptureVideoPreviewLayer(session: session)
-        preview.videoGravity = .resizeAspectFill
-        preview.frame = bounds
-        layer?.insertSublayer(preview, below: statusLayer)
-        self.preview = preview
-
-        session.startRunning()
-        setStatus(.running)
     }
 
     func stop() {
-        session.stopRunning()
+        startTask?.cancel()
+        startTask = nil
+        capture.stop()
+        preview?.removeFromSuperlayer()
+        preview = nil
     }
 
     /// Called by the coordinator when a QR is decoded — flashes white.
@@ -201,5 +160,59 @@ final class ScannerNSView: NSView {
         preview?.frame = bounds
         statusLayer?.frame = CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
         flashLayer?.frame = bounds
+    }
+}
+
+/// The preview and delegate are attached once on the main actor, before the
+/// first operation. All subsequent session mutations use the same serial queue.
+private final class ScannerCapture: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "org.veil.app.camera", qos: .userInitiated)
+    private let session = AVCaptureSession()
+    private let output = AVCaptureMetadataOutput()
+
+    @MainActor
+    func makePreview(delegate: CameraScannerView.Coordinator?) -> AVCaptureVideoPreviewLayer {
+        output.setMetadataObjectsDelegate(delegate, queue: .main)
+        return AVCaptureVideoPreviewLayer(session: session)
+    }
+
+    func start() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                guard configure(), !isStopped else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                session.startRunning()
+                continuation.resume(returning: session.isRunning)
+            }
+        }
+    }
+
+    private let lock = NSLock()
+    private var stopped = false
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    private func configure() -> Bool {
+        guard !isStopped, let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device) else { return false }
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
+        guard session.canAddInput(input) else { return false }
+        session.addInput(input)
+        guard session.canAddOutput(output) else { return false }
+        session.addOutput(output)
+        guard output.availableMetadataObjectTypes.contains(.qr) else { return false }
+        output.metadataObjectTypes = [.qr]
+        return true
+    }
+
+    func stop() {
+        lock.withLock { stopped = true }
+        queue.async { [self] in
+            output.setMetadataObjectsDelegate(nil, queue: nil)
+            if session.isRunning { session.stopRunning() }
+        }
     }
 }

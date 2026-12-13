@@ -5,6 +5,78 @@ import XCTest
 
 final class StorePersistenceTests: XCTestCase {
     @MainActor
+    func testUndoAndRedoManualDeletionPreserveSelectionOrderAndLaterEdits() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
+        defer {
+            store.flushPendingSave()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let nodes = ["A", "B", "C", "D"].map {
+            ProxyConfig(name: $0, proto: .trojan, address: "node.example", port: 443)
+        }
+        store.addManualServers(Array(nodes.prefix(3)))
+        store.select(nodes[2].id)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        store.deleteManualServers(ids: [nodes[0].id, nodes[2].id], undoManager: undo, action: "Delete")
+        undo.endUndoGrouping()
+        XCTAssertNil(store.selectedServerID)
+        XCTAssertNil(store.settings.lastSelectedServerID)
+        store.addManualServer(nodes[3])
+        undo.undo()
+        XCTAssertEqual(store.allServers, nodes)
+        XCTAssertEqual(store.selectedServerID, nodes[2].id)
+        XCTAssertEqual(store.settings.lastSelectedServerID, nodes[2].id)
+        undo.redo()
+        XCTAssertEqual(store.allServers, [nodes[1], nodes[3]])
+    }
+
+    @MainActor
+    func testStaleRefreshCannotReviveOrReplaceSubscription() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
+        let url = "https://panel.example/test"
+        defer {
+            for sub in store.subscriptions { store.removeSubscription(id: sub.id) }
+            store.flushPendingSave()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        func add(_ name: String, updating id: UUID? = nil) -> UUID? {
+            store.addOrUpdateSubscription(name: name, url: url, servers: [], metadata: .init(),
+                                          format: .links, updating: id)
+        }
+        let id = try XCTUnwrap(add("First"))
+        let older = try XCTUnwrap(store.beginRefresh(id: id, url: url))
+        let newer = try XCTUnwrap(store.beginRefresh(id: id, url: url))
+        store.finishRefresh(older, id: id)
+        XCTAssertFalse(store.isCurrentRefresh(older, id: id, url: url))
+        XCTAssertTrue(store.isCurrentRefresh(newer, id: id, url: url))
+        store.removeSubscription(id: id)
+        XCTAssertNil(add("Stale", updating: id))
+        let newID = try XCTUnwrap(add("Second"))
+        XCTAssertNotEqual(id, newID)
+        XCTAssertNil(add("Stale", updating: id))
+        XCTAssertFalse(store.isCurrentRefresh(newer, id: id, url: url))
+        XCTAssertEqual(store.subscriptions.map(\.name), ["Second"])
+        store.mutateSubscription(id: newID) { $0.url = "https://panel.example/other" }
+        XCTAssertNil(add("Stale", updating: newID))
+    }
+
+    func testSubscriptionDeviceIDChoiceHonorsPanelAndGlobalPreferences() {
+        var sub = Subscription(name: "Panel", url: "https://panel.example/sub")
+        XCTAssertFalse(sub.sendsDeviceID(global: false))
+        XCTAssertTrue(sub.sendsDeviceID(global: true))
+        sub.sendHWID = false
+        XCTAssertFalse(sub.sendsDeviceID(global: true))
+        sub.sendHWID = true
+        XCTAssertTrue(sub.sendsDeviceID(global: false))
+        sub.hwidStatus = .notSupported
+        XCTAssertFalse(sub.sendsDeviceID(global: true))
+    }
+
+    @MainActor
     func testSlowDiskDoesNotBlockSaveAndOnlyLatestPendingSnapshotIsWritten() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("veil-store-\(UUID())", isDirectory: true)

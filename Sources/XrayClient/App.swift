@@ -100,8 +100,6 @@ struct XrayClientApp: App {
         menuBar.configure(store: store, connection: connection, loc: loc) { [openWindow] in
             openWindow(id: WindowID.main)
         }
-        // Keep the login-item registration in sync with the setting.
-        LoginItem.setEnabled(store.settings.launchAtLogin)
         if store.settings.notifyOnConnect {
             NotificationManager.requestAuthorization()
         }
@@ -422,7 +420,10 @@ private struct VeilCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            Button(loc("Settings…")) { openWindow(id: WindowID.settings) }
+            Button(loc("Settings…")) {
+                store.requestedSettingsPane = .general
+                openWindow(id: WindowID.settings)
+            }
                 .keyboardShortcut(",", modifiers: .command)
         }
         CommandGroup(replacing: .appInfo) {
@@ -439,8 +440,7 @@ private struct VeilCommands: Commands {
             // Routing is a set of panes in Settings now, not a window of its
             // own; the shortcut opens it there.
             Button(loc("Routing…")) {
-                store.settings.lastRoutingTab = RoutingSheet.Tab.rules.rawValue
-                store.save()
+                store.requestedSettingsPane = .rules
                 openWindow(id: WindowID.settings)
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -468,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Bundle.main.bundleURL.pathExtension != "app" && !(store?.settings.hideDockIcon ?? false) {
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 

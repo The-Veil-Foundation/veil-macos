@@ -23,7 +23,7 @@ final class ControlAPIClientTests: XCTestCase {
     func testSelectedReadsTheCurrentMember() async throws {
         let server = try StubHTTPServer(
             status: 200,
-            body: Data(#"{"type":"Selector","now":"srv-abc","all":["srv-abc","direct"]}"#.utf8))
+            body: Data(#"{"proxies":{"other":{"now":"direct"},"proxy":{"type":"Selector","now":"srv-abc"}}}"#.utf8))
         defer { server.stop() }
         let client = ControlAPIClient(port: server.port, secret: "s")
 
@@ -32,7 +32,8 @@ final class ControlAPIClientTests: XCTestCase {
         XCTAssertEqual(now, "srv-abc")
         let request = try XCTUnwrap(server.requests.first)
         XCTAssertEqual(request.method, "GET")
-        XCTAssertEqual(request.path, "/proxies/proxy")
+        XCTAssertEqual(request.path, "/proxies")
+        XCTAssertEqual(request.authorization, "Bearer s")
     }
 
     func testANonSuccessStatusIsReported() async throws {
@@ -49,7 +50,7 @@ final class ControlAPIClientTests: XCTestCase {
     }
 
     func testAReplyWithoutAMemberIsNotTrusted() async throws {
-        let server = try StubHTTPServer(status: 200, body: Data(#"{"type":"Selector"}"#.utf8))
+        let server = try StubHTTPServer(status: 200, body: Data(#"{"proxies":{"proxy":{"type":"Selector"},"other":{"now":"wrong"}}}"#.utf8))
         defer { server.stop() }
         let client = ControlAPIClient(port: server.port, secret: "s")
 

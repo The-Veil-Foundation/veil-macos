@@ -21,7 +21,7 @@ enum DockIcon {
         let wanted: NSApplication.ActivationPolicy = hidden ? .accessory : .regular
         guard NSApp.activationPolicy() != wanted else { return }
         NSApp.setActivationPolicy(wanted)
-        if !hidden { NSApp.activate(ignoringOtherApps: true) }
+        if !hidden { NSApp.activate() }
     }
 
     /// Raises the app's windows whatever the current policy is.
@@ -30,7 +30,7 @@ enum DockIcon {
     /// the user was looking at, because the app never becomes frontmost on its
     /// own.
     static func activate() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         for window in NSApp.windows where window.canBecomeMain {
             window.makeKeyAndOrderFront(nil)
         }
@@ -42,15 +42,12 @@ enum DockIcon {
 /// it. Requires the app to be a real bundle (it is, via package-app.sh).
 enum LoginItem {
 
-    /// Whether the app is currently registered to launch at login.
-    static var isEnabled: Bool {
-        SMAppService.mainApp.status == .enabled
+    static var status: SMAppService.Status { SMAppService.mainApp.status }
+
+    static func openSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
-    /// Applies the desired state. Returns true on success. Failures are silent
-    /// (e.g. when running an unbundled `swift run` binary, where SMAppService
-    /// has nothing to register).
-    @discardableResult
     static func setEnabled(_ enabled: Bool) -> Bool {
         do {
             if enabled {
@@ -58,7 +55,7 @@ enum LoginItem {
                     try SMAppService.mainApp.register()
                 }
             } else {
-                if SMAppService.mainApp.status == .enabled {
+                if status == .enabled || status == .requiresApproval {
                     try SMAppService.mainApp.unregister()
                 }
             }
@@ -104,7 +101,7 @@ enum NotificationManager {
                 content: content,
                 trigger: nil
             )
-            center.add(request)
+            UNUserNotificationCenter.current().add(request)
         }
     }
 }

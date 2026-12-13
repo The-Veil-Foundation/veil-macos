@@ -2,36 +2,25 @@ import XCTest
 @testable import XrayClient
 
 /// Proves the switch against a real core: the app's fast path is only worth
-/// anything if `PUT /proxies/proxy` actually moves sing-box's selection.
+/// anything if `PUT /proxies/proxy` actually moves veil-core's selection.
 final class ControlAPISwitchLiveTests: XCTestCase {
 
     func testTheRunningCoreMovesItsSelector() async throws {
-        guard let binary = CoreBinary.locate(for: .singbox) else {
-            throw XCTSkip("sing-box is not fetched")
+        guard let binary = CoreBinary.locate("veil-core") else {
+            throw XCTSkip("veil-core is not fetched")
         }
         let parsed = SubscriptionPayloadParser.parse("""
             trojan://secret@first.example.invalid:443?sni=first.example.invalid&security=tls#First
             trojan://secret@second.example.invalid:443?sni=second.example.invalid&security=tls#Second
             """).servers
-        XCTAssertEqual(parsed.count, 2)
-        let group = ServerGroup(name: "Auto", kind: .selector, memberIDs: parsed.map(\.id))
-        let socks = try XCTUnwrap(PortAllocator.free(count: 2, from: 28_100).first)
-        let api = try XCTUnwrap(PortAllocator.free(count: 1, from: 28_200).first)
-
-        var input = ProfileAssembler.Input()
-        input.servers = parsed
-        input.subscriptionGroups = [group]
-        input.activeServerID = group.id
-        input.includeTun = false
-        input.cacheFilePath = ""
-        input.ports.socks = socks
-        input.ports.http = socks + 1
-        input.settings.clashAPIEnabled = true
-        input.settings.controlAPIPort = api
-        input.clashSecret = "test-secret"
-
-        let profile = ProfileAssembler.profile(input)
-        let data = try SingBoxProfileBuilder.jsonData(profile)
+        guard parsed.count == 2 else { return XCTFail("Missing test profiles") }
+        let ports = PortAllocator.free(count: 3, from: 28_100)
+        guard ports.count == 3 else { return XCTFail("No free ports for veil-core") }
+        let api = ports[2]
+        let data = try VeilCoreProfileBuilder.jsonData(
+            active: parsed[0], allServers: parsed, settings: AppSettings(),
+            ports: InboundPorts(socks: ports[0], http: ports[1]),
+            includeTun: false, controlPort: api, controlSecret: "test-secret")
 
         let config = FileManager.default.temporaryDirectory
             .appendingPathComponent("veil-switch-\(UUID().uuidString).json")
@@ -45,16 +34,13 @@ final class ControlAPISwitchLiveTests: XCTestCase {
         process.standardError = FileHandle.nullDevice
         try process.run()
         defer {
-            process.terminate()
+            if process.isRunning { process.terminate() }
             process.waitUntilExit()
         }
 
         let client = ControlAPIClient(port: api, secret: "test-secret")
-        let started = await waitForAPI(client)
-        XCTAssertTrue(started, "the core never answered on its control API")
-
-        let before = try await client.selected(in: ProfileTags.defaultSelector)
-        XCTAssertEqual(before, ProfileTags.group(group.id))
+        let before = try await waitForSelection(client)
+        XCTAssertEqual(before, ProfileTags.server(parsed[0].id))
 
         let target = ProfileTags.server(parsed[1].id)
         try await client.select(target, in: ProfileTags.defaultSelector)
@@ -62,12 +48,14 @@ final class ControlAPISwitchLiveTests: XCTestCase {
         XCTAssertEqual(after, target, "the core did not move its selection")
     }
 
-    private func waitForAPI(_ client: ControlAPIClient, timeout: TimeInterval = 10) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if (try? await client.selected(in: ProfileTags.defaultSelector)) != nil { return true }
-            try? await Task.sleep(for: .milliseconds(100))
+    private func waitForSelection(_ client: ControlAPIClient) async throws -> String {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while true {
+            do {
+                return try await client.selected(in: ProfileTags.defaultSelector)
+            } catch ControlAPIClient.Failure.unreachable where ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
         }
-        return false
     }
 }

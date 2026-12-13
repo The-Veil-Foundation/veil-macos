@@ -279,7 +279,7 @@ struct SubscriptionHeader: View {
     }
 
     private var tunActive: Bool {
-        connection.mode == .tun && connection.isConnected
+        connection.tunActive
     }
 
     // MARK: - Traffic

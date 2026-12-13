@@ -145,7 +145,7 @@ final class GeoAssetManager {
     private func validate(_ file: URL, source: String) throws {
         let size = (try? FileManager.default
             .attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
-        guard (size ?? 0) >= 64 * 1024 else { throw AssetError.tooSmall(source) }
+        guard size >= 64 * 1024 else { throw AssetError.tooSmall(source) }
 
         guard let handle = try? FileHandle(forReadingFrom: file) else {
             throw AssetError.notADatabase(source)

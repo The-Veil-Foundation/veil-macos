@@ -551,3 +551,13 @@
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
 "Show country filter chips" = "Tampilkan chip filter negara";
 "Shows parsed countries as filter chips above the server list." = "Menampilkan negara yang dikenali sebagai chip filter di atas daftar server.";
+"The provider receives your Mac model, OS version and User-Agent." = "Penyedia menerima model Mac, versi OS, dan User-Agent Anda.";
+"Use a separate ID for this subscription" = "Gunakan ID terpisah untuk langganan ini";
+"The current device ID will be sent." = "ID perangkat saat ini akan dikirim.";
+"No device ID will be sent." = "ID perangkat tidak akan dikirim.";
+"The subscription changed. Try again." = "Langganan berubah. Coba lagi.";
+"Approve in Login Items…" = "Izinkan di Item Masuk…";
+"Could not change the login item." = "Item masuk tidak dapat diubah.";
+"Individual subscription settings take precedence." = "Pengaturan tiap langganan diutamakan.";
+"Some links or device IDs are stored locally outside Keychain." = "Beberapa tautan atau ID perangkat disimpan secara lokal di luar Rantai Kunci.";
+"Local file" = "File lokal";

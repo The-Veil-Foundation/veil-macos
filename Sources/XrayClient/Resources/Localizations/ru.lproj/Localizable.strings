@@ -551,3 +551,13 @@
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
 "Show country filter chips" = "Показывать чипы стран";
 "Shows parsed countries as filter chips above the server list." = "Показывает распознанные страны в виде чипов-фильтров над списком серверов.";
+"The provider receives your Mac model, OS version and User-Agent." = "Провайдер получит модель Mac, версию ОС и User-Agent.";
+"Use a separate ID for this subscription" = "Отдельный ID для этой подписки";
+"The current device ID will be sent." = "Будет отправлен текущий ID устройства.";
+"No device ID will be sent." = "ID устройства не будет отправлен.";
+"The subscription changed. Try again." = "Подписка изменилась. Попробуйте ещё раз.";
+"Approve in Login Items…" = "Разрешить в объектах входа…";
+"Could not change the login item." = "Не удалось изменить настройки автозапуска.";
+"Individual subscription settings take precedence." = "Настройки отдельной подписки имеют приоритет.";
+"Some links or device IDs are stored locally outside Keychain." = "Некоторые ссылки или ID устройств сохранены на Mac вне Связки ключей.";
+"Local file" = "Локальный файл";

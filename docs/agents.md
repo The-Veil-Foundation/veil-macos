@@ -7,8 +7,9 @@ mean.
 
 ## Reaching it
 
-Add Veil to any MCP client (Claude, Cursor, …). Settings → Advanced → **Copy
-MCP config** gives the snippet with the right path:
+New installations have **No AI** enabled. To grant access, turn it off in
+Settings → Advanced, then choose **Copy MCP config**. Add the snippet to your
+MCP client (Claude, Cursor, …). Existing installations retain their saved choice.
 
 ```json
 {
@@ -61,9 +62,9 @@ sources  →  nodes  →  groups  →  rules  →  the profile a core runs
   themselves. `memberIDs` on such a group is the last answer, not an input.
 - A **rule** matches traffic and names a target. Rules are ordered and the
   first match wins.
-- The **profile** is what a core is actually given. `render_config` renders it
-  from the current settings without connecting, which is the cheapest way to
-  check an edit.
+- `render_config` previews routing rules, node types, group membership and
+  selector defaults. It omits server credentials, connection details, DNS
+  configuration and control secrets. The preview cannot be used to connect.
 
 ### Rule targets
 
@@ -102,7 +103,7 @@ rules are enforced only when the core owns the interface: check
 | `get_groups` / `set_groups` (`groups`) | groups, including automatic ones | `GET`/`PUT /v1/groups` |
 | `get_dns` / `set_dns` (`dns`) | resolver settings | `GET`/`PUT /v1/dns` |
 | `get_preset` / `set_preset` (`preset`) | the preset, and the ones available | `GET`/`PUT /v1/preset` |
-| `render_config` | the profile the current settings would produce | `GET /v1/config` |
+| `render_config` | routing preview without credentials | `GET /v1/config` |
 | `get_logs` (`limit`, `level`, `q`) | the tail of the core's log, redacted | `GET /v1/logs` |
 | `get_diagnostics` | the redacted diagnostics report | `GET /v1/diagnostics` |
 | `apply` | push the current settings into a live connection | `POST /v1/apply` |
@@ -134,7 +135,7 @@ say what the last fetch dropped and why — an outbound type this build does not
 speak, a link scheme it does not parse.
 
 **Say why a domain is still going direct.** `get_rules` (first match wins),
-`render_config` (look at `route.rules`, what the core was given), then
+`render_config` (look at `route.rules`, the proposed rule order), then
 `get_logs` with `level: "warning"`.
 
 ## Errors

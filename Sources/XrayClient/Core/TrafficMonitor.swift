@@ -6,14 +6,14 @@ import Observation
 ///
 /// Kept outside `DockStatusPill` so structural view changes — toggling the log
 /// pane, switching tabs, entering selection mode, or resizing across the
-/// compact threshold — do not tear down the sampler or reset the displayed
-/// numbers to `0 KB/s`.
+/// compact threshold — can pause sampling without resetting the display to `0 KB/s`.
 @MainActor
 @Observable
 final class TrafficMonitor {
     struct ByteSample: Equatable, Sendable {
         var rx: UInt32
         var tx: UInt32
+        var interface: String = ""
     }
 
     private(set) var rxPerSec: Double = 0
@@ -64,6 +64,9 @@ final class TrafficMonitor {
 
     func record(previous: ByteSample?, current: ByteSample?, elapsedSeconds seconds: Double) {
         guard let previous, let current, seconds > 0.1 else { return }
+        // The next sample becomes the baseline. A smaller counter on another
+        // interface is not a UInt32 wrap on the old one.
+        guard previous.interface == current.interface else { return }
         let drx = current.rx >= previous.rx
             ? UInt64(current.rx - previous.rx)
             : UInt64(UInt32.max - previous.rx) + UInt64(current.rx) + 1
@@ -84,7 +87,7 @@ final class TrafficMonitor {
 
         var rx: UInt32 = 0
         var tx: UInt32 = 0
-        var matched = false
+        var interfaces: [String] = []
         for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
             guard let addr = entry.pointee.ifa_addr,
                   addr.pointee.sa_family == UInt8(AF_LINK),
@@ -98,10 +101,11 @@ final class TrafficMonitor {
             let ifData = data.assumingMemoryBound(to: if_data.self).pointee
             rx &+= ifData.ifi_ibytes
             tx &+= ifData.ifi_obytes
-            matched = true
+            interfaces.append("\(name):\(if_nametoindex(name))")
             if targetName != nil { break }
         }
-        return matched ? ByteSample(rx: rx, tx: tx) : nil
+        guard !interfaces.isEmpty else { return nil }
+        return ByteSample(rx: rx, tx: tx, interface: interfaces.sorted().joined(separator: ","))
     }
 }
 #endif

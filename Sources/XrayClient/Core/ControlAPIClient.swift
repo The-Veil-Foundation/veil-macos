@@ -4,10 +4,7 @@ import Foundation
 
 /// The core's Clash-compatible API, over loopback.
 ///
-/// sing-box cannot reload a configuration, but its default selector can be
-/// pointed at another member of the same one — which is what switching servers
-/// is. Moving the selection keeps the tunnel and its routes up, so a switch
-/// costs a request instead of a core restart.
+/// Veil Core switches profiles in place so the tunnel and its routes stay up.
 struct ControlAPIClient: Sendable {
 
     let port: Int
@@ -48,13 +45,16 @@ struct ControlAPIClient: Sendable {
         _ = try await send(request)
     }
 
-    /// The member `selector` currently resolves to.
+    /// Veil Core exposes selection on GET /proxies. The per-selector
+    /// endpoint only accepts PUT.
     func selected(in selector: String) async throws -> String {
-        var request = URLRequest(url: url("/proxies/\(escaped(selector))"))
+        var request = URLRequest(url: url("/proxies"))
         request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         let data = try await send(request)
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let now = object["now"] as? String else { throw Failure.malformedReply }
+              let proxies = object["proxies"] as? [String: Any],
+              let entry = proxies[selector] as? [String: Any],
+              let now = entry["now"] as? String else { throw Failure.malformedReply }
         return now
     }
 

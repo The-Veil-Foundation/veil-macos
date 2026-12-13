@@ -16,6 +16,18 @@ final class TrafficMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.txPerSec, 500, accuracy: 0.01)
     }
 
+    func testInterfaceChangeStartsAnotherSamplePair() {
+        let monitor = TrafficMonitor()
+        let wifi = TrafficMonitor.ByteSample(rx: 1_000_000, tx: 200_000, interface: "en0")
+        let wired = TrafficMonitor.ByteSample(rx: 100, tx: 200, interface: "en1")
+        monitor.record(previous: wifi, current: wired, elapsedSeconds: 1)
+        XCTAssertEqual(monitor.rxPerSec, 0)
+        XCTAssertEqual(monitor.txPerSec, 0)
+        monitor.record(previous: wired, current: .init(rx: 150, tx: 275, interface: "en1"), elapsedSeconds: 1)
+        XCTAssertEqual(monitor.rxPerSec, 50)
+        XCTAssertEqual(monitor.txPerSec, 75)
+    }
+
     func testRecordHandlesUInt32CounterWrapAround() {
         let monitor = TrafficMonitor()
         monitor.record(

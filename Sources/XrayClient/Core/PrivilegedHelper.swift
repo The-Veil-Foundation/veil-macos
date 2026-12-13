@@ -125,6 +125,18 @@ enum PrivilegedHelper {
         }
     }
 
+    static func coreLogSnapshot() -> CoreLogSnapshot? {
+        guard isInstalled else { return nil }
+        let snapshot = Box<CoreLogSnapshot>()
+        try? perform(timeout: 5) { proxy, finish in
+            proxy.coreLogSnapshot { data in
+                snapshot.value = data.flatMap { try? JSONDecoder().decode(CoreLogSnapshot.self, from: $0) }
+                finish(nil)
+            }
+        }
+        return snapshot.value
+    }
+
     /// Whether the core is running, plus the tail of its root-owned log.
     static func coreStatus() -> (running: Bool, log: String?) {
         guard isInstalled else { return (false, nil) }

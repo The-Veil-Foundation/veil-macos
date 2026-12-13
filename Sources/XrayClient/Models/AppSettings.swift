@@ -93,9 +93,6 @@ struct AppSettings: Codable, Equatable {
     // behave like one outbound, so a rule can send an app through a specific
     // group instead of through "the proxy".
     var serverGroups: [ServerGroup] = []
-    /// The Routing window's last tab, so opening it from a group row can land
-    /// on the groups rather than on the rules.
-    var lastRoutingTab: String = "rules"
     // What the user attached to individual nodes — tags, pinning, hiding,
     // manual order, a name of their own — and how the list is divided up.
     // Keyed by node id, which survives a subscription refresh now that
@@ -160,10 +157,8 @@ struct AppSettings: Codable, Equatable {
     var clashAPIEnabled: Bool = false
     var controlAPIPort: Int = 9090
 
-    // No AI: when on, Veil does not open the socket `Veil mcp` talks to, so no
-    // assistant can read or change the routing. Off by default; the socket is
-    // reachable only by this user account, like the store file itself.
-    var noAI: Bool = false
+    // A new installation requires explicit opt-in. Preserve saved choices.
+    var noAI: Bool = true
 
     // Startup
     var autoConnectOnLaunch: Bool = false
@@ -230,7 +225,6 @@ struct AppSettings: Codable, Equatable {
         customGeoipURL = get(.customGeoipURL, "")
         customGeositeURL = get(.customGeositeURL, "")
         serverGroups = get(.serverGroups, [])
-        lastRoutingTab = get(.lastRoutingTab, "rules")
         nodeAnnotations = get(.nodeAnnotations, [:])
         listGrouping = get(.listGrouping, .subscription)
         pingMode = get(.pingMode, .proxyGet)
@@ -253,7 +247,7 @@ struct AppSettings: Codable, Equatable {
         balancerStrategy = get(.balancerStrategy, .leastPing)
         clashAPIEnabled = get(.clashAPIEnabled, false)
         controlAPIPort = get(.controlAPIPort, 9090)
-        noAI = get(.noAI, false)
+        noAI = get(.noAI, true)
         autoConnectOnLaunch = get(.autoConnectOnLaunch, false)
         launchAtLogin = get(.launchAtLogin, false)
         notifyOnConnect = get(.notifyOnConnect, false)
