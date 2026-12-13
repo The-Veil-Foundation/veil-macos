@@ -34,6 +34,9 @@ struct ContentView: View {
     /// Owned here rather than in `DockStatusPill` so toggling the log pane or
     /// switching tabs does not tear down the sampler and flash `0 KB/s`.
     @State private var traffic = TrafficMonitor()
+    /// False while the main window is minimized, hidden (Cmd+H), on another
+    /// Space, or completely occluded, so background traffic polling pauses.
+    @State private var isWindowVisible = true
 
     /// True when the active tunnel is TUN — ping probes need host-routes then.
     private var tunActive: Bool {
@@ -102,6 +105,10 @@ struct ContentView: View {
         updater.pendingRelease != nil || updater.isDownloading
     }
 
+    private var shouldMonitorTraffic: Bool {
+        connection.isConnected && isWindowVisible && !isCompact
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Its own view, so a change of connection state redraws the header
@@ -150,6 +157,12 @@ struct ContentView: View {
                 .frame(height: 36)
                 .ignoresSafeArea(.container, edges: .top)
         }
+        .background {
+            WindowVisibilityObserver { visible in
+                isWindowVisible = visible
+            }
+            .allowsHitTesting(false)
+        }
         // A resize only needs to invalidate the list when the layout changes.
         .onGeometryChange(for: Bool.self) { $0.size.width < CompactLayout.threshold } action: { compact in
             withAnimation(.snappy(duration: 0.2)) {
@@ -166,10 +179,14 @@ struct ContentView: View {
             pingAllIfUntested()
         }
         .task { await refreshHelperStaleness() }
-        .task(id: connection.isConnected) {
-            await traffic.run(whileConnected: connection.isConnected)
+        .task(id: shouldMonitorTraffic) {
+            guard shouldMonitorTraffic else { return }
+            await traffic.run(whileConnected: true)
         }
         .onChange(of: connection.isConnected) { _, connected in
+            if !connected {
+                traffic.reset()
+            }
             if connected && helperStale {
                 helperStale = false
             }
@@ -1901,6 +1918,63 @@ private struct ModeGlassSwitch: View {
             mode = newMode
         }
         onChange(newMode)
+    }
+}
+
+/// Reports whether the hosting `NSWindow` is currently visible on screen
+/// (not closed, minimized, hidden via Cmd+H, on another Space, or occluded).
+private struct WindowVisibilityObserver: NSViewRepresentable {
+    var onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.onChange = onChange
+    }
+
+    final class ObserverView: NSView {
+        var onChange: ((Bool) -> Void)?
+        nonisolated(unsafe) private var token: NSObjectProtocol?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil, let token {
+                NotificationCenter.default.removeObserver(token)
+                self.token = nil
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let token {
+                NotificationCenter.default.removeObserver(token)
+                self.token = nil
+            }
+            guard let window else {
+                onChange?(false)
+                return
+            }
+            onChange?(window.occlusionState.contains(.visible))
+            token = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    self?.onChange?(window?.occlusionState.contains(.visible) ?? false)
+                }
+            }
+        }
+
+        deinit {
+            if let token {
+                NotificationCenter.default.removeObserver(token)
+            }
+        }
     }
 }
 
