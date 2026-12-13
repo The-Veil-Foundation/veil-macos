@@ -35,11 +35,11 @@
 
 ---
 
-Veil is a SwiftUI client for the [Xray-core](https://github.com/XTLS/Xray-core) and
-[sing-box](https://github.com/SagerNet/sing-box) proxy engines. It brings a Happ /
-v2RayTun-style experience to the Mac: subscription profiles, one-click connect,
-full-traffic tunnelling, and v2rayN-grade domain/IP routing — in a menu-bar app that
-never asks for your password twice.
+Veil is a SwiftUI client powered by **[veil-core](https://github.com/The-Veil-Foundation/veil-core)**
+(a single ~5.3 MB Rust proxy & TUN engine based on [yzewe/ryNet](https://github.com/yzewe/ryNet)).
+It brings a Happ / v2RayTun-style experience to the Mac: subscription profiles, one-click connect,
+full-traffic tunnelling, and v2rayN-grade domain/IP/process routing — in a lightweight menu-bar app
+that never asks for your password twice.
 
 > **Disclaimer.** Veil is a client for proxy protocols intended for privacy, development,
 > and lawful circumvention of censorship. You are responsible for complying with the laws
@@ -61,18 +61,20 @@ Requires macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
 
 ### Protocols
 
-System Proxy and native TUN use sing-box for routing and protocol handling, including typical
-VLESS/REALITY nodes. Veil starts an Xray-core bridge for XHTTP, mKCP and VLESS encryption.
-With the native TUN inbound turned off, Veil picks a single core by protocol. The connection
-header shows the running cores and their versions.
+A single Rust binary (**[veil-core](https://github.com/The-Veil-Foundation/veil-core)**) handles
+all protocols natively in both System Proxy and TUN modes: **VLESS** (REALITY, TLS, Vision,
+post-quantum encryption, XHTTP, gRPC, WebSocket, HTTPUpgrade), **VMess AEAD**, **Trojan**,
+**Shadowsocks** (AEAD & 2022), **Hysteria2**, **TUIC v5**, **AnyTLS**, **WireGuard**, **SOCKS**,
+and **HTTP/HTTPS**.
 
 ### Two tunnel modes
 
 - **System Proxy** — points the macOS SOCKS/HTTP proxy at Veil. No admin password. Covers
   browsers and proxy-aware apps.
-- **TUN (all apps)** — routes *everything* (Telegram, terminal, games, UDP) through
-  [tun2socks](https://github.com/xjasonlyu/tun2socks). One privileged-helper install, then
-  server switches never prompt again.
+- **TUN (all apps)** — routes *everything* (Telegram, terminal, games, UDP) through `veil-core`'s
+  native macOS `utun` and custom Rust userspace TCP/UDP/DNS stack, with Darwin `libproc`
+  per-process routing. One privileged-helper install, then server switches hot-swap with zero
+  password prompts.
 
 ### Routing
 
@@ -92,8 +94,8 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
   identifiers live in the Keychain; the rest of the state is a `0600` file in a `0700` directory.
 - **Diagnostics you can actually send.** *Settings → Privacy → Export diagnostics* produces a
   report with URLs, tokens and IDs already removed.
-- **Pinned cores.** `Scripts/cores.lock` records the version and SHA-256 of every downloaded
-  core; the fetch scripts abort on a mismatch.
+- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads the pinned `veil-core` release and
+  verifies its SHA-256 against `SHA256SUMS`; it aborts on any mismatch.
 
 ### Everything else
 
@@ -130,10 +132,9 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
 
 ```
 SwiftUI app (Veil)
- ├─ System Proxy → sing-box SOCKS/HTTP inbounds
- ├─ Native TUN   → privileged helper runs sing-box with a TUN inbound
- │                 Both modes use the full routing profile and Xray-core bridges as needed.
- └─ Legacy TUN   → tun2socks forwards traffic to the selected core
+ ├─ System Proxy → veil-core mixed SOCKS5/HTTP inbounds + Control API (hot-swap)
+ └─ Native TUN   → privileged VeilHelper runs veil-core with native macOS utun
+                   (Rust userspace TCP/UDP/DNS stack + Darwin libproc per-process routing)
 ```
 
 ## Build from source
@@ -141,9 +142,9 @@ SwiftUI app (Veil)
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-macos.git && cd veil-macos
 
-Scripts/fetch-xray.sh        # bundled cores, architecture detected automatically
-Scripts/fetch-singbox.sh
-Scripts/fetch-tun2socks.sh
+Scripts/fetch-veil-core.sh   # downloads pinned veil-core binary (arch detected automatically)
+# or build locally from ../veil-core:
+# Scripts/build-veil-core.sh
 
 Scripts/run-app.sh release   # build, package into Veil.app, launch
 ```
@@ -175,10 +176,10 @@ Sources/XrayClient/
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     link parsing, config builders, cores, tunnel, routing, updates
   Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
-  Resources/                xray, sing-box, tun2socks (fetched, not in git)
+  Resources/                veil-core (fetched, not in git)
 Sources/VeilHelperKit/      XPC protocol + input validation shared with the helper
-Sources/VeilHelper/         the privileged launchd daemon (routes, DNS, tun2socks)
-Scripts/                    fetch-*, cores.lock, run-app.sh, make-icon.sh, *-daemon.sh
+Sources/VeilHelper/         the privileged launchd daemon (runs veil-core for TUN)
+Scripts/                    fetch-veil-core.sh, build-veil-core.sh, run-app.sh, *-daemon.sh
 Tests/                      parsers, link builder, config builders, security, routing
 docs/                       agents.md (MCP tools for assistants), design specs
 ```
@@ -191,9 +192,7 @@ code style, commit format and the PR checklist. By taking part you agree to the
 
 ## Acknowledgements
 
-- [XTLS/Xray-core](https://github.com/XTLS/Xray-core) — VLESS/VMess/Trojan/SS proxy engine
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — Hysteria2/TUIC/WireGuard/AnyTLS engine
-- [xjasonlyu/tun2socks](https://github.com/xjasonlyu/tun2socks) — TUN ↔ SOCKS
+- [The-Veil-Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) — unified Rust proxy & TUN engine
 - Rule databases: [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat),
   [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat),
   [v2fly](https://github.com/v2fly)
@@ -213,6 +212,5 @@ code style, commit format and the PR checklist. By taking part you agree to the
 Copyright (C) 2026 Daniil Shashimov.
 
 Veil is free software, licensed under the **GNU Affero General Public License v3.0** — see
-[LICENSE](LICENSE). The bundled cores ([Xray-core](https://github.com/XTLS/Xray-core),
-[sing-box](https://github.com/SagerNet/sing-box), [tun2socks](https://github.com/xjasonlyu/tun2socks))
-remain under their own licences.
+[LICENSE](LICENSE). The bundled [veil-core](https://github.com/The-Veil-Foundation/veil-core)
+binary (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) is licensed under **GPL-3.0-or-later**.
