@@ -32,15 +32,14 @@ final class DiagnosticsTests: XCTestCase {
         connection.mode = .tun
 
         let host = Diagnostics.HostSnapshot(
-            singBoxVersion: "1.14.8",
-            xrayVersion: "26.11.9",
-            helperSingBoxVersion: "1.14.8",
+            helperVeilCoreVersion: "0.1.0",
             helperInstalled: true,
             helperProtocol: 3,
             tunnelUp: true,
             nativeCoreRunning: true,
             nativeCoreLog: "\u{1B}[31mERROR\u{1B}[0m dial failed password=super-secret-pass https://panel.example.com/sub/SecretToken1234567890",
-            physicalInterface: "en0"
+            physicalInterface: "en0",
+            veilCoreVersion: "0.1.1"
         )
 
         let report = Diagnostics.report(
@@ -51,9 +50,10 @@ final class DiagnosticsTests: XCTestCase {
         )
 
         // Core versions, connection, macOS settings, helper, skipped nodes
-        XCTAssertTrue(report.contains("sing-box: 1.14.8"))
-        XCTAssertTrue(report.contains("xray: 26.11.9"))
-        XCTAssertTrue(report.contains("helper sing-box: 1.14.8"))
+        XCTAssertTrue(report.contains("veil-core: 0.1.1"))
+        XCTAssertTrue(report.contains("helper veil-core: 0.1.0"))
+        XCTAssertFalse(report.contains("sing-box:"))
+        XCTAssertFalse(report.contains("xray:"))
         XCTAssertTrue(report.contains("## Connection"))
         XCTAssertTrue(report.contains("physical interface: en0"))
         XCTAssertTrue(report.contains("tun stack: auto (gvisor)"))
@@ -67,6 +67,13 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(report.contains("\u{1B}[31m"))
         XCTAssertFalse(report.contains("super-secret-pass"))
         XCTAssertFalse(report.contains("SecretToken1234567890"))
+
+        connection.mode = .systemProxy
+        connection.clearLogs()
+        let afterClear = Diagnostics.report(store: store, connection: connection,
+                                            logText: "fresh event", host: host)
+        XCTAssertTrue(afterClear.contains("fresh event"))
+        XCTAssertFalse(afterClear.contains("dial failed"))
     }
 
     func testTailLinesOmitsEarlierLinesWhenOverLimit() {

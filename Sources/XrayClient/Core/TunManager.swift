@@ -163,7 +163,7 @@ enum TunManager {
                     var addr = sin.pointee.sin_addr
                     inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN))
                 }
-                let ip = String(cString: buf)
+                let ip = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
                 if !ip.isEmpty, !results.contains(ip) { results.append(ip) }
             }
             ptr = node.pointee.ai_next

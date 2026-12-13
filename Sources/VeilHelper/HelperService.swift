@@ -29,6 +29,7 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// Checks the log sizes while a tunnel runs. The cap used to be applied only
     /// when a process started, so a core left up for a week at debug level
     /// wrote until the disk said no.
+    private var logGeneration = 0
     private var logTrimmer: DispatchSourceTimer?
 
     override init() {
@@ -42,9 +43,12 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         // Generous leeway: nothing depends on when exactly this runs, and it
         // should never be the reason the machine wakes up.
         timer.schedule(deadline: .now() + 300, repeating: 300, leeway: .seconds(60))
-        timer.setEventHandler {
-            HelperService.trimLog(VeilHelperInfo.coreLogPath)
-            HelperService.trimLog(VeilHelperInfo.logPath)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.trimLog(VeilHelperInfo.coreLogPath)
+            self.trimLog(VeilHelperInfo.logPath)
         }
         timer.resume()
         logTrimmer = timer
@@ -53,10 +57,12 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// Empties `path` once it passes the cap. Safe while a process is writing
     /// to it: logs are opened with `O_APPEND`, so the writer's next line lands
     /// at the new end instead of leaving a hole the size of the old file.
-    private static func trimLog(_ path: String) {
+    private func trimLog(_ path: String) {
         var info = stat()
-        guard stat(path, &info) == 0, UInt64(info.st_size) > logCap else { return }
-        truncate(path, 0)
+        guard stat(path, &info) == 0, UInt64(info.st_size) > Self.logCap else { return }
+        if truncate(path, 0) == 0, path == VeilHelperInfo.coreLogPath {
+            logGeneration &+= 1
+        }
     }
 
     // MARK: - VeilHelperProtocol
@@ -203,6 +209,27 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         reply(nil)
     }
 
+    func coreLogSnapshot(reply: @escaping (Data?) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        reply(coreLog().flatMap { try? JSONEncoder().encode($0) })
+    }
+
+    private func coreLog() -> CoreLogSnapshot? {
+        let path = VeilHelperInfo.coreLogPath
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(handle.fileDescriptor, &info) == 0 else { return nil }
+        let size = UInt64(info.st_size)
+        let length = min(size, 32 * 1024)
+        let start = size - length
+        do {
+            try handle.seek(toOffset: start)
+            let data = try handle.read(upToCount: Int(length)) ?? Data()
+            return CoreLogSnapshot(file: "\(info.st_ino):\(logGeneration)", start: start, bytes: data)
+        } catch { return nil }
+    }
+
     func coreStatus(reply: @escaping (Bool, String?) -> Void) {
         lock.lock(); defer { lock.unlock() }
         reply(isCoreRunning(), lastLogLines(VeilHelperInfo.coreLogPath, count: 20))
@@ -269,6 +296,7 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
             ]
         }
         attachLog(VeilHelperInfo.coreLogPath, to: process)
+        let beforeStart = coreLog()?.cursor
         let devicesBefore = NetworkOps.tunnelDevices()
         do {
             try process.run()
@@ -280,7 +308,8 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         // A configuration the core rejects is fatal within milliseconds, so a
         // short wait turns "it is not working" into the core's own message.
         if !survivesStartup(process, newDeviceSince: devicesBefore) {
-            let detail = lastLogLines(VeilHelperInfo.coreLogPath, count: 3).map { ": \($0)" } ?? ""
+            let lines = beforeStart.flatMap { coreLog()?.lines(after: $0, limit: 3) } ?? []
+            let detail = lines.isEmpty ? "" : ": " + lines.joined(separator: "\n")
             return "The routing core exited on startup\(detail)"
         }
 
@@ -433,7 +462,7 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         }
         // A log that grows without bound is its own outage. Start fresh when it
         // gets large rather than rotating: nothing here is worth keeping.
-        HelperService.trimLog(path)
+        trimLog(path)
         // Append mode, so the log can be emptied in place while the process
         // keeps writing to it.
         let descriptor = open(path, O_WRONLY | O_APPEND | O_CLOEXEC)

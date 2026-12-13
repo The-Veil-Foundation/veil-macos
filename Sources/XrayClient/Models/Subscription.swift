@@ -46,6 +46,11 @@ struct Subscription: Codable, Identifiable, Equatable {
 
     /// Per-subscription overrides. nil means "follow the global setting".
     var sendHWID: Bool?
+
+    func sendsDeviceID(global: Bool) -> Bool {
+        (sendHWID ?? global) && hwidStatus != .notSupported
+    }
+
     /// The User-Agent sent when `requestAs` is `.custom`. A value stored by an
     /// older build, before `requestAs` existed, is still honoured.
     var userAgentOverride: String?

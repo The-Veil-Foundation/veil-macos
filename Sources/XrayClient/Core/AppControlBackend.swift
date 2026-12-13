@@ -119,8 +119,8 @@ final class AppControlBackend: ControlBackend {
 
     func log() -> String { connection.logs }
 
-    func diagnostics() -> String {
-        Diagnostics.report(store: store, connection: connection, logText: connection.logs)
+    func diagnostics() async -> String {
+        await Diagnostics.collect(store: store, connection: connection)
     }
 
     /// What the Apply now button does: hand the edited settings to the live
@@ -139,20 +139,42 @@ final class AppControlBackend: ControlBackend {
     func preset() -> RoutingPreset { store.settings.routingPreset }
 
     func renderedProfile() throws -> String {
-        var input = ProfileAssembler.Input()
-        input.servers = store.allServers
-        input.settings = store.settings
-        input.activeServerID = connection.activeServerID ?? store.selectedServerID
-        input.ports = connection.ports
-        input.includeTun = store.settings.mode == .tun
-        if input.includeTun {
-            input.physicalResolvers = PhysicalInterface.physicalDNS().resolvers
-            input.systemResolvers = input.physicalResolvers.isEmpty ? PhysicalInterface.systemResolvers() : input.physicalResolvers
-            input.systemGateways = PhysicalInterface.systemGateways()
+        let preview = Self.routingPreview(
+            servers: store.allServers,
+            groups: OutboundGraph.allGroups(own: store.settings.serverGroups, declared: store.declaredGroups),
+            selectedID: connection.activeServerID ?? store.selectedServerID,
+            rules: store.settings.effectiveRoutingRules)
+        let data = try JSONSerialization.data(withJSONObject: preview, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Build the preview directly from the routing model. A runnable Veil Core
+    /// profile contains credentials in several different nested formats.
+    static func routingPreview(servers: [ProxyConfig], groups: [ServerGroup],
+                               selectedID: UUID?, rules: [RoutingRule]) -> [String: Any] {
+        let graph = OutboundGraph.expand(servers, groups: groups)
+        let target = OutboundGraph.target(for: selectedID, groups: graph.groups, servers: graph.servers)
+        var nodes: [[String: Any]] = graph.servers.map {
+            ["type": $0.proto.rawValue, "tag": ProfileTags.server($0.id)]
         }
-        input.subscriptionGroups = store.declaredGroups
-        let data = try SingBoxProfileBuilder.jsonData(ProfileAssembler.profile(input))
-        return String(data: data, encoding: .utf8) ?? "{}"
+        for group in graph.groups {
+            var entry: [String: Any] = [
+                "type": group.kind.rawValue, "tag": group.tag,
+                "outbounds": group.memberIDs.map(ProfileTags.server)
+            ]
+            if let id = group.selectedID, group.memberIDs.contains(id) {
+                entry["default"] = ProfileTags.server(id)
+            }
+            nodes.append(entry)
+        }
+        let matches: [[String: Any]] = rules.filter(\.enabled).map { rule in
+            ["outbound": rule.target.tag, "direction": rule.direction.rawValue,
+             "domain": rule.domains, "ip_cidr": rule.ips, "port": rule.port,
+             "process_name": rule.processNames, "process_path": rule.processPaths,
+             "network": rule.network, "protocol": rule.protocols, "rule_set": rule.ruleSets,
+             "clash_mode": rule.clashMode, "invert": rule.invert]
+        }
+        return ["outbounds": nodes, "route": ["final": target.tag, "rules": matches]]
     }
 
     // MARK: Writing

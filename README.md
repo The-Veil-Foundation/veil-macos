@@ -90,8 +90,11 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
 - **A privileged helper, not a sudoers rule.** Route, DNS and tunnel changes go through a
   launchd daemon that accepts a fixed set of typed commands from Veil and nothing else. No
   `NOPASSWD` entry, no root-owned shell scripts, no state in `/tmp`.
-- **Secrets in the Keychain.** Subscription URLs (whose path *is* the access token) and device
-  identifiers live in the Keychain; the rest of the state is a `0600` file in a `0700` directory.
+- **Subscription privacy.** Before import Veil shows which device details the provider
+  receives. New subscriptions can use separate random IDs. Existing IDs stay unchanged.
+  Turning off HWID still sends the model, OS version and User-Agent. Individual subscription
+  preferences take precedence. URLs and IDs use Keychain. If writing fails, Veil warns in
+  Settings → Subscriptions and keeps URLs in the local `0600` store and IDs in user defaults.
 - **Diagnostics you can actually send.** *Settings → Privacy → Export diagnostics* produces a
   report with URLs, tokens and IDs already removed.
 - **Pinned core.** `Scripts/fetch-veil-core.sh` downloads the pinned `veil-core` release and

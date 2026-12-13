@@ -14,6 +14,10 @@ struct AddServerSheet: View {
     @State private var text = ""
     @State private var nameText = ""
     @State private var isLoading = false
+    @State private var separateID = true
+    @State private var sendID = true
+    @State private var pendingID = DeviceID.shortened(UUID().uuidString)
+    @State private var importTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var showScanner = false
     @State private var requestAs: SubscriptionRequestProfile = .automatic
@@ -70,6 +74,7 @@ struct AddServerSheet: View {
                     .padding(8)
                     .frame(minHeight: 124, maxHeight: 180)
                     .onChange(of: text) { _, _ in
+                        if !isLoading { pendingID = DeviceID.shortened(UUID().uuidString) }
                         httpRoleOverride = nil
                         errorMessage = nil
                     }
@@ -83,6 +88,7 @@ struct AddServerSheet: View {
                         .allowsHitTesting(false)
                 }
             }
+            .disabled(isLoading)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.primary.opacity(0.04))
@@ -106,7 +112,23 @@ struct AddServerSheet: View {
                 .fixedSize()
             }
 
-            if case .subscription = input {
+            if case .subscription(let url) = input {
+                let existing = store.subscriptions.first { $0.url == url }
+                let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
+                Text(loc("The provider receives your Mac model, OS version and User-Agent."))
+                    .font(.caption).foregroundStyle(.secondary)
+                if existing == nil {
+                    Group {
+                        Toggle(loc("Send HWID with subscription requests"), isOn: $sendID)
+                        if sendID {
+                            Toggle(loc("Use a separate ID for this subscription"), isOn: $separateID)
+                        }
+                    }
+                    .disabled(isLoading)
+                } else {
+                    Text(loc(sendsID ? "The current device ID will be sent." : "No device ID will be sent."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 HStack(spacing: 8) {
                     TextField(loc("Name (optional)"), text: $nameText)
                         .textFieldStyle(.plain)
@@ -130,6 +152,7 @@ struct AddServerSheet: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                .disabled(isLoading)
             }
 
             if let errorMessage {
@@ -147,10 +170,10 @@ struct AddServerSheet: View {
                 if isLoading {
                     ProgressView().controlSize(.small)
                 }
-                Button(loc("Cancel")) { dismiss() }
+                Button(loc("Cancel")) { importTask?.cancel(); dismiss() }
                     .buttonBorderShape(.capsule)
                     .glassButton()
-                Button(loc("Add")) { Task { await commit() } }
+                Button(loc("Add")) { importTask = Task { await commit() } }
                     .buttonBorderShape(.capsule)
                     .glassProminentButton()
                     .keyboardShortcut(.defaultAction)
@@ -159,7 +182,8 @@ struct AddServerSheet: View {
         }
         .padding(18)
         .frame(width: 460)
-        .onAppear { editorFocused = true }
+        .onAppear { editorFocused = true; sendID = store.settings.sendHwid }
+        .onDisappear { importTask?.cancel() }
         .sheet(isPresented: $showScanner) {
             ScannerSheet { scanned in
                 append(scanned)
@@ -245,26 +269,42 @@ struct AddServerSheet: View {
             isLoading = true
             defer { isLoading = false }
             do {
+                let existing = store.subscriptions.first { $0.url == url }
+                let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
+                let unique = existing == nil && sendsID && separateID
+                let identifier = unique ? pendingID : (sendsID ? DeviceID.hwid(for: existing?.id) : nil)
+                let profile = requestAs
+                let requestedName = nameText
                 let result = try await SubscriptionFetcher.fetch(
                     url,
-                    hwid: store.settings.sendHwid ? DeviceID.hwid : nil,
-                    userAgent: requestAs.presetUserAgent ?? store.settings.userAgentOverride)
+                    hwid: identifier,
+                    userAgent: profile.presetUserAgent ?? store.settings.userAgentOverride)
+                guard !Task.isCancelled else { return }
+                guard store.subscriptions.first(where: { $0.url == url })?.id == existing?.id else {
+                    errorMessage = loc("The subscription changed. Try again.")
+                    return
+                }
                 guard !result.servers.isEmpty else {
                     errorMessage = loc("The subscription returned no servers.")
                     return
                 }
-                let name = nameText.isEmpty
+                let name = requestedName.isEmpty
                     ? (result.profileTitle ?? URL(string: url)?.host ?? loc("Subscription"))
-                    : nameText
-                store.addOrUpdateSubscription(name: name, url: url,
-                                              servers: result.servers,
-                                              groups: result.payload.groups,
-                                              metadata: result.metadata,
-                                              format: result.payload.format,
-                                              skipped: result.payload.skipped)
-                if requestAs != .automatic,
-                   let added = store.subscriptions.first(where: { $0.url == url }) {
-                    store.mutateSubscription(id: added.id) { $0.requestAs = requestAs }
+                    : requestedName
+                guard let id = store.addOrUpdateSubscription(
+                    name: name, url: url, servers: result.servers,
+                    groups: result.payload.groups, metadata: result.metadata,
+                    format: result.payload.format, skipped: result.payload.skipped,
+                    updating: existing?.id
+                ) else { return }
+                if unique, let identifier { DeviceID.setManual(identifier, for: id) }
+                let global = store.settings.sendHwid
+                store.mutateSubscription(id: id) { source in
+                    if profile != .automatic { source.requestAs = profile }
+                    if existing == nil {
+                        source.sendHWID = sendsID == global ? nil : sendsID
+                    }
+                    if result.metadata.hwidStatus == .notSupported { source.sendHWID = false }
                 }
                 dismiss()
             } catch {

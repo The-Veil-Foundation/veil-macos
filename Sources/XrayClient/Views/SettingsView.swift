@@ -1,4 +1,5 @@
 import SwiftUI
+import ServiceManagement
 import AppKit
 
 /// App settings: tunnel mode, appearance, updates, routing, ports, privacy.
@@ -24,6 +25,10 @@ struct SettingsView: View {
     @State private var helperBusy = false
     @State private var helperError: String?
     @State private var diagnosticsCopied = false
+    @State private var collectingDiagnostics = false
+    @State private var loginStatus = LoginItem.status
+    @State private var loginFailed = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var hwidCopied = false
     /// The identifier on screen. `DeviceID` is a static store SwiftUI cannot
     /// observe, so the view keeps its own copy and updates it on every change.
@@ -119,7 +124,18 @@ struct SettingsView: View {
         }
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
-        .onAppear(perform: restorePane)
+        .onChange(of: store.requestedSettingsPane, initial: true) { _, requested in
+            guard let requested else { return }
+            switch requested {
+            case .general: pane = .general
+            case .rules: pane = .rules
+            case .groups: pane = .groups
+            }
+            store.requestedSettingsPane = nil
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { refreshLoginStatus() }
+        }
         .task { await refreshHelperStatus() }
     }
 
@@ -127,15 +143,13 @@ struct SettingsView: View {
         Label(loc(item.title), systemImage: item.icon).tag(item)
     }
 
-    /// Opening the settings from a group's row should land on the groups. The
-    /// pane is remembered in the same setting the routing window used.
-    private func restorePane() {
-        guard let stored = RoutingSheet.Tab(rawValue: store.settings.lastRoutingTab),
-              let match = Pane.routingPanes.first(where: { $0.routing == stored })
-        else { return }
-        pane = match
-        store.settings.lastRoutingTab = RoutingSheet.Tab.rules.rawValue
-        store.save()
+    private func refreshLoginStatus() {
+        loginStatus = LoginItem.status
+        let enabled = loginStatus == .enabled
+        if store.settings.launchAtLogin != enabled {
+            store.settings.launchAtLogin = enabled
+            store.save()
+        }
     }
 
     @ViewBuilder
@@ -259,10 +273,18 @@ struct SettingsView: View {
                 DockIcon.setHidden(on)
                 store.save()
             }
-            Toggle(loc("Launch at login"), isOn: $store.settings.launchAtLogin)
-                .onChange(of: store.settings.launchAtLogin) { _, on in
-                    LoginItem.setEnabled(on); store.save()
+            Toggle(loc("Launch at login"), isOn: Binding(
+                get: { loginStatus == .enabled },
+                set: { enabled in
+                    loginFailed = !LoginItem.setEnabled(enabled)
+                    refreshLoginStatus()
                 }
+            ))
+            if loginStatus == .requiresApproval {
+                Button(loc("Approve in Login Items…")) { LoginItem.openSettings() }
+            } else if loginFailed {
+                Text(loc("Could not change the login item.")).foregroundStyle(.red)
+            }
             Toggle(loc("Auto-connect on launch"), isOn: $store.settings.autoConnectOnLaunch)
                 .onChange(of: store.settings.autoConnectOnLaunch) { _, _ in store.save() }
             Toggle(loc("Notify on connect / disconnect"), isOn: $store.settings.notifyOnConnect)
@@ -351,6 +373,7 @@ struct SettingsView: View {
             } label: {
                 HintLabel(loc("Mode"), loc("System Proxy points macOS at Veil's local ports, so only apps that read the system proxy are routed — Telegram, the terminal and anything over UDP are not. TUN takes over a network interface instead, and everything on this Mac goes through it."))
             }
+            .disabled(connection.modeLocked)
             .onChange(of: store.settings.mode) { _, m in
                 connection.mode = m; store.save()
             }
@@ -465,6 +488,13 @@ struct SettingsView: View {
         Section {
             Toggle(loc("Send HWID with subscription requests"), isOn: $store.settings.sendHwid)
                 .onChange(of: store.settings.sendHwid) { _, _ in store.save() }
+            Text(loc("Individual subscription settings take precedence."))
+                .font(.caption).foregroundStyle(.secondary)
+            if !store.fileBackedURLs.isEmpty || DeviceID.usesLocalStorage()
+                || store.subscriptions.contains(where: { DeviceID.usesLocalStorage(for: $0.id) }) {
+                Text(loc("Some links or device IDs are stored locally outside Keychain."))
+                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             Text(loc("Identifies this device to providers that require it."))
                 .font(.caption).foregroundStyle(.secondary)
 
@@ -544,16 +574,22 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
+                if collectingDiagnostics { ProgressView().controlSize(.small) }
                 Button(diagnosticsCopied ? loc("Copied") : loc("Copy")) {
-                    let report = Diagnostics.report(store: store,
-                                                    connection: connection,
-                                                    logText: connection.logs)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(report, forType: .string)
-                    diagnosticsCopied = true
+                    diagnosticsCopied = false
+                    collectingDiagnostics = true
                 }
                 .buttonBorderShape(.capsule)
                 .glassButton()
+                .disabled(collectingDiagnostics)
+                .task(id: collectingDiagnostics) {
+                    guard collectingDiagnostics else { return }
+                    defer { collectingDiagnostics = false }
+                    let report = await Diagnostics.collect(store: store, connection: connection)
+                    guard !Task.isCancelled else { return }
+                    NSPasteboard.general.clearContents()
+                    diagnosticsCopied = NSPasteboard.general.setString(report, forType: .string)
+                }
             }
         } header: {
             Text(loc("Privacy"))

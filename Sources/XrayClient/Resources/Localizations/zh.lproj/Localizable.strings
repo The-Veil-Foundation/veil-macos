@@ -551,3 +551,15 @@
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
 "Show country filter chips" = "显示国家筛选标签";
 "Shows parsed countries as filter chips above the server list." = "在服务器列表上方以筛选标签的形式显示识别出的国家。";
+"The provider receives your Mac model, OS version and User-Agent." = "提供商会收到 Mac 机型、系统版本和 User-Agent。";
+"Use a separate ID for this subscription" = "为此订阅使用独立 ID";
+"The current device ID will be sent." = "将发送当前设备 ID。";
+"No device ID will be sent." = "不会发送设备 ID。";
+"The subscription changed. Try again." = "订阅已更改，请重试。";
+"Approve in Login Items…" = "在登录项中允许…";
+"Could not change the login item." = "无法更改登录项。";
+"Individual subscription settings take precedence." = "各订阅的单独设置优先。";
+"Some links or device IDs are stored locally outside Keychain." = "部分链接或设备 ID 保存在本机钥匙串之外。";
+"Local file" = "本地文件";
+"This node needs an address and a port between 1 and 65535." = "请为此节点填写地址以及 1 到 65535 之间的端口号。";
+"The routing core failed to start." = "路由核心启动失败。";

@@ -37,7 +37,9 @@ let package = Package(
             // Legacy xray/sing-box binaries are no longer bundled on macOS
             // (veil-core handles all protocols natively). tun2socks runs inside
             // the privileged helper if present, not the app bundle.
-            exclude: ["Resources/tun2socks", "Resources/xray", "Resources/sing-box"],
+            exclude: ["Resources/tun2socks", "Resources/xray", "Resources/sing-box"].filter {
+                FileManager.default.fileExists(atPath: "Sources/XrayClient/\($0)")
+            },
             resources: clientResources
         ),
         .testTarget(

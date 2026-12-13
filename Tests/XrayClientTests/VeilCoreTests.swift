@@ -29,25 +29,22 @@ final class VeilCoreTests: XCTestCase {
         XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "http", proto: .http, address: "1.2.3.4", port: 8080)))
     }
 
-    func testMihomoRuleTranslationCoversProcessesDomainsAndIPs() {
-        var r1 = RoutingRule(name: "Direct app", target: .direct)
-        r1.processNames = ["Telegram"]
-        r1.domains = ["domain:local.test", "full:exact.test", "keyword:corp", "geosite:private"]
-        r1.ips = ["192.168.0.0/16", "geoip:private"]
-
-        var r2 = RoutingRule(name: "Block ads", target: .block)
-        r2.domains = ["ads.example"]
-
-        let text = VeilCoreProfileBuilder.mihomoRules(from: [r1, r2])
-        let lines = text.split(separator: "\n").map(String.init)
-        XCTAssertTrue(lines.contains("PROCESS-NAME,Telegram,DIRECT"))
-        XCTAssertTrue(lines.contains("DOMAIN-SUFFIX,local.test,DIRECT"))
-        XCTAssertTrue(lines.contains("DOMAIN,exact.test,DIRECT"))
-        XCTAssertTrue(lines.contains("DOMAIN-KEYWORD,corp,DIRECT"))
-        XCTAssertTrue(lines.contains("GEOSITE,private,DIRECT"))
-        XCTAssertTrue(lines.contains("IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"))
-        XCTAssertTrue(lines.contains("GEOIP,private,DIRECT"))
-        XCTAssertTrue(lines.contains("DOMAIN-SUFFIX,ads.example,REJECT"))
+    func testStructuredMatchersKeepPortNetworkProcessAndDomainTogether() throws {
+        var rule = RoutingRule(target: .direct, domains: ["example.org", "full:exact.test"],
+                               port: "40001", processNames: ["Telegram"])
+        rule.direction = .source
+        rule.network = "udp"
+        let entry = try XCTUnwrap(VeilCoreProfileBuilder.matchers(for: rule))
+        XCTAssertEqual(entry["sourcePort"] as? String, "40001")
+        XCTAssertEqual(entry["network"] as? String, "udp")
+        XCTAssertEqual(entry["domain"] as? [String], ["domain:example.org", "full:exact.test"])
+        XCTAssertEqual(entry["processName"] as? [String], ["Telegram"])
+        XCTAssertNil(entry["port"])
+        rule.port = "70000"
+        XCTAssertNil(VeilCoreProfileBuilder.matchers(for: rule))
+        rule.port = "40001"
+        rule.ips = ["10.0.0.1"]
+        XCTAssertNil(VeilCoreProfileBuilder.matchers(for: rule), "Never turn a source IP into a destination")
     }
 
     func testCoreConfigGuardAcceptsVeilCoreConfigAndBlocksRemoteControl() throws {
@@ -81,7 +78,7 @@ final class VeilCoreTests: XCTestCase {
         guard let binary = CoreBinary.locate("veil-core") else {
             throw XCTSkip("veil-core binary not built; run Scripts/build-veil-core.sh")
         }
-        XCTAssertEqual(CoreBinary.version(at: binary), "0.1.0")
+        XCTAssertEqual(CoreBinary.version(at: binary), "0.2.0")
 
         let s1 = makeVless(name: "node-tcp", network: .tcp)
         let s2 = makeVless(name: "node-xhttp", network: .xhttp)

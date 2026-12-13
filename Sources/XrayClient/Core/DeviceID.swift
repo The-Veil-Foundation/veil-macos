@@ -103,6 +103,10 @@ enum DeviceID {
         return value
     }
 
+    static func usesLocalStorage(for id: UUID? = nil) -> Bool {
+        defaults?.string(forKey: account(for: id)) != nil
+    }
+
     /// Drops a subscription's own identifier; it falls back to the default.
     static func clearOverride(for subscriptionID: UUID) {
         let account = account(for: subscriptionID)

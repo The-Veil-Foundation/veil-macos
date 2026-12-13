@@ -9,19 +9,22 @@ enum SubscriptionService {
 
     /// Refresh a single subscription by URL and write results into the store.
     @discardableResult
-    static func refresh(_ sub: Subscription, into store: ServerStore) async -> Bool {
-        guard let url = sub.url else { return false }
+    static func refresh(_ source: Subscription, into store: ServerStore) async -> Bool {
+        guard !Task.isCancelled, let url = source.url,
+              let sub = store.subscriptions.first(where: { $0.id == source.id }),
+              let token = store.beginRefresh(id: sub.id, url: url) else { return false }
+        defer { store.finishRefresh(token, id: sub.id) }
 
         // A per-subscription toggle wins over the global one; a panel that
         // answered `x-hwid-not-supported` is never asked again.
-        let sendHWID = (sub.sendHWID ?? store.settings.sendHwid)
-            && sub.hwidStatus != .notSupported
+        let sendHWID = sub.sendsDeviceID(global: store.settings.sendHwid)
         let hwid = sendHWID ? DeviceID.hwid(for: sub.id) : nil
         let userAgent = sub.requestUserAgent(global: store.settings.userAgentOverride)
 
         do {
             let result = try await SubscriptionFetcher.fetch(url, hwid: hwid,
                                                              userAgent: userAgent)
+            guard !Task.isCancelled, store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
             if result.metadata.hwidStatus == .notSupported {
                 store.mutateSubscription(id: sub.id) { $0.sendHWID = false }
             }
@@ -32,14 +35,15 @@ enum SubscriptionService {
                 return false
             }
             let name = result.metadata.profileTitle ?? sub.name
-            store.addOrUpdateSubscription(name: name, url: url,
-                                          servers: result.servers,
-                                          groups: result.payload.groups,
-                                          metadata: result.metadata,
-                                          format: result.payload.format,
-                                          skipped: result.payload.skipped)
-            return true
+            return store.addOrUpdateSubscription(name: name, url: url,
+                                                 servers: result.servers,
+                                                 groups: result.payload.groups,
+                                                 metadata: result.metadata,
+                                                 format: result.payload.format,
+                                                 skipped: result.payload.skipped,
+                                                 updating: sub.id) != nil
         } catch SubscriptionFetcher.FetchError.maxDevicesReached {
+            guard !Task.isCancelled, store.isCurrentRefresh(token, id: sub.id, url: url) else { return false }
             store.mutateSubscription(id: sub.id) { $0.hwidStatus = .maxDevicesReached }
             return false
         } catch {

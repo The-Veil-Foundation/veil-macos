@@ -32,15 +32,14 @@ protocol ControlBackend: AnyObject {
     /// The core's log, as it stands. The router redacts and narrows it.
     func log() -> String
     /// The same report the Export diagnostics button copies.
-    func diagnostics() -> String
+    func diagnostics() async -> String
     /// Pushes the current settings into a live connection, so an edit takes
     /// effect without naming a server to reconnect to.
     func apply()
 
     func connect(serverID: UUID) throws
     func disconnect()
-    /// The configuration the current settings would produce, for a caller that
-    /// wants to check its own edit before asking for a reconnect.
+    /// Routing preview for checking edits without disclosing credentials.
     func renderedProfile() throws -> String
 }
 
@@ -100,7 +99,7 @@ struct ControlSkipNote: Codable {
 /// One application a rule can be written against.
 struct ControlApp: Codable {
     var name: String
-    /// What a rule must contain — sing-box matches the executable, not the
+    /// What a rule must contain — Veil Core matches the executable, not the
     /// name on the icon.
     var processName: String
     var path: String
@@ -162,6 +161,14 @@ struct ControlResponse {
 @MainActor
 struct ControlRouter {
     let backend: ControlBackend
+
+    func respond(to request: ControlRequest) async -> ControlResponse {
+        if request.origin == nil, request.method == "GET",
+           request.path == "/v1/diagnostics" || request.path == "/v1/diagnostics/" {
+            return .json(["report": Redaction.text(await backend.diagnostics())])
+        }
+        return handle(request)
+    }
 
     func handle(_ request: ControlRequest) -> ControlResponse {
         if request.origin != nil {
@@ -278,9 +285,6 @@ struct ControlRouter {
             // boundary the secret would cross.
             return .json(["log": Redaction.text(tail)])
 
-        case ("GET", "/v1/diagnostics"):
-            return .json(["report": Redaction.text(backend.diagnostics())])
-
         case ("POST", "/v1/apply"):
             backend.apply()
             return .ok
@@ -331,7 +335,7 @@ struct ControlRouter {
             ["PUT /v1/dns", "replace the resolver settings"],
             ["GET /v1/preset", "current preset and the available ones"],
             ["PUT /v1/preset", "{\"preset\": \"bypassLAN\"}"],
-            ["GET /v1/config", "the configuration the current settings would produce"],
+            ["GET /v1/config", "routing preview without credentials"],
             ["POST /v1/connect", "{\"serverID\": \"<uuid>\"}"],
             ["POST /v1/disconnect", "stop the tunnel"],
             ["GET /v1/sources", "where the servers come from, with what each fetch skipped"],

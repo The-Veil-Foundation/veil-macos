@@ -551,3 +551,15 @@
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
 "Show country filter chips" = "देश फ़िल्टर चिप्स दिखाएँ";
 "Shows parsed countries as filter chips above the server list." = "सर्वर सूची के ऊपर पहचाने गए देशों को फ़िल्टर चिप्स के रूप में दिखाता है।";
+"The provider receives your Mac model, OS version and User-Agent." = "प्रदाता को आपके Mac का मॉडल, OS संस्करण और User-Agent मिलता है।";
+"Use a separate ID for this subscription" = "इस सदस्यता के लिए अलग आईडी इस्तेमाल करें";
+"The current device ID will be sent." = "मौजूदा डिवाइस आईडी भेजी जाएगी।";
+"No device ID will be sent." = "डिवाइस आईडी नहीं भेजी जाएगी।";
+"The subscription changed. Try again." = "सदस्यता बदल गई है। फिर कोशिश करें।";
+"Approve in Login Items…" = "लॉगिन आइटम में अनुमति दें…";
+"Could not change the login item." = "लॉगिन आइटम बदला नहीं जा सका।";
+"Individual subscription settings take precedence." = "हर सदस्यता की अपनी सेटिंग को प्राथमिकता मिलती है।";
+"Some links or device IDs are stored locally outside Keychain." = "कुछ लिंक या डिवाइस आईडी स्थानीय रूप से कीचेन के बाहर सहेजे गए हैं।";
+"Local file" = "स्थानीय फ़ाइल";
+"This node needs an address and a port between 1 and 65535." = "इस नोड के लिए पता और 1 से 65535 के बीच का पोर्ट दर्ज करें।";
+"The routing core failed to start." = "रूटिंग कोर शुरू नहीं हो सका।";

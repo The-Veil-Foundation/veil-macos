@@ -1,65 +1,87 @@
 import Foundation
 
-/// Runs an edited configuration past the core that will execute it.
-///
-/// The cores can check a config without running it — `xray run -test` and
-/// `sing-box check` — and their complaints name the offending field. Showing
-/// that message is the difference between a typo caught while it is being typed
-/// and a connection that never comes up for no stated reason.
+/// Checks the same profile that the macOS client sends to Veil Core.
 enum ConfigValidator {
-
     enum Outcome: Equatable {
         case ok
-        /// The core refused it, with its own message.
         case failed(String)
-        /// The core is not on disk. A development build with unfetched
-        /// binaries, not something the user can act on.
         case unavailable
     }
 
     #if os(macOS)
     static func check(_ server: ProxyConfig) async -> Outcome {
-        // The cores do not mind a node with no credential in it: sing-box will
-        // happily dial a Hysteria2 server with an empty password, and the
-        // server answers with its masquerade page, which the core reports as
-        // "authentication failed, status code: 404" — a message about the far
-        // end when the problem is a link that never carried an auth string.
-        // Say so here instead.
         if let missing = missingCredential(server) { return .failed(missing) }
-
-        let engine = server.engine
-        guard let binary = CoreBinary.locate(for: engine) else { return .unavailable }
-
-        let data: Data
-        do {
-            switch engine {
-            case .singbox:
-                var profile = SingBoxProfile()
-                profile.servers = [server]
-                profile.defaultTarget = .server(server.id)
-                data = try SingBoxProfileBuilder.jsonData(profile)
-            case .xray:
-                data = try XrayConfigBuilder.jsonData(for: server)
-            }
-        } catch {
-            return .failed(error.localizedDescription)
+        guard !server.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (1...65535).contains(server.port) else {
+            return .failed("This node needs an address and a port between 1 and 65535.")
         }
-
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("veil-check-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: file) }
-        do {
-            try data.write(to: file, options: .atomic)
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-
-        let arguments = engine == .singbox
-            ? ["check", "-c", file.path]
-            : ["run", "-test", "-config", file.path]
-        return await run(binary, arguments)
+        let profile = VeilCoreProfileBuilder.buildRunConfig(
+            active: server, allServers: [server], settings: AppSettings(),
+            ports: InboundPorts(socks: 0, http: 0), includeTun: false,
+            controlPort: 0, controlSecret: "")
+        return await checkProfile(profile)
     }
 
+    /// Veil Core has no check command. Load the profile without a TUN
+    /// or proxy listeners. Its authenticated loopback API only starts after
+    /// the engine has successfully built the active profile.
+    static func checkProfile(_ profile: [String: Any]) async -> Outcome {
+        guard let active = profile["active"] as? String else { return .unavailable }
+        guard let binary = CoreBinary.locate("veil-core"),
+              let port = PortAllocator.free(count: 1, from: Int.random(in: 30_000...49_000)).first
+        else { return .unavailable }
+
+        let secret = UUID().uuidString
+        let client = ControlAPIClient(port: port, secret: secret)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("veil-check-\(UUID())", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("config.json")
+            let log = directory.appendingPathComponent("stderr")
+            var config = profile.filter { ["active", "profiles", "options"].contains($0.key) }
+            config["control"] = ["listen": "127.0.0.1:\(port)", "secret": secret]
+            let data = try JSONSerialization.data(withJSONObject: config)
+            guard SecureFile.write(data, to: file), SecureFile.write(Data(), to: log) else {
+                return .unavailable
+            }
+            let errors = try FileHandle(forWritingTo: log)
+            defer { try? errors.close() }
+            let process = Process()
+            process.executableURL = binary
+            process.arguments = ["run", "-c", file.path]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = errors
+            try process.run()
+            defer {
+                if process.isRunning {
+                    process.terminate()
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                    }
+                }
+            }
+
+            let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+            while process.isRunning, ContinuousClock.now < deadline {
+                try Task.checkCancellation()
+                if let tag = try? await client.selected(in: ProfileTags.defaultSelector) {
+                    return tag == active ? .ok : .unavailable
+                }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            guard !process.isRunning else { return .unavailable }
+            let message = try String(contentsOf: log, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return message.isEmpty ? .unavailable : .failed(message)
+        } catch is CancellationError {
+            return .unavailable
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
     #endif
 
     /// The credential this protocol cannot connect without, when it is absent.
@@ -82,36 +104,4 @@ enum ConfigValidator {
             return nil
         }
     }
-
-    #if os(macOS)
-    private static func run(_ binary: URL, _ arguments: [String]) async -> Outcome {
-        await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = binary
-            process.arguments = arguments
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-
-            do {
-                try process.run()
-            } catch {
-                return continuation.resume(returning: .failed(error.localizedDescription))
-            }
-            // Read before waiting: a core with plenty to say would otherwise
-            // fill the pipe and block forever.
-            let output = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
-            process.waitUntilExit()
-
-            guard process.terminationStatus != 0 else {
-                return continuation.resume(returning: .ok)
-            }
-            let message = String(data: output, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            continuation.resume(returning: .failed(message.isEmpty
-                ? "The core refused this configuration."
-                : message))
-        }
-    }
-    #endif
 }

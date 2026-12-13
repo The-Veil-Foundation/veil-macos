@@ -1,4 +1,5 @@
 import os
+import VeilHelperKit
 import XCTest
 @testable import XrayClient
 
@@ -91,12 +92,14 @@ final class ConnectionLifecycleTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(manager.state, .connected)
+        XCTAssertTrue(manager.modeLocked)
+        XCTAssertTrue(manager.tunActive)
         XCTAssertEqual(manager.activeServerID, second.id)
     }
 
     @MainActor
     func testLocalConnectReturnsWhileTheTransportQueueIsBusy() async throws {
-        guard CoreBinary.locate(for: .singbox) != nil else { throw XCTSkip("sing-box not available") }
+        try XCTSkipUnless(CoreBinary.locate("veil-core") != nil, "veil-core not available")
         let busy = expectation(description: "Transport queue is busy")
         let release = DispatchSemaphore(value: 0)
         ConnectionManager.transportQueue.async {
@@ -146,6 +149,9 @@ final class ConnectionLifecycleTests: XCTestCase {
 
         manager.clearLogs()
         XCTAssertEqual(manager.logs, "")
+        // Mirror the real helper, where output from the new core can only
+        // arrive after its start request on the transport queue.
+        await ConnectionManager.onTransport {}
 
         manager.disconnect()
         logTail.withLock { $0 += "new-line-3\n" }
@@ -160,9 +166,152 @@ final class ConnectionLifecycleTests: XCTestCase {
         XCTAssertFalse(manager.logs.contains("old-line-2"))
     }
 
+    @MainActor
+    func testHidingLogStopsHelperReadsAndReopeningResumesAtCursor() async throws {
+        try XCTSkipUnless(CoreBinary.locate("veil-core") != nil, "veil-core not available")
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in }, stop: {}, log: {
+                reads.withLock { count in
+                    count += 1
+                    return count == 1 ? "before-hide\n" : "before-hide\nafter-show\n"
+                }
+            }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        manager.setLogVisible(true)
+        defer { manager.setLogVisible(false); manager.disconnect() }
+        manager.connect(to: server("Hidden"))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("before-hide"), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(manager.runningCores.map(\.name), ["veil-core"])
+        XCTAssertTrue(manager.logs.contains("before-hide"))
+        manager.setLogVisible(false)
+        // Longer than the two-second poll interval including its tolerance.
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertEqual(reads.withLock { $0 }, 1)
+        manager.setLogVisible(true)
+        let resumed = ContinuousClock.now.advanced(by: .seconds(2))
+        while !manager.logs.contains("after-show"), ContinuousClock.now < resumed {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("after-show"))
+        XCTAssertEqual(manager.logs.components(separatedBy: "before-hide").count, 2)
+    }
+
+    @MainActor
+    func testFailedClearSnapshotDiscardsUnreadHistoryAfterRecovery() async throws {
+        let contents = OSAllocatedUnfairLock<String?>(initialState: "seen\n")
+        let recovered = expectation(description: "Helper recovered")
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in }, stop: {}, log: {
+                let text = contents.withLock { $0 }
+                if text == "seen\nunread\n" { recovered.fulfill() }
+                return text
+            }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        manager.setLogVisible(true)
+        defer { manager.setLogVisible(false); manager.disconnect() }
+        manager.connect(to: server("Logs"))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("seen"), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("seen"))
+        manager.setLogVisible(false)
+        contents.withLock { $0 = nil }
+        manager.clearLogs()
+        await ConnectionManager.onTransport {}
+        contents.withLock { $0 = "seen\nunread\n" }
+        manager.setLogVisible(true)
+        await fulfillment(of: [recovered], timeout: 3)
+        contents.withLock { $0 = "seen\nunread\nfresh\n" }
+        let resumed = ContinuousClock.now.advanced(by: .seconds(4))
+        while !manager.logs.contains("fresh"), ContinuousClock.now < resumed {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(manager.logs.contains("fresh"))
+        XCTAssertFalse(manager.logs.contains("unread"))
+    }
+
+    @MainActor
+    func testFailedRestartOnlyShowsNewCoreOutput() async {
+        let contents = OSAllocatedUnfairLock(initialState: "cleared\n")
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in
+                contents.withLock { $0 += "new error\n" }
+                throw CocoaError(.fileReadUnknown)
+            }, stop: {}, log: { contents.withLock { $0 } }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        manager.clearLogs()
+        manager.connect(to: server("Failed"))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("[error]"), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        guard case .failed = manager.state else { return XCTFail("Expected failure") }
+        XCTAssertFalse(manager.modeLocked)
+        XCTAssertTrue(manager.logs.contains("[core] new error"))
+        XCTAssertFalse(manager.logs.contains("cleared"))
+    }
+
+    @MainActor
+    func testLateReadCannotUndoClearOrMoveTheCursorBackwards() async {
+        let reading = expectation(description: "First read is in flight")
+        let released = DispatchSemaphore(value: 0)
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in }, stop: {}, log: {
+                let read = reads.withLock { count in count += 1; return count }
+                switch read {
+                case 1:
+                    reading.fulfill()
+                    _ = released.wait(timeout: .now() + 4)
+                    return "before\n"
+                case 2: return "before\nmarker\n"
+                default: return "before\nmarker\nfresh\nmarker\n"
+                }
+            }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        manager.setLogVisible(true)
+        defer { released.signal(); manager.setLogVisible(false); manager.disconnect() }
+        manager.connect(to: server("Logs"))
+        await fulfillment(of: [reading], timeout: 3)
+        manager.clearLogs()
+        await ConnectionManager.onTransport {}
+        released.signal()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.logs.contains("fresh"), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(manager.logs.contains("before"))
+        XCTAssertTrue(manager.logs.contains("[core] fresh\n[core] marker"))
+        XCTAssertEqual(manager.logs.components(separatedBy: "[core] marker").count, 2)
+    }
+
     private func server(_ name: String) -> ProxyConfig {
         var server = ProxyConfig(name: name, proto: .trojan, address: "127.0.0.1", port: 443)
         server.password = "sample"
         return server
+    }
+}
+
+// In-memory test logs model the complete contents of a single file.
+extension ConnectionManager.NativeCore {
+    init(start: @escaping @Sendable (Data, Bool) throws -> Void,
+         stop: @escaping @Sendable () -> Void,
+         log: @escaping @Sendable () -> String?) {
+        self.init(start: start, stop: stop, snapshot: { _ in
+            log().map { CoreLogSnapshot(file: "memory", start: 0, bytes: Data($0.utf8)) }
+        })
     }
 }

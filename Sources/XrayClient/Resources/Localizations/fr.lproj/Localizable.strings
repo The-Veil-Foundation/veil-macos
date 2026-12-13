@@ -551,3 +551,15 @@
 "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub";
 "Show country filter chips" = "Afficher les filtres de pays";
 "Shows parsed countries as filter chips above the server list." = "Affiche les pays détectés comme filtres au-dessus de la liste des serveurs.";
+"The provider receives your Mac model, OS version and User-Agent." = "Le fournisseur reçoit le modèle du Mac, la version du système et le User-Agent.";
+"Use a separate ID for this subscription" = "Utiliser un identifiant distinct pour cet abonnement";
+"The current device ID will be sent." = "L’identifiant actuel de l’appareil sera envoyé.";
+"No device ID will be sent." = "Aucun identifiant d’appareil ne sera envoyé.";
+"The subscription changed. Try again." = "L’abonnement a changé. Réessayez.";
+"Approve in Login Items…" = "Autoriser dans Ouverture…";
+"Could not change the login item." = "Impossible de modifier l’élément d’ouverture.";
+"Individual subscription settings take precedence." = "Les réglages propres à chaque abonnement sont prioritaires.";
+"Some links or device IDs are stored locally outside Keychain." = "Certains liens ou identifiants sont enregistrés localement hors du trousseau.";
+"Local file" = "Fichier local";
+"This node needs an address and a port between 1 and 65535." = "Indiquez une adresse et un port entre 1 et 65535 pour ce nœud.";
+"The routing core failed to start." = "Impossible de démarrer le moteur de routage.";

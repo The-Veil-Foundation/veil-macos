@@ -251,8 +251,14 @@ final class ControlServer {
                 let response: ControlResponse
                 switch parsed {
                 case .request(let request):
-                    response = self?.router?.handle(request)
-                        ?? .error("AI access is switched off in Veil", status: 403)
+                    if let router = self?.router {
+                        let reply = await router.respond(to: request)
+                        // No AI may have been enabled while probes were running.
+                        response = self?.router?.backend === router.backend
+                            ? reply : .error("AI access is switched off in Veil", status: 403)
+                    } else {
+                        response = .error("AI access is switched off in Veil", status: 403)
+                    }
                 case .failure(let message):
                     response = .error(message, status: 400)
                 case .incomplete:

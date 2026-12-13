@@ -112,7 +112,7 @@ final class RoutingRuleOrderTests: XCTestCase {
         // Things the core is not built from.
         reopened.appearance = .dark
         reopened.logPaneHeight = 240
-        reopened.lastRoutingTab = "dns"
+        reopened.launchAtLogin = true
         reopened.showSourcesTab = false
 
         XCTAssertEqual(settings.routingFingerprint, reopened.routingFingerprint)

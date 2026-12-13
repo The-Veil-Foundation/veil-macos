@@ -106,7 +106,9 @@ final class ConnectionManager {
     struct NativeCore: Sendable {
         let start: @Sendable (Data, Bool) throws -> Void
         let stop: @Sendable () -> Void
-        let log: @Sendable () -> String?
+        /// Polls already know the running helper's version. A failed launch
+        /// or a clear while disconnected may still have the older daemon.
+        let snapshot: @Sendable (_ checkVersion: Bool) -> CoreLogSnapshot?
 
         static let live = Self(
             start: { data, reusing in
@@ -117,7 +119,10 @@ final class ConnectionManager {
                 }
             },
             stop: TunManager.stopNativeCore,
-            log: { TunManager.nativeCoreStatus.log }
+            snapshot: { checkVersion in
+                guard !checkVersion || PrivilegedHelper.isReady else { return nil }
+                return PrivilegedHelper.coreLogSnapshot()
+            }
         )
     }
 
@@ -174,11 +179,10 @@ final class ConnectionManager {
     /// while this is non-zero: every fetch is an XPC round trip into a root
     /// process, and nobody reads a log with the window closed.
     private var logViewers = 0
-    /// Last line already shown, so a repeated tail is not printed twice.
-    private var coreLogSeen = ""
-    /// Bumped on every `clearLogs()` so an in-flight helper log read advances
-    /// the watermark instead of re-emitting lines the user just cleared.
-    private var logClearGeneration: UInt64 = 0
+    private var logCursor: CoreLogSnapshot.Cursor?
+    private var awaitingLogBoundary = false
+    private var needsLogBaseline = false
+    private(set) var logClearGeneration: UInt64 = 0
 
     /// When the current connect attempt began, for the "ready in Ns" log line.
     private var connectStarted: Date?
@@ -211,6 +215,8 @@ final class ConnectionManager {
     }
 
     var isConnected: Bool { state == .connected }
+    var modeLocked: Bool { isConnected || state == .connecting }
+    var tunActive: Bool { isConnected && activeMode == .tun }
 
     /// True when the routing has been edited since the running core was
     /// started, so a reconnect would change where traffic goes.
@@ -542,13 +548,14 @@ final class ConnectionManager {
     private func startProfileInHelper(_ data: Data, serverID: UUID, reusing: Bool) {
         let attempt = connectionAttempt
         let core = nativeCore
+        let generation = logClearGeneration
         registerTransport(mode: .tun, usingProfile: true)
         Self.enqueueTransport {
             do {
                 try core.start(data, reusing)
-                return (Result<Void, Error>.success(()), Optional<String>.none)
+                return (Result<Void, Error>.success(()), Optional<CoreLogSnapshot>.none)
             } catch {
-                return (.failure(error), core.log())
+                return (.failure(error), core.snapshot(true))
             }
         } completion: { [weak self] outcome in
             guard let self, self.isConnecting(attempt) else { return }
@@ -560,7 +567,12 @@ final class ConnectionManager {
                 self.appendLog("[info] tunnel up (\(owner) owns the interface)\n")
                 self.updateCoreLogPump()
             case .failure(let error):
-                if let tail, !tail.isEmpty { self.appendLog("[core] \(tail)\n") }
+                guard self.logClearGeneration == generation else {
+                    // An error may itself contain lines from before Clear.
+                    self.fail("The routing core failed to start.")
+                    return
+                }
+                if let tail { self.emitCoreLog(tail) }
                 self.fail(error.localizedDescription)
             }
         }
@@ -881,12 +893,12 @@ final class ConnectionManager {
     /// Starts or stops the pump to match whether it is wanted: TUN mode with
     /// the helper's core, and a log pane on screen.
     private func updateCoreLogPump() {
-        let wanted = logViewers > 0 && activeUsedProfile && activeMode == .tun
-            && (state == .connected || state == .connecting)
+        let wanted = !awaitingLogBoundary && logViewers > 0 && activeUsedProfile && activeMode == .tun
+            && state == .connected
         if wanted {
             startCoreLogPump()
         } else {
-            // Paused, not reset: the last line seen is kept, so reopening the
+            // Keep the cursor while paused, so reopening the
             // pane prints only what is new.
             coreLogTask?.cancel()
             coreLogTask = nil
@@ -906,20 +918,12 @@ final class ConnectionManager {
         let core = nativeCore
         coreLogTask = Task { [weak self] in
             while !Task.isCancelled {
-                let clearGen = await MainActor.run { self?.logClearGeneration }
-                let tail = await Task.detached(priority: .utility) {
-                    core.log()
-                }.value
-                if Task.isCancelled { return }
-                await MainActor.run {
-                    guard let self, self.activeMode == .tun else { return }
-                    if let tail {
-                        if self.logClearGeneration == clearGen {
-                            self.emitCoreLog(tail)
-                        } else {
-                            self.advanceCoreLogWatermark(tail)
-                        }
-                    }
+                let generation = self?.logClearGeneration
+                let snapshot = await Task.detached(priority: .utility) { core.snapshot(false) }.value
+                guard !Task.isCancelled else { return }
+                if let self, self.activeMode == .tun, self.logClearGeneration == generation,
+                   let snapshot {
+                    self.emitCoreLog(snapshot)
                 }
                 try? await Task.sleep(for: .seconds(2), tolerance: .milliseconds(500))
             }
@@ -931,25 +935,19 @@ final class ConnectionManager {
         coreLogTask = nil
     }
 
-    private func advanceCoreLogWatermark(_ tail: String) {
-        if let last = tail.split(separator: "\n", omittingEmptySubsequences: true).last {
-            coreLogSeen = String(last)
+    private func emitCoreLog(_ snapshot: CoreLogSnapshot) {
+        guard !awaitingLogBoundary else { return }
+        if needsLogBaseline {
+            // The helper was unavailable at Clear. Do not treat its entire
+            // history as new output when it returns.
+            logCursor = snapshot.cursor
+            needsLogBaseline = false
+            return
         }
-    }
-
-    /// Prints the lines of `tail` that have not been printed yet.
-    private func emitCoreLog(_ tail: String) {
-        let lines = tail.split(separator: "\n", omittingEmptySubsequences: true)
-            .map(String.init)
-        guard !lines.isEmpty else { return }
-        // The tail is a fixed number of trailing lines, so consecutive reads
-        // overlap. Resume after the last line already shown; when it has fallen
-        // out of the window entirely, everything in hand is new.
-        let start = coreLogSeen.isEmpty ? 0
-            : (lines.lastIndex(of: coreLogSeen).map { $0 + 1 } ?? 0)
-        guard start < lines.count else { return }
-        for line in lines[start...] { appendLog("[core] \(line)\n") }
-        coreLogSeen = lines[lines.count - 1]
+        if let logCursor, logCursor.file == snapshot.cursor.file,
+           snapshot.cursor.offset <= logCursor.offset { return }
+        for line in snapshot.lines(after: logCursor) { appendLog("[core] \(line)\n") }
+        logCursor = snapshot.cursor
     }
 
     // MARK: - Uptime
@@ -1157,16 +1155,21 @@ final class ConnectionManager {
         logFlushTask?.cancel()
         logFlushTask = nil
         logClearGeneration &+= 1
-        if mode == .tun || activeMode == .tun {
-            let core = nativeCore
-            let gen = logClearGeneration
-            Task.detached(priority: .utility) { [weak self] in
-                guard let tail = core.log() else { return }
-                await MainActor.run {
-                    guard let self, self.logClearGeneration == gen else { return }
-                    self.advanceCoreLogWatermark(tail)
-                }
-            }
+        guard mode == .tun || activeMode == .tun || logCursor != nil else { return }
+        // Order the boundary before a reconnect requested immediately after Clear.
+        // Ignore earlier reads, even if a slow XPC response arrives out of order.
+        awaitingLogBoundary = true
+        stopCoreLogPump()
+        let checkVersion = !tunActive
+        let core = nativeCore
+        let generation = logClearGeneration
+        Self.enqueueTransport({ core.snapshot(checkVersion)?.cursor }) { [weak self] cursor in
+            guard let self, self.logClearGeneration == generation else { return }
+            // An older cursor cannot cover output written since the last poll.
+            self.logCursor = cursor
+            self.needsLogBaseline = cursor == nil
+            self.awaitingLogBoundary = false
+            self.updateCoreLogPump()
         }
     }
 
@@ -1188,7 +1191,8 @@ final class ConnectionManager {
         }
         guard logFlushTask == nil else { return }
         logFlushTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            do { try await Task.sleep(for: .milliseconds(200)) }
+            catch { return }
             self?.flushLog()
         }
     }

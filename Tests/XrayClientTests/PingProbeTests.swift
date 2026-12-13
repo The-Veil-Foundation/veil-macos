@@ -1,9 +1,7 @@
+import Network
 import XCTest
 @testable import XrayClient
 
-/// The proxy ping modes start a throwaway core built from every node in the
-/// batch, so its config has to be one the real binaries accept — with the
-/// interface pin the probes use while the tunnel is up.
 final class PingProbeTests: XCTestCase {
 
     func testLatencyBandsUseTheProbeMode() {
@@ -28,47 +26,59 @@ final class PingProbeTests: XCTestCase {
         return node
     }
 
-    private func check(_ config: [String: Any], engine: CoreEngine) throws -> (Int32, String) {
-        let binary = try XCTUnwrap(CoreBinary.locate(for: engine))
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ping-test-\(UUID().uuidString).json")
-        try JSONSerialization.data(withJSONObject: config).write(to: file)
+    /// A null ping result alone cannot distinguish an invalid profile from a
+    /// closed endpoint. Load each exact ping item into the engine as well.
+    private func checkPingBatch(_ nodes: [ProxyConfig]) async throws {
+        let request = try VeilCoreProfileBuilder.pingRequestData(
+            items: nodes.map { (id: $0.id.uuidString, node: $0) },
+            url: URL(string: "http://127.0.0.1:1/probe")!, timeout: 0.6, concurrency: 2)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: request) as? [String: Any])
+        let items = try XCTUnwrap(payload["items"] as? [[String: Any]])
+        XCTAssertEqual(items.compactMap { $0["id"] as? String }, nodes.map { $0.id.uuidString })
+        for item in items {
+            let profile = try XCTUnwrap(item["profile"] as? [String: Any])
+            let outcome = await ConfigValidator.checkProfile(["active": "probe", "profiles": ["probe": profile]])
+            XCTAssertEqual(outcome, .ok)
+        }
+
+        let binary = try XCTUnwrap(CoreBinary.locate("veil-core"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("veil-ping-\(UUID()).json")
+        try request.write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         let process = Process()
         process.executableURL = binary
-        process.arguments = engine == .singbox
-            ? ["check", "-c", file.path]
-            : ["run", "-test", "-config", file.path]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
+        process.arguments = ["ping", "-c", file.path]
+        let output = Pipe()
+        process.standardOutput = output
         try process.run()
-        let output = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
+        let data = try output.fileHandleForReading.readToEnd() ?? Data()
         process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: output, as: UTF8.self))
+        XCTAssertEqual(process.terminationStatus, 0)
+        let ids = try data.split(separator: 10).map { line in
+            let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line)) as? [String: Any])
+            XCTAssertTrue(result["ms"] is NSNull)
+            return try XCTUnwrap(result["id"] as? String)
+        }
+        XCTAssertEqual(ids.sorted(), nodes.map { $0.id.uuidString }.sorted())
     }
 
-    func testXrayAcceptsThePingCore() throws {
-        try XCTSkipUnless(CoreBinary.locate(for: .xray) != nil, "core not fetched")
-        var vmess = ProxyConfig(name: "DE", proto: .vmess, address: "example.com", port: 443)
+    func testVeilCorePingsVLESSAndVMess() async throws {
+        var node = vless()
+        node.address = "127.0.0.1"
+        node.port = 1
+        var vmess = ProxyConfig(name: "DE", proto: .vmess, address: "127.0.0.1", port: 1)
         vmess.uuid = "11111111-2222-3333-4444-555555555555"
-        let config = ProxyProbe.xrayConfig([vless(), vmess], ports: [20001, 20002],
-                                           interface: "en0")
-        let (status, output) = try check(config, engine: .xray)
-        XCTAssertEqual(status, 0, output)
+        try await checkPingBatch([node, vmess])
     }
 
-    func testSingBoxAcceptsThePingCore() throws {
-        try XCTSkipUnless(CoreBinary.locate(for: .singbox) != nil, "core not fetched")
-        var hy2 = ProxyConfig(name: "hy", proto: .hysteria2, address: "example.com", port: 443)
+    func testVeilCorePingsHysteriaAndWireGuard() async throws {
+        var hy2 = ProxyConfig(name: "hy", proto: .hysteria2, address: "127.0.0.1", port: 1)
         hy2.password = "pw"
-        var wg = ProxyConfig(name: "wg", proto: .wireguard, address: "5.6.7.8", port: 51820)
-        wg.privateKey = "aGVsbG9oZWxsb2hlbGxvaGVsbG9oZWxsb2hlbGxvMDA="
-        wg.peerPublicKey = "aGVsbG9oZWxsb2hlbGxvaGVsbG9oZWxsb2hlbGxvMDA="
-        let config = ProxyProbe.singBoxConfig([hy2, wg], ports: [20003, 20004],
-                                              interface: "en0")
-        let (status, output) = try check(config, engine: .singbox)
-        XCTAssertEqual(status, 0, output)
+        var wg = ProxyConfig(name: "wg", proto: .wireguard, address: "127.0.0.1", port: 1)
+        wg.privateKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        wg.peerPublicKey = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        wg.localAddresses = ["10.0.0.2/32"]
+        try await checkPingBatch([hy2, wg])
     }
 
     func testEveryNodeGetsItsOwnInboundAndRoute() {
@@ -142,54 +152,71 @@ final class PingProbeTests: XCTestCase {
     }
 }
 
-/// End to end: a local Shadowsocks server stands in for a node, and the probe
-/// times a real request through the throwaway core in front of it.
+/// A loopback-only HTTP proxy answers CONNECT and the tunneled probe itself.
+/// No public test endpoint, DNS query or additional core binary is needed.
 final class PingProbeLiveTests: XCTestCase {
-
     func testARequestThroughALocalNodeIsTimed() async throws {
-        try XCTSkipUnless(CoreBinary.locate(for: .xray) != nil, "core not fetched")
-        let binary = try XCTUnwrap(CoreBinary.locate(for: .xray))
-        let url = URL(string: PingMode.defaultURL)!
-        let direct = try? await URLSession.shared.data(from: url)
-        try XCTSkipIf(direct == nil, "no network")
-
-        let port = ProxyProbe.freePorts(1)[0]
-        let server: [String: Any] = [
-            "log": ["loglevel": "none"],
-            "inbounds": [[
-                "listen": "127.0.0.1", "port": port, "protocol": "shadowsocks",
-                "settings": ["method": "chacha20-ietf-poly1305", "password": "probe",
-                             "network": "tcp,udp"]
-            ]],
-            "outbounds": [["protocol": "freedom"]]
-        ]
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ping-server-\(UUID().uuidString).json")
-        try JSONSerialization.data(withJSONObject: server).write(to: file)
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = ["run", "-c", file.path]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        defer { process.terminate(); try? FileManager.default.removeItem(at: file) }
-        try await Task.sleep(nanoseconds: 500_000_000)
-
-        var node = ProxyConfig(name: "local", proto: .shadowsocks, address: "127.0.0.1", port: port)
-        node.method = "chacha20-ietf-poly1305"
-        node.password = "probe"
+        _ = try XCTUnwrap(CoreBinary.locate("veil-core"))
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Loopback proxy listening")
+        let queue = DispatchQueue(label: "veil.test.ping")
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+        }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            Self.receive(connection, tunnel: false)
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
+        var node = ProxyConfig(name: "local", proto: .http, address: "127.0.0.1", port: Int(port.rawValue))
+        node.username = "user"
+        node.password = "pass"
         var dead = node
         dead.id = UUID()
         dead.password = "wrong"
 
         let results = Results()
-        let request = ProxyProbe.Request(url: url, method: "GET", timeout: 5, interface: nil)
+        let request = ProxyProbe.Request(url: URL(string: "http://127.0.0.1:8888/probe")!,
+                                         method: "GET", timeout: 3, interface: nil)
         await ProxyProbe.measure([node, dead], request: request) { batch in
             await results.merge(batch)
         }
         let all = await results.all
+        XCTAssertEqual(Set(all.keys), [node.id, dead.id])
         XCTAssertNotNil(all[node.id] ?? nil, "a working node gets a number")
-        XCTAssertNil(all[dead.id] ?? nil, "a node with the wrong key does not")
+        XCTAssertNil(all[dead.id] ?? nil, "a rejected credential must not report a latency")
+    }
+
+    private static func receive(_ connection: NWConnection, tunnel: Bool, buffer: Data = Data()) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, done, error in
+            guard let data, error == nil else { connection.cancel(); return }
+            let bytes = buffer + data
+            let head = String(decoding: bytes, as: UTF8.self)
+            guard head.contains("\r\n\r\n") else {
+                if done || bytes.count > 8192 { connection.cancel(); return }
+                receive(connection, tunnel: tunnel, buffer: bytes)
+                return
+            }
+            let authorized = head.hasPrefix("CONNECT 127.0.0.1:8888 ")
+                && head.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n")
+            let reply: String
+            if tunnel {
+                XCTAssertTrue(head.hasPrefix("GET /probe ") || head.hasPrefix("HEAD /probe "), head)
+                reply = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"
+            } else {
+                reply = authorized ? "HTTP/1.1 200 Connection Established\r\n\r\n"
+                                   : "HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n"
+            }
+            connection.send(content: Data(reply.utf8), completion: .contentProcessed { error in
+                if !tunnel && authorized && error == nil { receive(connection, tunnel: true) }
+                else { connection.cancel() }
+            })
+        }
     }
 
     actor Results {

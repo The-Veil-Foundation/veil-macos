@@ -8,8 +8,8 @@ public enum VeilHelperInfo {
 
     /// Bumped whenever the protocol changes. The app refuses to talk to a
     /// helper that does not match and asks the user to reinstall it.
-    // The helper installs its own copy of veil-core (sing-box removed).
-    public static let protocolVersion = 10
+    // Version 11 adds byte positions to native core logs.
+    public static let protocolVersion = 11
 
     /// Root-owned directory holding the helper, `tun2socks`, the pinned client
     /// requirement and the tunnel state. Nothing here is writable by the user,
@@ -109,7 +109,9 @@ public enum VeilHelperInfo {
     /// Stops the core and removes the interface it created.
     func stopCore(reply: @escaping (String?) -> Void)
 
-    /// Whether the core is running, plus the last few lines it logged — the
-    /// app has no way to read a root-owned log itself.
+    /// Encoded CoreLogSnapshot for incremental reads of the root-owned file.
+    func coreLogSnapshot(reply: @escaping (Data?) -> Void)
+
+    /// Kept for status checks and diagnostics against older helpers.
     func coreStatus(reply: @escaping (Bool, String?) -> Void)
 }

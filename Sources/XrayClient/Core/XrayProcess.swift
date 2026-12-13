@@ -79,9 +79,14 @@ enum CoreBinary {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         do {
+            let exited = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in exited.signal() }
             try process.run()
+            guard exited.wait(timeout: .now() + 3) == .success else {
+                if process.isRunning { process.terminate() }
+                return nil
+            }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
             guard process.terminationStatus == 0,
                   let line = String(data: data, encoding: .utf8)?.split(whereSeparator: \.isNewline).first
             else { return nil }

@@ -143,13 +143,48 @@ final class ControlCoverageTests: XCTestCase {
         }
     }
 
-    func testDiagnosticsComeBackRedacted() throws {
+    func testDiagnosticsComeBackRedacted() async throws {
         let backend = FakeBackend()
         backend.storedDiagnostics = "url: https://panel.example.com/sub/SeCrEtToKeN"
 
-        let response = router(backend).handle(request("GET", "/v1/diagnostics"))
+        let response = await router(backend).respond(to: request("GET", "/v1/diagnostics"))
+        XCTAssertEqual(response.status, 200)
 
         XCTAssertFalse(String(decoding: response.body, as: UTF8.self).contains("SeCrEtToKeN"))
+    }
+
+    func testPreviewOnlyIncludesRoutingFields() throws {
+        let marker = UUID().uuidString
+        var node = ProxyConfig(name: marker, proto: .trojan, address: marker, port: 443)
+        node.password = marker
+        node.sni = marker
+        var peer = ProxyConfig(name: marker, proto: .wireguard, address: marker, port: 51820)
+        peer.privateKey = marker
+        peer.presharedKey = marker
+        var group = ServerGroup(name: marker, kind: .selector, memberIDs: [node.id, peer.id])
+        group.selectedID = node.id
+        group.testURL = marker
+        let rules = [RoutingRule(name: marker, target: .group(group.id), domains: ["example.org"]),
+                     RoutingRule(target: .block, enabled: false)]
+        let preview = AppControlBackend.routingPreview(servers: [node, peer], groups: [group],
+                                                       selectedID: node.id, rules: rules)
+        let data = try JSONSerialization.data(withJSONObject: preview)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(marker))
+        let nodes = try XCTUnwrap(preview["outbounds"] as? [[String: Any]])
+        XCTAssertEqual(nodes.last?["outbounds"] as? [String], [node.id, peer.id].map(ProfileTags.server))
+        XCTAssertEqual(nodes.last?["default"] as? String, ProfileTags.server(node.id))
+        XCTAssertEqual(nodes.first?["type"] as? String, "trojan")
+        let route = try XCTUnwrap(preview["route"] as? [String: Any])
+        XCTAssertEqual(route["final"] as? String, ProfileTags.server(node.id))
+        let matches = try XCTUnwrap(route["rules"] as? [[String: Any]])
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertEqual(matches.first?["outbound"] as? String, group.tag)
+    }
+
+    func testNewInstallsRequireOptInAndExistingChoiceSurvives() throws {
+        XCTAssertTrue(AppSettings().noAI)
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"noAI":false}"#.utf8))
+        XCTAssertFalse(settings.noAI)
     }
 
     // MARK: - Harness

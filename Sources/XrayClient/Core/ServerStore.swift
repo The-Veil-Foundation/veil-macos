@@ -9,6 +9,30 @@ final class ServerStore {
     private(set) var subscriptions: [Subscription] = []
     var settings = AppSettings()
     var selectedServerID: UUID?
+    #if os(macOS)
+    /// One-shot navigation from a command, including an already visible window.
+    enum SettingsDestination { case general, rules, groups }
+    var requestedSettingsPane: SettingsDestination?
+    #endif
+    private(set) var fileBackedURLs: Set<UUID> = []
+    @ObservationIgnored private var refreshTokens: [UUID: UUID] = [:]
+
+    /// A response belongs to a particular incarnation of a source. Starting
+    /// another refresh supersedes the earlier one even if the URL is identical.
+    func beginRefresh(id: UUID, url: String) -> UUID? {
+        guard subscriptions.contains(where: { $0.id == id && $0.url == url }) else { return nil }
+        let token = UUID()
+        refreshTokens[id] = token
+        return token
+    }
+
+    func isCurrentRefresh(_ token: UUID, id: UUID, url: String) -> Bool {
+        refreshTokens[id] == token && subscriptions.contains { $0.id == id && $0.url == url }
+    }
+
+    func finishRefresh(_ token: UUID, id: UUID) {
+        if refreshTokens[id] == token { refreshTokens[id] = nil }
+    }
 
     private let fileURL: URL
     private let writeData: @Sendable (Data, URL) -> Bool
@@ -158,6 +182,46 @@ final class ServerStore {
         save()
     }
 
+    #if os(macOS)
+    /// Undo only this edit. A subscription may refresh or a new manual node
+    /// may be added before Undo, so restoring the entire store would lose work.
+    func deleteManualServers(ids: Set<UUID>, undoManager: UndoManager?, action: String) {
+        guard let index = subscriptions.firstIndex(where: \.isManual) else { return }
+        let manual = subscriptions[index]
+        let removed = manual.servers.enumerated().filter { ids.contains($0.element.id) }
+        guard !removed.isEmpty else { return }
+        let deleted = Set(removed.map { $0.element.id })
+        let selected = selectedServerID.flatMap { deleted.contains($0) ? $0 : nil }
+        let last = settings.lastSelectedServerID.flatMap { deleted.contains($0) ? $0 : nil }
+        removeServers(ids: deleted)
+        undoManager?.registerUndo(withTarget: self) { [weak undoManager] store in
+            if let current = store.subscriptions.firstIndex(where: \.isManual) {
+                var nodes = store.subscriptions[current].servers
+                let knownIDs = Set(nodes.map(\.id))
+                for (offset, server) in removed where !knownIDs.contains(server.id) {
+                    nodes.insert(server, at: min(offset, nodes.count))
+                }
+                store.subscriptions[current].servers = nodes
+                if store.subscriptions[current].id != manual.id {
+                    let existing = store.subscriptions[current].declaredGroups
+                    let known = Set(existing.map(\.id))
+                    store.subscriptions[current].groups = existing + manual.declaredGroups.filter { !known.contains($0.id) }
+                }
+            } else {
+                store.subscriptions.insert(manual, at: min(index, store.subscriptions.count))
+            }
+            if store.selectedServerID == nil { store.selectedServerID = selected }
+            if store.settings.lastSelectedServerID == nil { store.settings.lastSelectedServerID = last }
+            store.save()
+            undoManager?.registerUndo(withTarget: store) { [weak undoManager] store in
+                store.deleteManualServers(ids: deleted, undoManager: undoManager, action: action)
+            }
+            undoManager?.setActionName(action)
+        }
+        undoManager?.setActionName(action)
+    }
+    #endif
+
     /// Removes specific servers (by id) from any subscription group. Empties the
     /// Manual group if it becomes empty.
     func removeServers(ids: Set<UUID>) {
@@ -167,7 +231,8 @@ final class ServerStore {
         }
         // Drop an emptied Manual group to keep the list tidy.
         subscriptions.removeAll { $0.isManual && $0.servers.isEmpty }
-        if let sel = selectedServerID, !ids.contains(sel) {} else { selectedServerID = nil }
+        if let sel = selectedServerID, ids.contains(sel) { selectedServerID = nil }
+        if let last = settings.lastSelectedServerID, ids.contains(last) { settings.lastSelectedServerID = nil }
         save()
     }
 
@@ -204,14 +269,22 @@ final class ServerStore {
 
     /// Adds or refreshes a subscription; everything the panel reported in its
     /// response headers lands on the profile.
+    @discardableResult
     func addOrUpdateSubscription(name: String, url: String,
                                  servers: [ProxyConfig],
                                  groups: [ServerGroup] = [],
                                  metadata: SubscriptionMetadata,
                                  format: SubscriptionPayload.Format?,
-                                 skipped: [SubscriptionPayload.SkipNote] = []) {
+                                 skipped: [SubscriptionPayload.SkipNote] = [],
+                                 updating expectedID: UUID? = nil) -> UUID? {
         let idx = subscriptions.firstIndex { $0.url == url }
+        if let expectedID {
+            guard let idx, subscriptions[idx].id == expectedID else { return nil }
+        }
+        let id: UUID
         if let idx {
+            id = subscriptions[idx].id
+            refreshTokens[id] = nil
             // Preserve UI state and identity, refresh the contents. A fetch
             // reparses every entry and so mints a new id for each one; matching
             // them back onto what is stored is what keeps group membership,
@@ -237,8 +310,10 @@ final class ServerStore {
             sub.lastSkipped = skipped.isEmpty ? nil : skipped
             sub.apply(metadata)
             subscriptions.append(sub)
+            id = sub.id
         }
         save()
+        return id
     }
 
     /// Applies an in-place edit to one subscription and persists it.
@@ -254,6 +329,7 @@ final class ServerStore {
         if let going = subscriptions.first(where: { $0.id == id }) {
             for server in going.servers { settings.nodeAnnotations[server.id] = nil }
         }
+        refreshTokens[id] = nil
         subscriptions.removeAll { $0.id == id }
         Keychain.remove(account: KeychainAccount.subscriptionURL(id))
         DeviceID.clearOverride(for: id)
@@ -443,6 +519,7 @@ final class ServerStore {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         guard let decoded = try? JSONDecoder().decode(Persisted.self, from: data) else { return }
         settings = decoded.settings ?? AppSettings()
+        fileBackedURLs = Set(decoded.subscriptions.filter { $0.url != nil }.map(\.id))
         subscriptions = decoded.subscriptions.map { sub in
             guard sub.url == nil, sub.hasStoredURL == true else { return sub }
             var restored = sub
@@ -467,6 +544,7 @@ final class ServerStore {
             }
             return copy
         }
+        fileBackedURLs = Set(persisted.filter { $0.url != nil }.map(\.id))
         let payload = Persisted(subscriptions: persisted, settings: settings)
         let url = fileURL
         let writeData = writeData

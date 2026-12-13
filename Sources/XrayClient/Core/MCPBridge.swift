@@ -234,7 +234,7 @@ enum MCPBridge {
                  properties: ["nodes": ["type": "object", "description": "annotations keyed by node uuid"]],
                  required: ["nodes"], readOnly: false, call: put("/v1/nodes", "nodes")),
             Tool(name: "render_config",
-                 description: "The core profile the current settings would produce, without connecting. The cheapest way to check an edit.",
+                 description: "Preview routing rules, node types and group membership without credentials or connection details.",
                  call: get("/v1/config")),
             Tool(name: "get_logs",
                  description: "The tail of the core's log, redacted.",
@@ -346,8 +346,8 @@ enum MCPBridge {
         let store = ControlSocket.url.deletingLastPathComponent().appendingPathComponent("store.json")
         guard let data = try? Data(contentsOf: store),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let settings = object["settings"] as? [String: Any] else { return false }
-        return settings["noAI"] as? Bool ?? false
+              let settings = object["settings"] as? [String: Any] else { return true }
+        return settings["noAI"] as? Bool ?? true
     }
 
     /// Opens the bundle this binary lives in, in the background.

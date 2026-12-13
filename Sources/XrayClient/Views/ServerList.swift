@@ -26,6 +26,7 @@ struct ServerListView: View {
 /// groupings it is a facet — a country or a tag — and the header is just a name
 /// and a count.
 struct ListSectionView: View {
+    @Environment(\.undoManager) private var undoManager
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
@@ -38,6 +39,7 @@ struct ListSectionView: View {
     var selectedForDeletion: Binding<Set<UUID>> = .constant([])
 
     @State private var qrServer: ProxyConfig?
+    @State private var pendingDeletion: ProxyConfig?
     @State private var editing: ProxyConfig?
     @State private var showHiddenHere = false
     @State private var dropTargetServerID: UUID?
@@ -90,6 +92,19 @@ struct ListSectionView: View {
                 .strokeBorder(Color.primary.opacity(isAMOLED ? 0.12 : 0.08), lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
+        .confirmationDialog(loc("Delete"), isPresented: Binding(
+            get: { pendingDeletion != nil },
+            set: { if !$0 { pendingDeletion = nil } }
+        ), presenting: pendingDeletion) { server in
+            Button(loc("Delete"), role: .destructive) {
+                if server.id != connection.activeServerID {
+                    store.deleteManualServers(ids: [server.id], undoManager: undoManager, action: loc("Delete"))
+                }
+            }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: { server in
+            Text(verbatim: server.name)
+        }
         .sheet(item: $qrServer) { server in QRDisplaySheet(server: server).amoledSurface() }
         .sheet(item: $editing) { server in
             NodeAnnotationSheet(server: server).amoledSurface()
@@ -175,8 +190,7 @@ struct ListSectionView: View {
     /// Opens the Routing window on its groups tab, which is where a group's
     /// membership and kind are edited.
     private func openGroupsEditor() {
-        store.settings.lastRoutingTab = RoutingSheet.Tab.groups.rawValue
-        store.save()
+        store.requestedSettingsPane = .groups
         openWindow(id: WindowID.settings)
     }
 
@@ -301,7 +315,13 @@ struct ListSectionView: View {
         Button(loc("Show QR code")) { qrServer = server }
         if subscription?.isManual == true && !isLocked {
             Divider()
-            Button(loc("Delete"), role: .destructive) { store.removeServer(id: server.id) }
+            Button(loc("Delete"), role: .destructive) {
+                if undoManager?.isUndoRegistrationEnabled == true {
+                    store.deleteManualServers(ids: [server.id], undoManager: undoManager, action: loc("Delete"))
+                } else {
+                    pendingDeletion = server
+                }
+            }
         }
     }
 
@@ -324,7 +344,7 @@ struct ListSectionView: View {
     // MARK: - Actions
 
     private var tunActive: Bool {
-        connection.mode == .tun && connection.isConnected
+        connection.tunActive
     }
 
     /// Drops the dragged nodes in front of `target`, and records the order the

@@ -3,11 +3,6 @@ import XCTest
 
 /// Covers the sing-box profile: the outbound graph, per-process rules, the
 /// rule-sets that replaced `geosite:`/`geoip:`, and the resolver.
-///
-/// Where the bundled `sing-box` binary is available the rendered JSON is also
-/// handed to `sing-box check`, because a config that "looks right" and a config
-/// the core will actually load are two different things — the previous builder
-/// silently emitted fields that 1.12 had already removed.
 final class SingBoxProfileTests: XCTestCase {
 
     // MARK: - Fixtures
@@ -317,68 +312,6 @@ final class SingBoxProfileTests: XCTestCase {
         }
     }
 
-    // MARK: - The core has the final word
-
-    func testGeneratedProfilePassesSingBoxCheck() throws {
-        guard let binary = Self.singBoxBinary else {
-            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
-        }
-        let de = reality("DE")
-        let jp = hysteria("JP")
-        let bridged = xhttp("XHTTP")
-        let group = ServerGroup(name: "EU", kind: .urltest, memberIDs: [de.id, jp.id])
-
-        var profile = SingBoxProfile()
-        profile.servers = [de, jp, bridged]
-        profile.groups = [group]
-        profile.defaultTarget = .group(group.id)
-        profile.bridgePorts = [bridged.id: 11800]
-        profile.tun = TunInboundSettings()
-        profile.rules = [
-            RoutingRule(name: "Telegram via JP", target: .server(jp.id),
-                        processNames: ["Telegram"]),
-            RoutingRule(name: "Work via XHTTP", target: .server(bridged.id),
-                        domains: ["corp.example.com"],
-                        processPaths: ["/Applications/Slack.app/Contents/MacOS/Slack"]),
-            RoutingRule(name: "CN direct", target: .direct,
-                        domains: ["geosite:cn"], ips: ["geoip:cn", "geoip:private"]),
-            RoutingRule(name: "Ads blocked", target: .block,
-                        domains: ["geosite:category-ads-all"])
-        ]
-        profile.dns.fakeIPEnabled = false
-
-        try assertCoreAccepts(profile, binary: binary)
-    }
-
-    func testProxyOnlyProfilePassesSingBoxCheck() throws {
-        guard let binary = Self.singBoxBinary else {
-            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
-        }
-        var profile = SingBoxProfile()
-        let node = reality("DE")
-        profile.servers = [node]
-        profile.defaultTarget = .server(node.id)
-        profile.rules = RoutingPreset.bypassLAN.builtInRules(blockAds: true)
-        try assertCoreAccepts(profile, binary: binary)
-    }
-
-    func testProfileWithPortRangesPassesSingBoxCheck() throws {
-        guard let binary = Self.singBoxBinary else {
-            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
-        }
-        var profile = SingBoxProfile()
-        let node = reality("DE")
-        profile.servers = [node]
-        profile.defaultTarget = .server(node.id)
-        var destination = RoutingRule(name: "Games direct", target: .direct)
-        destination.port = "443, 1000-2000, 3000:4000, :1024"
-        var source = RoutingRule(name: "Local ports", target: .direct)
-        source.direction = .source
-        source.port = "50000-60000"
-        profile.rules = [destination, source]
-        try assertCoreAccepts(profile, binary: binary)
-    }
-
     func testSocksTLSNeedsXrayBridgeWhilePlainSocksAndHTTPDoNot() {
         var socksTLS = ProxyConfig(name: "st", proto: .socks, address: "1.2.3.4", port: 1080)
         socksTLS.security = .tls
@@ -390,30 +323,6 @@ final class SingBoxProfileTests: XCTestCase {
         var https = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
         https.security = .tls
         XCTAssertFalse(SingBoxOutbound.needsXrayBridge(https))
-    }
-
-    func testProfileWithSocksAndHTTPPassesSingBoxCheck() throws {
-        guard let binary = Self.singBoxBinary else {
-            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
-        }
-        var s5 = ProxyConfig(name: "S5", proto: .socks, address: "1.2.3.4", port: 1080)
-        s5.username = "u"; s5.password = "p"
-        var s4 = ProxyConfig(name: "S4", proto: .socks, address: "2.2.2.2", port: 1080)
-        s4.socksVersion = "4"
-        let http = ProxyConfig(name: "HTTP", proto: .http, address: "3.3.3.3", port: 8080)
-        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "proxy.example.com", port: 443)
-        https.security = .tls; https.sni = "proxy.example.com"
-        https.username = "u"; https.password = "p"
-
-        var profile = SingBoxProfile()
-        profile.servers = [s5, s4, http, https]
-        profile.defaultTarget = .server(s5.id)
-        profile.rules = [
-            RoutingRule(name: "S4", target: .server(s4.id), domains: ["a.example"]),
-            RoutingRule(name: "HTTP", target: .server(http.id), domains: ["b.example"]),
-            RoutingRule(name: "HTTPS", target: .server(https.id), domains: ["c.example"])
-        ]
-        try assertCoreAccepts(profile, binary: binary)
     }
 
     func testCustomLANRuleKeepsTheIPv4GatewayExcluded() throws {
@@ -434,9 +343,6 @@ final class SingBoxProfileTests: XCTestCase {
         XCTAssertTrue(excludes.contains("192.168.10.1/32"))
         let nas = try XCTUnwrap(IPRange("192.168.10.25"))
         XCTAssertFalse(excludes.compactMap(IPRange.init).contains { $0.contains(nas) })
-        if let binary = Self.singBoxBinary {
-            try assertCoreAccepts(profile, binary: binary)
-        }
     }
 
     func testTunSystemDNSPreservesHostsAndResolverFallback() throws {
@@ -471,15 +377,6 @@ final class SingBoxProfileTests: XCTestCase {
         let fallbackServers = try XCTUnwrap(fallbackDNS["servers"] as? [[String: Any]])
         XCTAssertEqual(fallbackServers.first { $0["tag"] as? String == DNSSettings.Builtin.local }?["type"] as? String,
                        "hosts")
-
-        if let binary = Self.singBoxBinary {
-            try assertCoreAccepts(profile, binary: binary)
-            try assertCoreAccepts(fallback, binary: binary)
-
-            var localByDefault = profile
-            localByDefault.dns.finalTag = DNSSettings.Builtin.local
-            try assertCoreAccepts(localByDefault, binary: binary)
-        }
     }
 
     func testNativeTunProfileUsesTheNewNetworksDNS() {
@@ -512,61 +409,6 @@ final class SingBoxProfileTests: XCTestCase {
         XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["10.0.0.3"])
     }
 
-    func testFakeIPProfilePassesSingBoxCheck() throws {
-        guard let binary = Self.singBoxBinary else {
-            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
-        }
-        var profile = SingBoxProfile()
-        let node = reality("DE")
-        profile.servers = [node]
-        profile.defaultTarget = .server(node.id)
-        profile.tun = TunInboundSettings()
-        profile.dns.fakeIPEnabled = true
-        try assertCoreAccepts(profile, binary: binary)
-    }
-
-    // MARK: - Helpers
-
-    /// Path to the bundled core, found by walking up from this source file to
-    /// the package root — the test bundle does not carry the binary.
-    private static var singBoxBinary: String? {
-        var dir = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()      // XrayClientTests
-            .deletingLastPathComponent()      // Tests
-            .deletingLastPathComponent()      // package root
-        let candidate = dir.appendingPathComponent("Sources/XrayClient/Resources/sing-box")
-        if FileManager.default.isExecutableFile(atPath: candidate.path) {
-            return candidate.path
-        }
-        dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let fallback = dir.appendingPathComponent("Sources/XrayClient/Resources/sing-box")
-        return FileManager.default.isExecutableFile(atPath: fallback.path) ? fallback.path : nil
-    }
-
-    private func assertCoreAccepts(_ profile: SingBoxProfile, binary: String,
-                                   file: StaticString = #filePath,
-                                   line: UInt = #line) throws {
-        let data = try SingBoxProfileBuilder.jsonData(profile)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("veil-profile-\(UUID().uuidString).json")
-        try data.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: binary)
-        process.arguments = ["check", "-c", url.path]
-        let pipe = Pipe()
-        process.standardError = pipe
-        process.standardOutput = pipe
-        try process.run()
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            let message = String(data: output, encoding: .utf8) ?? "(no output)"
-            XCTFail("sing-box rejected the config: \(message)", file: file, line: line)
-        }
-    }
 }
 
 /// sing-box colours its log unconditionally, so the app strips the escapes on
