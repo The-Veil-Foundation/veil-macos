@@ -190,6 +190,108 @@ final class LinkParserTests: XCTestCase {
         XCTAssertEqual(ProxyConfig(name: "", proto: .tuic, address: "h", port: 1).engine, .singbox)
         XCTAssertEqual(ProxyConfig(name: "", proto: .wireguard, address: "h", port: 1).engine, .singbox)
         XCTAssertEqual(ProxyConfig(name: "", proto: .anytls, address: "h", port: 1).engine, .singbox)
+        XCTAssertEqual(ProxyConfig(name: "", proto: .socks, address: "h", port: 1080).engine, .singbox)
+        XCTAssertEqual(ProxyConfig(name: "", proto: .http, address: "h", port: 8080).engine, .singbox)
+    }
+
+    func testSocksVariants() throws {
+        let s5 = try LinkParser.parse("socks5://alice:s3cr3t@1.2.3.4:1080#S5")
+        XCTAssertEqual(s5.proto, .socks)
+        XCTAssertEqual(s5.address, "1.2.3.4")
+        XCTAssertEqual(s5.port, 1080)
+        XCTAssertEqual(s5.username, "alice")
+        XCTAssertEqual(s5.password, "s3cr3t")
+        XCTAssertEqual(s5.effectiveSocksVersion, "5")
+        XCTAssertEqual(s5.name, "S5")
+
+        let s5h = try LinkParser.parse("socks5h://bob@proxy.example.com:1081#S5H")
+        XCTAssertEqual(s5h.proto, .socks)
+        XCTAssertEqual(s5h.username, "bob")
+        XCTAssertNil(s5h.password)
+        XCTAssertEqual(s5h.effectiveSocksVersion, "5")
+
+        let s4 = try LinkParser.parse("socks4://legacy@10.0.0.1:1080#S4")
+        XCTAssertEqual(s4.proto, .socks)
+        XCTAssertEqual(s4.socksVersion, "4")
+        XCTAssertEqual(s4.effectiveSocksVersion, "4")
+        XCTAssertEqual(s4.username, "legacy")
+
+        let s4a = try LinkParser.parse("socks4a://10.0.0.2:1080#S4A")
+        XCTAssertEqual(s4a.proto, .socks)
+        XCTAssertEqual(s4a.socksVersion, "4a")
+        XCTAssertEqual(s4a.effectiveSocksVersion, "4a")
+        XCTAssertNil(s4a.username)
+
+        // v2rayN/Shadowrocket base64 userinfo
+        let b64User = Data("alice:p@ss:1".utf8).base64EncodedString()
+        let v2 = try LinkParser.parse("socks://\(b64User)@1.2.3.4:1080#V2")
+        XCTAssertEqual(v2.username, "alice")
+        XCTAssertEqual(v2.password, "p@ss:1")
+
+        // Legacy full-base64 body
+        let b64Body = Data("bob:secret@2.3.4.5:1080".utf8).base64EncodedString()
+        let legacy = try LinkParser.parse("socks://\(b64Body)#Legacy")
+        XCTAssertEqual(legacy.proto, .socks)
+        XCTAssertEqual(legacy.address, "2.3.4.5")
+        XCTAssertEqual(legacy.port, 1080)
+        XCTAssertEqual(legacy.username, "bob")
+        XCTAssertEqual(legacy.password, "secret")
+        XCTAssertEqual(legacy.name, "Legacy")
+
+        // IPv6 + percent-encoded credentials
+        let ipv6 = try LinkParser.parse("socks5://u%3A1:p%402@[2001:db8::1]:1080#V6")
+        XCTAssertEqual(ipv6.address, "2001:db8::1")
+        XCTAssertEqual(ipv6.port, 1080)
+        XCTAssertEqual(ipv6.username, "u:1")
+        XCTAssertEqual(ipv6.password, "p@2")
+
+        // Telegram SOCKS link
+        let tg = try LinkParser.parse("tg://socks?server=9.8.7.6&port=1080&user=tguser&pass=tgpass#TG")
+        XCTAssertEqual(tg.proto, .socks)
+        XCTAssertEqual(tg.address, "9.8.7.6")
+        XCTAssertEqual(tg.port, 1080)
+        XCTAssertEqual(tg.username, "tguser")
+        XCTAssertEqual(tg.password, "tgpass")
+        XCTAssertEqual(tg.name, "TG")
+    }
+
+    func testHTTPAndHTTPSProxyParsing() throws {
+        let httpAuth = try LinkParser.parse("http://user:pass@1.2.3.4:8080#Corp")
+        XCTAssertEqual(httpAuth.proto, .http)
+        XCTAssertEqual(httpAuth.security, .none)
+        XCTAssertEqual(httpAuth.username, "user")
+        XCTAssertEqual(httpAuth.password, "pass")
+        XCTAssertEqual(httpAuth.address, "1.2.3.4")
+        XCTAssertEqual(httpAuth.port, 8080)
+        XCTAssertEqual(httpAuth.name, "Corp")
+
+        let httpPortOnly = try LinkParser.parse("http://1.2.3.4:3128#Squid")
+        XCTAssertEqual(httpPortOnly.proto, .http)
+        XCTAssertEqual(httpPortOnly.port, 3128)
+        XCTAssertNil(httpPortOnly.username)
+
+        let httpsProxy = try LinkParser.parse(
+            "https://u:p@proxy.example.com:8443?sni=cdn.example.com&insecure=1&alpn=h2,http/1.1&fp=chrome&path=/tunnel#HTTPS"
+        )
+        XCTAssertEqual(httpsProxy.proto, .http)
+        XCTAssertEqual(httpsProxy.security, .tls)
+        XCTAssertEqual(httpsProxy.sni, "cdn.example.com")
+        XCTAssertTrue(httpsProxy.allowInsecure)
+        XCTAssertEqual(httpsProxy.alpn, ["h2", "http/1.1"])
+        XCTAssertEqual(httpsProxy.fingerprint, "chrome")
+        XCTAssertEqual(httpsProxy.path, "/tunnel")
+
+        // Subscription-shaped URLs must NOT be hijacked by LinkParser.parse
+        XCTAssertThrowsError(try LinkParser.parse("https://panel.example.com/sub/abc"))
+        XCTAssertThrowsError(try LinkParser.parse("http://panel.example.com/s"))
+        XCTAssertThrowsError(try LinkParser.parse("https://proxy.example.com"))
+
+        // Explicit parseHTTPProxy accepts bare host and path-bearing URLs
+        let bareHTTPS = try LinkParser.parseHTTPProxy("https://proxy.example.com")
+        XCTAssertEqual(bareHTTPS.proto, .http)
+        XCTAssertEqual(bareHTTPS.security, .tls)
+        XCTAssertEqual(bareHTTPS.port, 443)
+        XCTAssertNil(bareHTTPS.path)
     }
 
     func testParseManySkipsInvalid() {
@@ -298,6 +400,31 @@ final class XrayConfigBuilderTests: XCTestCase {
         XCTAssertEqual(extra["xPaddingBytes"] as? String, "100-200")
         let xmux = extra["xmux"] as! [String: Any]
         XCTAssertEqual(xmux["cMaxReuseTimes"] as? String, "0")
+    }
+
+    func testSocksAndHTTPOutbounds() {
+        var socks = ProxyConfig(name: "s", proto: .socks, address: "1.2.3.4", port: 1080)
+        socks.username = "u"
+        socks.password = "p"
+        let socksDict = XrayConfigBuilder.outbound(socks, tag: "proxy")
+        XCTAssertEqual(socksDict["protocol"] as? String, "socks")
+        let socksServer = ((socksDict["settings"] as! [String: Any])["servers"] as! [[String: Any]])[0]
+        XCTAssertEqual(socksServer["address"] as? String, "1.2.3.4")
+        XCTAssertEqual(socksServer["port"] as? Int, 1080)
+        let socksUser = (socksServer["users"] as! [[String: Any]])[0]
+        XCTAssertEqual(socksUser["user"] as? String, "u")
+        XCTAssertEqual(socksUser["pass"] as? String, "p")
+        XCTAssertNil(socksDict["streamSettings"])
+
+        var http = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
+        http.security = .tls
+        http.sni = "proxy.example.com"
+        let httpDict = XrayConfigBuilder.outbound(http, tag: "proxy")
+        XCTAssertEqual(httpDict["protocol"] as? String, "http")
+        let httpServer = ((httpDict["settings"] as! [String: Any])["servers"] as! [[String: Any]])[0]
+        XCTAssertNil(httpServer["users"])
+        let stream = httpDict["streamSettings"] as! [String: Any]
+        XCTAssertEqual(stream["security"] as? String, "tls")
     }
 }
 
@@ -409,6 +536,35 @@ final class SingBoxConfigBuilderTests: XCTestCase {
             .first { ($0["tag"] as? String) == ProfileTags.defaultSelector }!
         XCTAssertEqual(selector["default"] as? String, ProfileTags.server(cfg.id))
     }
+
+    func testSocksAndHTTPOutbounds() {
+        var s5 = ProxyConfig(name: "s5", proto: .socks, address: "1.2.3.4", port: 1080)
+        s5.username = "u"; s5.password = "p"
+        let s5Dict = SingBoxConfigBuilder.build(for: s5)
+        let s5Out = node(s5Dict, s5)
+        XCTAssertEqual(s5Out["type"] as? String, "socks")
+        XCTAssertEqual(s5Out["version"] as? String, "5")
+        XCTAssertEqual(s5Out["username"] as? String, "u")
+        XCTAssertEqual(s5Out["password"] as? String, "p")
+
+        var s4 = ProxyConfig(name: "s4", proto: .socks, address: "1.2.3.4", port: 1080)
+        s4.socksVersion = "4a"
+        let s4Out = node(SingBoxConfigBuilder.build(for: s4), s4)
+        XCTAssertEqual(s4Out["version"] as? String, "4a")
+        XCTAssertNil(s4Out["username"])
+
+        var https = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
+        https.username = "u"; https.password = "p"
+        https.security = .tls; https.sni = "cdn.example.com"; https.allowInsecure = true
+        https.path = "/tunnel"
+        let hOut = node(SingBoxConfigBuilder.build(for: https), https)
+        XCTAssertEqual(hOut["type"] as? String, "http")
+        XCTAssertEqual(hOut["path"] as? String, "/tunnel")
+        let tls = hOut["tls"] as! [String: Any]
+        XCTAssertEqual(tls["enabled"] as? Bool, true)
+        XCTAssertEqual(tls["server_name"] as? String, "cdn.example.com")
+        XCTAssertEqual(tls["insecure"] as? Bool, true)
+    }
 }
 
 final class LinkBuilderTests: XCTestCase {
@@ -506,6 +662,46 @@ final class LinkBuilderTests: XCTestCase {
         XCTAssertEqual(cfg.mtu, 1408)
     }
 
+    func testSocksAndHTTPRoundTrip() throws {
+        let s5 = try roundTrip("socks5://alice:p%40ss@1.2.3.4:1080#S5")
+        XCTAssertEqual(s5.proto, .socks)
+        XCTAssertEqual(s5.username, "alice")
+        XCTAssertEqual(s5.password, "p@ss")
+        XCTAssertEqual(s5.effectiveSocksVersion, "5")
+
+        let s5NoAuth = try roundTrip("socks5://1.2.3.4:1080#NoAuth")
+        XCTAssertNil(s5NoAuth.username)
+        XCTAssertNil(s5NoAuth.password)
+
+        let s4 = try roundTrip("socks4://u@1.2.3.4:1080#S4")
+        XCTAssertEqual(s4.socksVersion, "4")
+        XCTAssertEqual(s4.username, "u")
+
+        let s4a = try roundTrip("socks4a://1.2.3.4:1080#S4A")
+        XCTAssertEqual(s4a.socksVersion, "4a")
+
+        let http = try roundTrip("http://u:p@1.2.3.4:8080#H")
+        XCTAssertEqual(http.proto, .http)
+        XCTAssertEqual(http.security, .none)
+        XCTAssertEqual(http.username, "u")
+        XCTAssertEqual(http.password, "p")
+
+        let https = try roundTrip("https://u:p@proxy.example.com:8443?sni=cdn.example.com&insecure=1&alpn=h2,http/1.1&fp=chrome&path=/p#HS")
+        XCTAssertEqual(https.proto, .http)
+        XCTAssertEqual(https.security, .tls)
+        XCTAssertEqual(https.sni, "cdn.example.com")
+        XCTAssertTrue(https.allowInsecure)
+        XCTAssertEqual(https.alpn, ["h2", "http/1.1"])
+        XCTAssertEqual(https.fingerprint, "chrome")
+        XCTAssertEqual(https.path, "/p")
+
+        let ipv6 = try roundTrip("socks5://u:p@[2001:db8::1]:1080#V6")
+        XCTAssertEqual(ipv6.address, "2001:db8::1")
+        XCTAssertEqual(ipv6.port, 1080)
+        XCTAssertEqual(ipv6.username, "u")
+        XCTAssertEqual(ipv6.password, "p")
+    }
+
     // MARK: - Ping transport classification
     //
     // QUIC protocols (Hysteria2/TUIC) get a real QUIC handshake probe; WireGuard
@@ -524,5 +720,7 @@ final class LinkBuilderTests: XCTestCase {
         XCTAssertEqual(cfg(.trojan).pingStrategy, .tcp)
         XCTAssertEqual(cfg(.shadowsocks).pingStrategy, .tcp)
         XCTAssertEqual(cfg(.anytls).pingStrategy, .tcp)
+        XCTAssertEqual(cfg(.socks).pingStrategy, .tcp)
+        XCTAssertEqual(cfg(.http).pingStrategy, .tcp)
     }
 }

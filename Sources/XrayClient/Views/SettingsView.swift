@@ -35,7 +35,7 @@ struct SettingsView: View {
     /// what made this window taller than the screen in the first place.
     enum Pane: String, CaseIterable, Identifiable {
         case general, tunnel, subscriptions, advanced
-        case rules, lists, groups, dns, database
+        case rules, groups, dns
 
         var id: String { rawValue }
 
@@ -46,10 +46,8 @@ struct SettingsView: View {
         var routing: RoutingSheet.Tab? {
             switch self {
             case .rules:    return .rules
-            case .lists:    return .lists
             case .groups:   return .groups
             case .dns:      return .dns
-            case .database: return .database
             default:        return nil
             }
         }
@@ -61,10 +59,8 @@ struct SettingsView: View {
             case .subscriptions: return "Subscriptions"
             case .advanced:      return "Advanced"
             case .rules:         return "Rules"
-            case .lists:         return "Lists"
             case .groups:        return "Groups"
             case .dns:           return "DNS"
-            case .database:      return "Database"
             }
         }
 
@@ -75,25 +71,24 @@ struct SettingsView: View {
             case .subscriptions: return "arrow.down.circle"
             case .advanced:      return "wrench.and.screwdriver"
             case .rules:         return "arrow.triangle.branch"
-            case .lists:         return "list.bullet.rectangle"
             case .groups:        return "square.stack.3d.up"
             case .dns:           return "globe"
-            case .database:      return "externaldrive"
             }
         }
 
         static let app: [Pane] = [.general, .tunnel, .subscriptions, .advanced]
-        static let routingPanes: [Pane] = [.rules, .lists, .groups, .dns, .database]
+        static let routingPanes: [Pane] = [.rules, .groups, .dns]
     }
 
     @State private var pane: Pane = .general
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         // A sidebar rather than a strip of tabs: nine panes do not fit on a
         // titlebar, and the routing ones used to live in a second window
         // reached by a button, which is one window and one tab strip more than
         // the settings of one app need.
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $pane) {
                 Section {
                     ForEach(Pane.app) { item in row(item) }
@@ -102,14 +97,28 @@ struct SettingsView: View {
                     ForEach(Pane.routingPanes) { item in row(item) }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 168, ideal: 184, max: 220)
+            .amoledScrollBackground()
+            .navigationSplitViewColumnWidth(184)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
+                .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(loc(pane.title))
+        }
+        .navigationSplitViewStyle(.balanced)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+            }
         }
         .frame(minWidth: 740, idealWidth: 860,
                minHeight: 460, idealHeight: 660)
-        .windowTitle(loc("Settings"))
         .onAppear(perform: restorePane)
         .task { await refreshHelperStatus() }
     }
@@ -143,6 +152,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .amoledScrollBackground()
             .scrollBounceBehavior(.basedOnSize)
         }
     }
@@ -155,18 +165,33 @@ struct SettingsView: View {
         @Bindable var updater = updater
 
         Section(loc("Appearance")) {
-            Picker(loc("Theme"), selection: $store.settings.appearance) {
+            Picker(loc("Theme"), selection: Binding(
+                get: { store.settings.appearance },
+                set: { newValue in
+                    guard newValue != store.settings.appearance else { return }
+                    WindowCrossfade.run(duration: 0.28) {
+                        store.settings.appearance = newValue
+                    }
+                    Task { @MainActor in store.save() }
+                }
+            )) {
                 ForEach(AppAppearance.allCases) { a in Text(loc(a.title)).tag(a) }
             }
-            .onChange(of: store.settings.appearance) { _, _ in store.save() }
 
-            Picker(loc("Language"), selection: $store.settings.language) {
+            Picker(loc("Language"), selection: Binding(
+                get: { store.settings.language },
+                set: { newLang in
+                    guard newLang != store.settings.language else { return }
+                    WindowCrossfade.run(duration: 0.22) {
+                        store.settings.language = newLang
+                        loc.language = newLang
+                    }
+                    Task { @MainActor in store.save() }
+                }
+            )) {
                 ForEach(AppLanguage.allCases) { l in
                     Text(l == .system ? loc("System") : l.displayName).tag(l)
                 }
-            }
-            .onChange(of: store.settings.language) { _, newLang in
-                loc.language = newLang; store.save()
             }
         }
 
@@ -175,6 +200,13 @@ struct SettingsView: View {
                 HintLabel(loc("Tag servers from their names"), loc("Reads the country, the protocol and words a provider uses — Premium, Trial, Game — out of each node's name and shows them as tags beside the ones you attach yourself. They also filter and group. Off by default, because they are guesses about someone else's naming."))
             }
             .onChange(of: store.settings.autoTags) { _, _ in store.save() }
+
+            if store.settings.autoTags {
+                Toggle(isOn: $store.settings.showCountryChips) {
+                    HintLabel(loc("Show country filter chips"), loc("Shows parsed countries as filter chips above the server list."))
+                }
+                .onChange(of: store.settings.showCountryChips) { _, _ in store.save() }
+            }
 
             Toggle(isOn: $store.settings.showSourcesTab) {
                 HintLabel(loc("Show the Sources tab"), loc("The page that says where the servers came from, what each source returned and what it could not use. Hide it once your subscriptions are set up; everything on it stays available here."))
@@ -210,14 +242,21 @@ struct SettingsView: View {
         }
 
         Section(loc("Window")) {
-            Toggle(loc("Close button hides to menu bar"), isOn: $store.settings.closeToTray)
+            Toggle(store.settings.showMenuBarIcon ? loc("Close button hides to menu bar")
+                                                : loc("Keep running after closing the window"),
+                   isOn: $store.settings.closeToTray)
                 .onChange(of: store.settings.closeToTray) { _, _ in store.save() }
+            Toggle(isOn: $store.settings.showMenuBarIcon) {
+                HintLabel(loc("Show the menu bar icon"), loc("Required when the Dock icon is hidden."))
+            }
+            .disabled(store.settings.hideDockIcon)
+            .onChange(of: store.settings.showMenuBarIcon) { _, _ in store.save() }
             Toggle(isOn: $store.settings.hideDockIcon) {
                 HintLabel(loc("Hide the Dock icon"), loc("Runs Veil from the menu bar alone: no Dock tile, no ⌘-Tab entry, no menus at the top of the screen. The window stays reachable through Open Window in the menu bar item, and the app keeps running when you close it."))
             }
+            .disabled(!store.settings.showMenuBarIcon)
             .onChange(of: store.settings.hideDockIcon) { _, on in
                 DockIcon.setHidden(on)
-                (NSApp.delegate as? AppDelegate)?.dockHidden = on
                 store.save()
             }
             Toggle(loc("Launch at login"), isOn: $store.settings.launchAtLogin)
@@ -232,6 +271,14 @@ struct SettingsView: View {
                     if on { NotificationManager.requestAuthorization() }
                     store.save()
                 }
+            Picker(selection: $store.settings.balancerStrategy) {
+                ForEach(BalancerStrategy.allCases) { strategy in
+                    Text(loc(strategy.label)).tag(strategy)
+                }
+            } label: {
+                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect."))
+            }
+            .onChange(of: store.settings.balancerStrategy) { _, _ in store.save() }
         }
 
         Section {
@@ -243,20 +290,46 @@ struct SettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: "Veil \(AppVersion.current)")
-                    if let last = updater.lastCheck {
-                        Text(verbatim: "\(loc("Last checked")) \(last.formatted(date: .abbreviated, time: .shortened))")
+                    switch updater.phase {
+                    case .checking:
+                        Text(loc("Checking for updates…"))
                             .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Button(loc("Check Now")) {
-                    Task {
-                        await UpdateAlert.runUserCheck(updater, loc: loc) {
-                            openWindow(id: WindowID.update)
+                    case .downloading(let progress):
+                        let pct = progress.fraction.map { " \(Int(($0 * 100).rounded()))%" } ?? ""
+                        Text(verbatim: "\(loc("Downloading update…"))\(pct)")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    default:
+                        if let last = updater.lastCheck {
+                            Text(verbatim: "\(loc("Last checked")) \(last.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
-                .glassButton()
+                Spacer()
+                switch updater.phase {
+                case .checking:
+                    ProgressView().controlSize(.small)
+                case .downloading:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Button(loc("Update")) {
+                            openWindow(id: WindowID.update)
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                    }
+                default:
+                    Button(loc("Check Now")) {
+                        Task {
+                            await UpdateAlert.runUserCheck(updater, loc: loc) {
+                                openWindow(id: WindowID.update)
+                            }
+                        }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                }
             }
         } header: {
             Text(loc("Updates"))
@@ -285,32 +358,6 @@ struct SettingsView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
 
-        if store.settings.mode == .tun {
-            Section(loc("TUN")) {
-                Toggle(loc("Let the core own the interface"),
-                       isOn: $store.settings.useNativeTun)
-                    .onChange(of: store.settings.useNativeTun) { _, _ in store.save() }
-                Text(loc("sing-box handles the tunnel itself, which is what lets a rule match an application. Turn this off to fall back to tun2socks."))
-                    .font(.caption).foregroundStyle(.secondary)
-
-                if store.settings.useNativeTun {
-                    Toggle(loc("Strict route"), isOn: $store.settings.tunStrictRoute)
-                        .onChange(of: store.settings.tunStrictRoute) { _, _ in store.save() }
-                    Text(loc("Stops traffic from leaving around the tunnel. Can break local network access."))
-                        .font(.caption2).foregroundStyle(.secondary)
-                    Picker(selection: $store.settings.tunStack) {
-                        Text(loc("Automatic")).tag("")
-                        Text(verbatim: "system").tag("system")
-                        Text(verbatim: "gvisor").tag("gvisor")
-                        Text(verbatim: "mixed").tag("mixed")
-                    } label: {
-                        HintLabel(loc("Stack"), loc("How the tunnel moves packets. Leave this automatic: sing-box's mixed stack has killed every TCP connection here while the app still reported a healthy tunnel."))
-                    }
-                    .onChange(of: store.settings.tunStack) { _, _ in store.save() }
-                }
-            }
-        }
-
         Section {
             HStack {
                 Image(systemName: helperInstalled ? "checkmark.shield.fill"
@@ -336,11 +383,13 @@ struct SettingsView: View {
                     Button(loc("Remove")) {
                         runHelperTask { TunManager.uninstallHelper() }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassButton().tint(.red)
                 } else {
                     Button(helperStale ? loc("Reinstall") : loc("Install")) {
                         runHelperTask { try TunManager.installHelper() }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassProminentButton()
                 }
             }
@@ -436,12 +485,14 @@ struct SettingsView: View {
                     NSPasteboard.general.setString(hwid, forType: .string)
                     hwidCopied = true
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
                 Button(loc("Regenerate")) {
                     hwid = DeviceID.regenerate()
                     hwidDraft = ""
                     hwidCopied = false
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
             Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
@@ -453,6 +504,7 @@ struct SettingsView: View {
                     .font(.caption.monospaced())
                     .onSubmit { applyManualHwid() }
                 Button(loc("Apply")) { applyManualHwid() }
+                    .buttonBorderShape(.capsule)
                     .glassButton()
                     .disabled(DeviceID.normalizedManual(hwidDraft) == nil)
             }
@@ -494,11 +546,13 @@ struct SettingsView: View {
                 Spacer()
                 Button(diagnosticsCopied ? loc("Copied") : loc("Copy")) {
                     let report = Diagnostics.report(store: store,
+                                                    connection: connection,
                                                     logText: connection.logs)
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(report, forType: .string)
                     diagnosticsCopied = true
                 }
+                .buttonBorderShape(.capsule)
                 .glassButton()
             }
         } header: {

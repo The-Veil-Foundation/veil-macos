@@ -1,21 +1,30 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 
 struct XrayClientApp: App {
-    @State private var store = ServerStore()
+    @State private var store: ServerStore
     @State private var connection = ConnectionManager()
     @State private var pinger = PingTester()
-    @State private var loc = Loc()
+    @State private var loc: Loc
     @State private var control = ControlServer()
     @State private var updater = UpdateChecker()
+    @State private var menuBar = MenuBarController()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// Startup needs to be able to raise the update window when the previous
     /// install left a failure behind.
     @Environment(\.openWindow) private var openWindow
 
+    init() {
+        let store = ServerStore()
+        _store = State(initialValue: store)
+        _loc = State(initialValue: Loc(language: store.settings.language))
+    }
+
     var body: some Scene {
-        WindowGroup("Veil", id: WindowID.main) {
+        VeilMainWindow {
             ContentView()
+                .hideWindowTitle()
                 .veilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
@@ -23,6 +32,12 @@ struct XrayClientApp: App {
                 .onAppear { startUp() }
         }
         .windowResizability(.contentSize)
+        .onChange(of: store.settings.showMenuBarIcon) { _, visible in
+            menuBar.setVisible(visible)
+        }
+        .onChange(of: connection.isConnected) { _, connected in
+            menuBar.setConnected(connected)
+        }
         .commands {
             VeilCommands(loc: loc, updater: updater, store: store)
         }
@@ -30,16 +45,16 @@ struct XrayClientApp: App {
         // Settings is a window of its own rather than a sheet: a long form no
         // longer hangs off the edges of a main window the user made small.
         //
-        // It is a `Window` and not the `Settings` scene because that scene
-        // insists on a title row of its own above the toolbar, which pushed the
-        // tab switcher onto a second line. ⌘, is wired up in `VeilCommands`.
+        // Settings is a resizable NavigationSplitView window rather than the
+        // SwiftUI `Settings` scene, so multiple views and commands can open it
+        // directly via `openWindow(id: WindowID.settings)` and size it freely.
         Window(loc("Settings"), id: WindowID.settings) {
             SettingsView()
                 .veilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
         }
-        .defaultSize(width: 620, height: 640)
+        .defaultSize(width: 820, height: 640)
 
         Window(loc("About Veil"), id: WindowID.about) {
             AboutWindow()
@@ -47,6 +62,7 @@ struct XrayClientApp: App {
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
 
         Window(loc("Software Update"), id: WindowID.update) {
@@ -56,17 +72,6 @@ struct XrayClientApp: App {
                                  updater: updater)
         }
         .windowResizability(.contentSize)
-
-        // Menu bar control: switch servers / disconnect without opening the window.
-        MenuBarExtra {
-            MenuBarContent()
-                .environment(store)
-                .environment(connection)
-                .environment(loc)
-        } label: {
-            Image(systemName: connection.isConnected ? "shield.lefthalf.filled" : "shield.slash")
-        }
-        .menuBarExtraStyle(.menu)
     }
 
     /// Everything that has to happen once, when the main window first appears.
@@ -84,13 +89,17 @@ struct XrayClientApp: App {
         control.onLog = { [weak connection] line in
             connection?.appendLog(line)
         }
+        let isPrimary = appDelegate.instanceLock.acquire()
+        control.ownsSocket = isPrimary
         control.sync(settings: store.settings, store: store, connection: connection)
         // The HTTP API and its bearer token are gone; the socket needs neither.
         _ = Keychain.remove(account: KeychainAccount.legacyAPIToken)
-        appDelegate.closeToTray = store.settings.closeToTray
-        appDelegate.dockHidden = store.settings.hideDockIcon
+        appDelegate.store = store
         DockIcon.setHidden(store.settings.hideDockIcon)
         appDelegate.connection = connection
+        menuBar.configure(store: store, connection: connection, loc: loc) { [openWindow] in
+            openWindow(id: WindowID.main)
+        }
         // Keep the login-item registration in sync with the setting.
         LoginItem.setEnabled(store.settings.launchAtLogin)
         if store.settings.notifyOnConnect {
@@ -100,12 +109,25 @@ struct XrayClientApp: App {
         // in place (which kills internet). Three XPC round trips, so off the
         // main thread — and auto-connect waits for it, or the cleanup could
         // tear down the tunnel it had just brought up.
-        let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
-        Task {
-            await ConnectionManager.onTransport { TunManager.emergencyCleanup() }
-            if let server = store.server(withID: autoConnectID), !connection.isConnected {
-                connection.connect(to: server)
+        //
+        // Only the primary instance touches machine-wide state: a second Veil
+        // launched beside a live one would otherwise mistake the running
+        // connection for crash leftovers and tear it down.
+        if isPrimary {
+            let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
+            Task {
+                await ConnectionManager.onTransport {
+                    // Put back proxy settings a crash left pointing at a dead port
+                    // before anything tries to use the network.
+                    SystemProxy.restoreAfterCrash()
+                    TunManager.emergencyCleanup()
+                }
+                if let server = store.server(withID: autoConnectID), !connection.isConnected {
+                    connection.connect(to: server)
+                }
             }
+        } else {
+            connection.appendLog("[info] another Veil instance is running — skipping crash cleanup and auto-connect\n")
         }
         SubscriptionFetcher.purgeLegacyCache()
         Task { await SubscriptionService.refreshDue(store) }
@@ -125,6 +147,11 @@ struct XrayClientApp: App {
         }
         // Keep the community rule lists fresh in the background.
         Task { await CommunityListManager.shared.refreshDue(store.settings) }
+        // Open the update window whenever a background check (on launch or
+        // scheduled) discovers a newer release or starts downloading it.
+        updater.onPresentUpdate = { [openWindow] in
+            openWindow(id: WindowID.update)
+        }
         // An install runs after this process is gone, so a failed one can only
         // be reported by the launch that follows it. Checked before the next
         // check is scheduled, which would otherwise offer the same update
@@ -132,7 +159,7 @@ struct XrayClientApp: App {
         if updater.reportPreviousInstall() {
             openWindow(id: WindowID.update)
         } else {
-            updater.checkInBackgroundIfDue()
+            updater.checkOnLaunch()
         }
         scheduleBackgroundRefresh()
     }
@@ -173,6 +200,11 @@ private final class SchedulerCompletion: @unchecked Sendable {
     func finish() { handler(.finished) }
 }
 
+extension EnvironmentValues {
+    /// True while the user selected the true-black AMOLED theme.
+    @Entry var isAMOLED: Bool = false
+}
+
 /// Injects the app-wide observable objects and the appearance/writing-direction
 /// settings every window needs, so a new window is one modifier away from
 /// behaving like the main one.
@@ -184,14 +216,20 @@ private struct VeilEnvironment: ViewModifier {
     let control: ControlServer
     let updater: UpdateChecker
 
+    private var isAMOLED: Bool {
+        store.settings.appearance == .amoled
+    }
+
     func body(content: Content) -> some View {
         content
+            .amoledSurface()
             .environment(store)
             .environment(connection)
             .environment(pinger)
             .environment(loc)
             .environment(control)
             .environment(updater)
+            .environment(\.isAMOLED, isAMOLED)
             .preferredColorScheme(colorScheme)
             .environment(\.layoutDirection, loc.isRTL ? .rightToLeft : .leftToRight)
     }
@@ -201,17 +239,174 @@ private struct VeilEnvironment: ViewModifier {
         case .system: return nil
         case .light:  return .light
         case .dark:   return .dark
+        case .amoled: return .dark
+        }
+    }
+}
+
+/// Runs a GPU-composited `CATransition(.fade)` on every visible app window
+/// when appearance or language changes, avoiding CPU snapshot glitches on
+/// `NSVisualEffectView` titlebars and sidebars.
+@MainActor
+enum WindowCrossfade {
+    static func run(duration: TimeInterval = 0.25, apply: () -> Void) {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = duration
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+        for window in NSApp.windows where window.isVisible {
+            if let content = window.contentView {
+                content.wantsLayer = true
+                content.layer?.add(transition, forKey: "veil.crossfade")
+            }
+            if let themeFrame = window.contentView?.superview {
+                themeFrame.wantsLayer = true
+                themeFrame.layer?.add(transition, forKey: "veil.crossfade")
+            }
+        }
+        apply()
+    }
+}
+
+/// Applies a pure-black canvas and matching `NSWindow` chrome when AMOLED mode
+/// is active, restoring the system defaults when the user switches away.
+private struct AMOLEDSurfaceModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    if isAMOLED {
+                        Color.black.ignoresSafeArea()
+                    }
+                    AMOLEDWindowStyler(enabled: isAMOLED)
+                }
+            }
+    }
+}
+
+/// Hides the default grey `Form` / `List` backing in AMOLED mode so pure black
+/// shows through behind grouped cards and rows.
+private struct AMOLEDScrollBackgroundModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(isAMOLED ? .hidden : .automatic)
+            .background(
+                Color.black
+                    .opacity(isAMOLED ? 1 : 0)
+                    .ignoresSafeArea()
+            )
+    }
+}
+
+/// Syncs the hosting `NSWindow`'s background color and titlebar transparency
+/// with the AMOLED setting so the titlebar never leaves a grey band above a
+/// pitch-black window.
+private struct AMOLEDWindowStyler: NSViewRepresentable {
+    let enabled: Bool
+
+    func makeNSView(context: Context) -> StylerView {
+        let view = StylerView()
+        view.enabled = enabled
+        return view
+    }
+
+    func updateNSView(_ nsView: StylerView, context: Context) {
+        nsView.enabled = enabled
+        nsView.apply()
+    }
+
+    final class StylerView: NSView {
+        var enabled = false
+        private var originalTitlebarTransparent: Bool?
+        private var originalSeparatorStyle: NSTitlebarSeparatorStyle?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            if originalTitlebarTransparent == nil {
+                originalTitlebarTransparent = window.titlebarAppearsTransparent
+            }
+            if originalSeparatorStyle == nil {
+                originalSeparatorStyle = window.titlebarSeparatorStyle
+            }
+            window.backgroundColor = enabled ? .black : .windowBackgroundColor
+            if enabled {
+                window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
+            } else {
+                // Windows with a hidden title own their transparent,
+                // separator-free titlebar across all themes.
+                if window.titleVisibility != .hidden {
+                    if let original = originalTitlebarTransparent {
+                        window.titlebarAppearsTransparent = original
+                    }
+                    if let originalSep = originalSeparatorStyle {
+                        window.titlebarSeparatorStyle = originalSep
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the standard native titlebar height and traffic-light positioning
+/// while hiding the title text, background tint and separator line so the
+/// header card below sits on one seamless window surface.
+private struct HiddenWindowTitle: NSViewRepresentable {
+    func makeNSView(context: Context) -> TitleHidingView { TitleHidingView() }
+
+    func updateNSView(_ nsView: TitleHidingView, context: Context) {
+        nsView.apply()
+    }
+
+    final class TitleHidingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window else { return }
+            if window.titleVisibility != .hidden {
+                window.titleVisibility = .hidden
+            }
+            if !window.titlebarAppearsTransparent {
+                window.titlebarAppearsTransparent = true
+            }
+            if window.titlebarSeparatorStyle != .none {
+                window.titlebarSeparatorStyle = .none
+            }
         }
     }
 }
 
 extension View {
+    func hideWindowTitle() -> some View {
+        background(HiddenWindowTitle())
+    }
     func veilEnvironment(store: ServerStore, connection: ConnectionManager,
                          pinger: PingTester, loc: Loc, control: ControlServer,
                          updater: UpdateChecker) -> some View {
         modifier(VeilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater))
+    }
+
+    func amoledSurface() -> some View {
+        modifier(AMOLEDSurfaceModifier())
+    }
+
+    func amoledScrollBackground() -> some View {
+        modifier(AMOLEDScrollBackgroundModifier())
     }
 }
 
@@ -256,20 +451,30 @@ private struct VeilCommands: Commands {
 /// Handles "close to tray" and clean shutdown of the tunnel on quit so the
 /// network is never left routed through a dead tun2socks.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var closeToTray = true
-    /// Mirrors `AppSettings.hideDockIcon`. With no Dock tile the menu bar is
-    /// the only way back in, so quitting on the last closed window would leave
-    /// the user with a tunnel they cannot reach — stay alive regardless of
-    /// close-to-tray.
-    var dockHidden = false
+    weak var store: ServerStore?
     weak var connection: ConnectionManager?
     /// Set once the first window has run the start-up work.
     var didStartUp = false
+    let instanceLock = InstanceLock()
     var refreshScheduler: NSBackgroundActivityScheduler?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Bare SPM executables (`swift run XrayClient`) start with `.prohibited`
+        // activation policy; switch to `.regular` so macOS shows the window.
+        if NSApp.activationPolicy() == .prohibited {
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleURL.pathExtension != "app" && !(store?.settings.hideDockIcon ?? false) {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running in the menu bar when close-to-tray is enabled.
-        return !(closeToTray || dockHidden)
+        guard let settings = store?.settings else { return false }
+        return !(settings.closeToTray || settings.hideDockIcon)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -279,7 +484,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Teardown is queued off the main thread; it has to finish before the
         // process does, or the machine is left pointing at a dead proxy.
         ConnectionManager.waitForTransport()
-        // Belt-and-suspenders: ensure any orphaned tunnel is torn down.
-        TunManager.emergencyCleanup()
+        store?.flushPendingSave()
+        if instanceLock.isPrimary {
+            // Belt-and-suspenders: ensure any orphaned tunnel is torn down.
+            TunManager.emergencyCleanup()
+            instanceLock.release()
+        }
     }
 }

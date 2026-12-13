@@ -11,8 +11,15 @@ final class ServerStore {
     var selectedServerID: UUID?
 
     private let fileURL: URL
+    private let writeData: @Sendable (Data, URL) -> Bool
+    @ObservationIgnored private var lastGroupResolution: GroupResolution?
+    #if os(macOS)
+    private let saveQueue = DispatchQueue(label: "dev.local.veil.store", qos: .utility)
+    @ObservationIgnored private var pendingSave: DispatchWorkItem?
+    #endif
 
-    init() {
+    init(fileURL: URL? = nil, writeData: @escaping @Sendable (Data, URL) -> Bool = SecureFile.write) {
+        self.writeData = writeData
         #if os(iOS)
         // Live in the shared app group so the tunnel extension reads the same
         // servers and settings the app writes.
@@ -29,12 +36,14 @@ final class ServerStore {
         // anything is written, because the first save would otherwise make
         // every fresh install look like an upgrade. `DeviceID` uses it to
         // decide if there is an identifier worth carrying forward.
-        let store = dir.appendingPathComponent("store.json")
-        DeviceID.isUpgrade = FileManager.default.fileExists(atPath: store.path)
+        let store = fileURL ?? dir.appendingPathComponent("store.json")
+        if fileURL == nil {
+            DeviceID.isUpgrade = FileManager.default.fileExists(atPath: store.path)
+        }
 
         // Application Support is world-readable by default and this file holds
         // server addresses, UUIDs and passwords.
-        SecureFile.ensureDirectory(dir)
+        SecureFile.ensureDirectory(store.deletingLastPathComponent())
         self.fileURL = store
         load()
         selectedServerID = settings.lastSelectedServerID
@@ -89,16 +98,21 @@ final class ServerStore {
         save()
     }
 
-    /// Re-answers every automatic group. Pure and cheap, so it runs wherever
-    /// the set of servers or the annotations can have changed rather than at
-    /// carefully chosen moments that are easy to miss one of.
     func refreshAutoGroups() {
+        guard settings.serverGroups.contains(where: { $0.query != nil }) else {
+            lastGroupResolution = nil
+            return
+        }
+        var inputs = GroupResolution(subscriptions: subscriptions, groups: settings.serverGroups,
+                                     annotations: settings.nodeAnnotations, autoTags: settings.autoTags)
+        guard inputs != lastGroupResolution else { return }
         let resolved = GroupResolver.resolved(settings.serverGroups,
                                               in: groupCandidates,
                                               annotations: settings.nodeAnnotations,
                                               autoTags: settings.autoTags)
-        guard resolved != settings.serverGroups else { return }
-        settings.serverGroups = resolved
+        if resolved != settings.serverGroups { settings.serverGroups = resolved }
+        inputs.groups = resolved
+        lastGroupResolution = inputs
     }
 
     /// Every group that can be shown and connected to: the user's own first,
@@ -454,13 +468,42 @@ final class ServerStore {
             return copy
         }
         let payload = Persisted(subscriptions: persisted, settings: settings)
+        let url = fileURL
+        let writeData = writeData
+        #if os(macOS)
+        let persist: @Sendable () -> Void = { Self.write(payload, to: url, with: writeData) }
+        let save = DispatchWorkItem(block: persist)
+        pendingSave?.cancel()
+        pendingSave = save
+        saveQueue.async(execute: save)
+        #else
+        Self.write(payload, to: url, with: writeData)
+        #endif
+    }
+
+    #if os(macOS)
+    func flushPendingSave() {
+        pendingSave?.wait()
+        pendingSave = nil
+    }
+    #endif
+
+    private nonisolated static func write(_ payload: Persisted, to url: URL,
+                                          with writeData: (Data, URL) -> Bool) {
         if let data = try? JSONEncoder().encode(payload) {
-            SecureFile.write(data, to: fileURL)
+            _ = writeData(data, url)
         }
     }
 
-    private struct Persisted: Codable {
+    private struct Persisted: Codable, Sendable {
         var subscriptions: [Subscription]
         var settings: AppSettings?
+    }
+
+    private struct GroupResolution: Equatable {
+        let subscriptions: [Subscription]
+        var groups: [ServerGroup]
+        let annotations: [UUID: NodeAnnotation]
+        let autoTags: Bool
     }
 }

@@ -1,0 +1,15 @@
+name = "veil-updates"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Attach directly to the custom subdomain on faustyu.xyz.
+routes = [
+  { pattern = "veil-updates.faustyu.xyz", custom_domain = true }
+]
+
+# Anonymous aggregate counters (day, app version, macOS major version, CPU arch).
+# No IP addresses, cookies, HWIDs or per-device identifiers are ever recorded.
+[[d1_databases]]
+binding = "DB"
+database_name = "veil-updates-stats"
+database_id = "7a1150aa-72a7-4813-acf7-8178c972b871"

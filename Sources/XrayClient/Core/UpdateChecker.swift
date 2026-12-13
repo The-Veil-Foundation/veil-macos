@@ -16,7 +16,28 @@ import Observation
 final class UpdateChecker {
 
     /// `owner/repo` the releases are published from.
-    nonisolated static let repository = "faustyu1/veil"
+    nonisolated static let repository = "The-Veil-Foundation/veil-macos"
+
+    /// Edge-cached update proxy (see `worker/`). Keeps users behind shared VPN
+    /// exit IPs from hitting GitHub's 60 req/hr limit and records only
+    /// anonymous `(version, macOS major, arch)` counts — no IP or device ID.
+    /// Falls back directly to the GitHub Releases API if unreachable.
+    nonisolated static let proxyLatestURL = URL(string: "https://veil-updates.faustyu.xyz/latest")!
+    nonisolated static var githubLatestURL: URL {
+        URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    }
+
+    /// Minimal, non-identifying User-Agent sent on update checks:
+    /// `Veil/<version> (macOS <major>; <arch>)`.
+    nonisolated static var updateUserAgent: String {
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        #if arch(x86_64)
+        let arch = "x86_64"
+        #else
+        let arch = "arm64"
+        #endif
+        return "Veil/\(AppVersion.current) (macOS \(major); \(arch))"
+    }
 
     /// The asset `release.yml` attaches to every tag. The Intel archive carries
     /// its architecture in the name, and the updater has to fetch the build it
@@ -39,6 +60,10 @@ final class UpdateChecker {
         var notes: String            // release body, Markdown as published
         var downloadURL: URL
         var downloadSize: Int64
+        /// SHA-256 of the asset, as GitHub publishes it (`sha256:<hex>`),
+        /// normalized to bare lowercase hex. Nil on releases that predate the
+        /// field.
+        var sha256: String?
         var pageURL: URL
         var publishedAt: Date?
     }
@@ -95,12 +120,26 @@ final class UpdateChecker {
         defaults.object(forKey: Keys.lastCheck) as? Date
     }
 
+    /// Called when a background check finds an update that should be presented
+    /// to the user (either ready to review or actively downloading).
+    var onPresentUpdate: (() -> Void)?
+
     /// The release currently on offer, if any.
     var pendingRelease: Release? {
         switch phase {
         case .available(let release), .readyToInstall(let release): return release
         default: return nil
         }
+    }
+
+    var isChecking: Bool {
+        if case .checking = phase { return true }
+        return false
+    }
+
+    var isDownloading: Bool {
+        if case .downloading = phase { return true }
+        return false
     }
 
     private enum Keys {
@@ -112,6 +151,7 @@ final class UpdateChecker {
 
     private let defaults = UserDefaults.standard
     private var downloadedArchive: URL?
+    private var checkTask: Task<Void, Never>?
     private var downloadTask: Task<URL, Error>?
 
     init() {
@@ -124,7 +164,16 @@ final class UpdateChecker {
 
     // MARK: - Checking
 
-    /// Runs a check at most once a day. Called at launch.
+    /// Runs a silent check when the app starts, if automatic checks are on.
+    /// Unlike `checkInBackgroundIfDue`, this is not throttled by the 24-hour
+    /// interval because `startUp()` only runs once per process launch.
+    func checkOnLaunch() {
+        guard automaticallyChecks else { return }
+        Task { await check(userInitiated: false) }
+    }
+
+    /// Runs a check at most once a day. Called by the periodic background
+    /// refresh while the app stays open in the menu bar.
     func checkInBackgroundIfDue() {
         guard automaticallyChecks else { return }
         if let last = lastCheck, Date().timeIntervalSince(last) < 24 * 3600 { return }
@@ -137,7 +186,28 @@ final class UpdateChecker {
     /// for always reports, including "you already have the newest build",
     /// because silence there reads as a broken button.
     func check(userInitiated: Bool) async {
+        // Never interrupt an active download or discard a staged archive.
+        switch phase {
+        case .downloading, .readyToInstall:
+            return
+        default:
+            break
+        }
+        // Coalesce concurrent checks (e.g. user clicks Check Now while the
+        // launch check is still in flight) instead of clobbering state.
+        if let existing = checkTask {
+            if userInitiated { isUserInitiated = true }
+            await existing.value
+            return
+        }
         isUserInitiated = userInitiated
+        let task = Task { await performCheck() }
+        checkTask = task
+        await task.value
+        checkTask = nil
+    }
+
+    private func performCheck() async {
         phase = .checking
         do {
             let release = try await fetchLatest()
@@ -147,12 +217,20 @@ final class UpdateChecker {
                 return
             }
             defaults.set(Date(), forKey: Keys.lastCheck)
-            if !userInitiated, skippedVersion == release.version {
+            if !isUserInitiated, skippedVersion == release.version {
                 phase = .idle
                 return
             }
             phase = .available(release)
-            if automaticallyInstalls { await download() }
+            if automaticallyInstalls {
+                // Start downloading asynchronously so callers (e.g. UpdateAlert)
+                // can immediately open the update window and show progress,
+                // instead of blocking silently until the archive finishes.
+                startDownloadIfAvailable()
+            }
+            if !isUserInitiated {
+                onPresentUpdate?()
+            }
         } catch {
             phase = .failed(error.localizedDescription)
         }
@@ -160,18 +238,11 @@ final class UpdateChecker {
 
     /// The newest release, or nil when it is not newer than what is running.
     private func fetchLatest() async throws -> Release? {
-        var request = URLRequest(
-            url: URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest")!)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue(DeviceInfo.defaultUserAgent, forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 20
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw UpdateError.network("No response from GitHub")
-        }
-        guard http.statusCode == 200 else {
-            throw UpdateError.network("GitHub answered \(http.statusCode)")
+        let data: Data
+        if let proxied = try? await fetchLatestData(from: Self.proxyLatestURL, timeout: 10) {
+            data = proxied
+        } else {
+            data = try await fetchLatestData(from: Self.githubLatestURL, timeout: 20)
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw UpdateError.network("Unreadable answer from GitHub")
@@ -201,15 +272,47 @@ final class UpdateChecker {
                        notes: (json["body"] as? String) ?? "",
                        downloadURL: url,
                        downloadSize: Int64((asset["size"] as? Int) ?? 0),
+                       sha256: UpdateIntegrity.expectedDigest(from: asset["digest"] as? String),
                        pageURL: page,
                        publishedAt: published)
+    }
+
+    private func fetchLatestData(from url: URL, timeout: TimeInterval) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue(Self.updateUserAgent, forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = timeout
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw UpdateError.network("No response from update server")
+        }
+        guard http.statusCode == 200 else {
+            throw UpdateError.network("Update server answered \(http.statusCode)")
+        }
+        return data
     }
 
     // MARK: - Downloading
 
     func download() async {
-        guard let release = pendingRelease else { return }
+        guard case .available(let release) = phase else { return }
+        await performDownload(release)
+    }
+
+    private func startDownloadIfAvailable() {
+        guard case .available(let release) = phase, downloadTask == nil else { return }
         phase = .downloading(DownloadProgress(received: 0, total: release.downloadSize))
+        Task { await performDownload(release) }
+    }
+
+    private func performDownload(_ release: Release) async {
+        guard downloadTask == nil else { return }
+        if case .downloading = phase {
+            // Already transitioned synchronously by startDownloadIfAvailable().
+        } else {
+            phase = .downloading(DownloadProgress(received: 0, total: release.downloadSize))
+        }
 
         let task = Task { try await downloadArchive(release) }
         downloadTask = task
@@ -268,6 +371,17 @@ final class UpdateChecker {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let destination = dir.appendingPathComponent(Self.assetName)
         try FileManager.default.moveItem(at: temp, to: destination)
+        // The archive is about to have its quarantine flag removed and be
+        // copied over the running app. Check it against the digest GitHub
+        // publishes before any of that happens.
+        if let digest = release.sha256 {
+            do {
+                try UpdateIntegrity.verify(file: destination, expected: digest)
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw UpdateError.integrity(error.localizedDescription)
+            }
+        }
         return destination
     }
 
@@ -445,12 +559,14 @@ final class UpdateChecker {
     enum UpdateError: LocalizedError {
         case network(String)
         case noAsset(String)
+        case integrity(String)
         case install(String)
 
         var errorDescription: String? {
             switch self {
             case .network(let message): return message
             case .noAsset(let version): return "Release \(version) has no \(UpdateChecker.assetName)"
+            case .integrity(let message): return message
             case .install(let message): return message
             }
         }

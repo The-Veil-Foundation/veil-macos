@@ -31,6 +31,7 @@ struct ListSectionView: View {
     @Environment(PingTester.self) private var pinger
     @Environment(Loc.self) private var loc
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.isAMOLED) private var isAMOLED
 
     let section: ListSection
     var selectionMode: Bool = false
@@ -39,6 +40,7 @@ struct ListSectionView: View {
     @State private var qrServer: ProxyConfig?
     @State private var editing: ProxyConfig?
     @State private var showHiddenHere = false
+    @State private var dropTargetServerID: UUID?
 
     /// The subscription this section stands for, when it stands for one.
     private var subscription: Subscription? {
@@ -49,28 +51,48 @@ struct ListSectionView: View {
     private var isCollapsed: Bool { section.isCollapsed }
 
     var body: some View {
+        // Only the rows stack inside is lazy; keeping the 3-child section
+        // shell eager prevents nested-LazyVStack height estimation jumps.
         VStack(alignment: .leading, spacing: 0) {
             if let subscription {
-                SubscriptionHeader(subscription: subscription, count: section.servers.count)
+                SubscriptionHeader(subscription: subscription,
+                                   count: section.servers.count,
+                                   bestLatency: bestLatency)
             } else {
                 facetHeader
             }
             if !isCollapsed {
-                ForEach(section.groups) { group in
-                    groupRow(group)
+                Rectangle()
+                    .fill(Color.primary.opacity(0.06))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, 12)
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(section.groups) { group in
+                        groupRow(group)
+                    }
+                    ForEach(section.servers) { server in
+                        serverRow(server)
+                    }
+                    if section.hiddenCount > 0 {
+                        hiddenFooter
+                    }
                 }
-                ForEach(section.servers) { server in
-                    serverRow(server)
-                }
-                if section.hiddenCount > 0 {
-                    hiddenFooter
-                }
+                .padding(.vertical, 5)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-        .sheet(item: $qrServer) { server in QRDisplaySheet(server: server) }
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(isAMOLED ? 0.05 : 0.035))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(isAMOLED ? 0.12 : 0.08), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+        .sheet(item: $qrServer) { server in QRDisplaySheet(server: server).amoledSurface() }
         .sheet(item: $editing) { server in
-            NodeAnnotationSheet(server: server)
+            NodeAnnotationSheet(server: server).amoledSurface()
         }
     }
 
@@ -188,6 +210,7 @@ struct ListSectionView: View {
                       isActive: isActive,
                       latency: pinger.latency(for: server.id),
                       isTesting: pinger.isTesting(server.id),
+                      pingMode: pinger.mode,
                       annotation: annotation,
                       autoTags: store.settings.autoTags)
         }
@@ -198,11 +221,51 @@ struct ListSectionView: View {
                 if !isLocked { toggleSelection(server.id) }
             } else { handleTap(server) }
         }
+        .overlay(alignment: .top) {
+            if dropTargetServerID == server.id {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(.horizontal, 12)
+                    .allowsHitTesting(false)
+            }
+        }
         .draggable(server.id.uuidString) {
-            Text(server.name).padding(6)
+            HStack(spacing: 8) {
+                Text(annotation.nameOverride ?? server.name)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(server.proto.rawValue.uppercased())
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isAMOLED ? Color.black : Color(nsColor: .windowBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 0.75)
+            )
         }
         .dropDestination(for: String.self) { items, _ in
-            move(items.compactMap(UUID.init(uuidString:)), before: server.id)
+            withAnimation(.snappy(duration: 0.2)) {
+                move(items.compactMap(UUID.init(uuidString:)), before: server.id)
+            }
+        } isTargeted: { targeted in
+            withAnimation(.easeOut(duration: 0.12)) {
+                if targeted {
+                    dropTargetServerID = server.id
+                } else if dropTargetServerID == server.id {
+                    dropTargetServerID = nil
+                }
+            }
         }
         .contextMenu { rowMenu(server, isLocked: isLocked, annotation: annotation) }
     }

@@ -47,7 +47,7 @@ enum XrayProfileBuilder {
                 return "Select a server first."
             case .unsupported(let name):
                 return "\(name) needs a protocol this build cannot run. "
-                     + "Use a VLESS, VMess, Trojan, Shadowsocks or WireGuard server."
+                     + "Use a VLESS, VMess, Trojan, Shadowsocks, WireGuard, SOCKS5 or HTTP server."
             }
         }
     }

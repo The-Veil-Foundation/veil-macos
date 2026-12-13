@@ -38,7 +38,7 @@ enum OutboundGraph {
             flattened.append(contentsOf: nodes)
             var group = ServerGroup(id: server.id, name: server.name,
                                     kind: .urltest, memberIDs: nodes.map(\.id))
-            group.interval = "1m"
+            group.interval = "3m"
             group.tolerance = 150
             derived.append(group)
         }

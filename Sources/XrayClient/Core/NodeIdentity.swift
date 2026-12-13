@@ -24,6 +24,11 @@ enum NodeIdentity {
             return server.password
         case .wireguard:
             return server.peerPublicKey
+        case .socks, .http:
+            let parts = [server.username, server.password]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: ":")
         }
     }
 }

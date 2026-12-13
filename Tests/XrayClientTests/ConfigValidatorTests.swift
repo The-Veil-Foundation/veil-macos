@@ -64,5 +64,21 @@ final class ConfigValidatorTests: XCTestCase {
         var wg = ProxyConfig(name: "w", proto: .wireguard, address: "h", port: 51820)
         wg.privateKey = "k"
         XCTAssertEqual(ConfigValidator.missingCredential(wg), "This node has no peer public key.")
+
+        let socks = ProxyConfig(name: "s", proto: .socks, address: "1.2.3.4", port: 1080)
+        XCTAssertNil(ConfigValidator.missingCredential(socks))
+
+        let http = ProxyConfig(name: "h", proto: .http, address: "1.2.3.4", port: 8080)
+        XCTAssertNil(ConfigValidator.missingCredential(http))
+    }
+
+    func testUnauthenticatedSocksAndHTTPPassRealCoreValidation() async throws {
+        try XCTSkipUnless(CoreBinary.locate(for: .singbox) != nil, "core not fetched")
+        let socks = ProxyConfig(name: "s", proto: .socks, address: "1.2.3.4", port: 1080)
+        let http = ProxyConfig(name: "h", proto: .http, address: "1.2.3.4", port: 8080)
+        let sOutcome = await ConfigValidator.check(socks)
+        let hOutcome = await ConfigValidator.check(http)
+        XCTAssertEqual(sOutcome, .ok)
+        XCTAssertEqual(hOutcome, .ok)
     }
 }

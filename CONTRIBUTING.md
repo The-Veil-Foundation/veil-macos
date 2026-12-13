@@ -26,14 +26,24 @@ Build and run:
 Scripts/run-app.sh release
 ```
 
-`run-app.sh` assembles `Veil.app` (Info.plist, icon, ad-hoc codesign) and opens it. **A plain
-`swift run` gives you no window** — macOS needs the bundle. `swift build` on its own is fine
+`run-app.sh` assembles `Veil.app` (Info.plist, icon, privileged helper payload, SDK version
+stamp, ad-hoc codesign) and opens it. `swift run XrayClient` launches the GUI window directly
+for quick UI or System Proxy work, though a real `.app` bundle is still required for TUN mode,
+camera QR scanning, notifications, and the Liquid Glass look. `swift build` on its own is fine
 for a compile check.
 
 Tests:
 
 ```bash
 swift test
+```
+
+For changes to opening the main window, run the following smoke test from a
+logged-in macOS desktop. It opens a temporary app that uses Veil's main window
+scene and checks that repeated opens, minimization and closing work.
+
+```bash
+Scripts/test-main-window.sh
 ```
 
 ### Bumping a core
@@ -92,17 +102,14 @@ There is no linter config; match the surrounding code. The short version:
 
 ### Localization
 
-SPM executables cannot easily use `.lproj` bundles, so translations live in a code table:
-`Sources/XrayClient/Core/LocalizationTable.swift`, a flat array of
-`(English key, language code, translation)` tuples. The English string **is** the key, and a
-missing translation falls back to it.
+Translations live in standard Apple `.lproj/Localizable.strings` resource bundles under
+`Sources/XrayClient/Resources/Localizations/` (`defaultLocalization: "en"` in `Package.swift`).
+The English string **is** the key, and `Loc` loads the selected `<lang>.lproj` bundle directly
+so language switching works live without a restart.
 
-Adding a string means adding one row per language you can cover — an incomplete set is fine,
-English will fill the gaps. Keep the table an array of tuples: it used to be one large
-dictionary literal, which is pathological for the Swift optimizer and pushed release builds of
-the module to ~25 minutes.
-
-`LocalizationTests` checks the table for structural problems. Run `swift test` after editing it.
+Adding a string means adding `"key" = "translation";` to each `<lang>.lproj/Localizable.strings`
+(plus `en.lproj/Localizable.strings`). `LocalizationTests` checks all files for completeness and
+runtime lookup. Run `swift test` after editing them.
 
 ## Commits
 
@@ -131,7 +138,7 @@ Checklist:
 
 - [ ] Tests added or updated
 - [ ] `CHANGELOG.md` updated under the next version heading
-- [ ] User-facing strings added to `LocalizationTable.swift`
+- [ ] User-facing strings added to `Sources/XrayClient/Resources/Localizations/*.lproj/Localizable.strings`
 - [ ] `swift test` passes
 - [ ] TUN or helper changes: daemon reinstalled and the tunnel actually brought up once
 - [ ] Core or config-builder changes: generated config validated with `xray run -test` /
@@ -173,17 +180,18 @@ Maintainers only:
 
 ```bash
 Scripts/set-version.sh X.Y.Z          # writes VERSION and the project version
-# add a ## [X.Y.Z] section to CHANGELOG.md
-git commit && git push
-git tag -a vX.Y.Z -m "Release X.Y.Z" && git push origin vX.Y.Z
+# add a ## [X.Y.Z] section to CHANGELOG.md, open a PR, merge it into main
+Scripts/release.sh X.Y.Z              # or Actions → Release → Run workflow
 ```
 
-`release.yml` checks that the tag matches `VERSION`, extracts that CHANGELOG section into the
-release body — **a tag with no section fails the build** — and attaches `Veil.app.zip`.
+CI and releases run only when started by hand. `release.yml` checks that the version matches
+`VERSION` on main, extracts that CHANGELOG section into the release body — **a version with no
+section fails the build** — creates the `vX.Y.Z` tag and attaches both archives.
+`Scripts/ci.sh [branch] [debug|release]` runs build + test on a pushed branch.
 
 ## Reporting Bugs
 
-Open a [GitHub issue](https://github.com/faustyu1/veil/issues) with:
+Open a [GitHub issue](https://github.com/The-Veil-Foundation/veil-macos/issues) with:
 
 - macOS version and chip (Apple Silicon / Intel)
 - Veil version
@@ -197,7 +205,7 @@ Never paste a raw subscription URL into an issue. The path is the access token.
 ## Security
 
 Do not open a public issue for a vulnerability. Report it privately through
-[GitHub Security Advisories](https://github.com/faustyu1/veil/security/advisories/new).
+[GitHub Security Advisories](https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new).
 
 ## License
 

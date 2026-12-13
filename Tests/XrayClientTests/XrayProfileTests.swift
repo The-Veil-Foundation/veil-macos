@@ -308,14 +308,21 @@ final class XrayProfileTests: XCTestCase {
                           "xray is not fetched in this checkout")
 
         let a = vless("A", "1.1.1.2"), b = vless("B", "1.1.1.3"), peer = wireguard("Home")
+        var socks = ProxyConfig(name: "Socks", proto: .socks, address: "4.4.4.4", port: 1080)
+        socks.username = "u"; socks.password = "p"
+        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls; https.sni = "proxy.example.com"
+        https.username = "u"; https.password = "p"
         let fastest = ServerGroup(name: "Fast", kind: .urltest, memberIDs: [a.id, b.id])
         var profile = XrayProfile()
-        profile.servers = [a, b, peer]
+        profile.servers = [a, b, peer, socks, https]
         profile.groups = [fastest]
         profile.activeID = fastest.id
         profile.rules = [
             RoutingRule(name: "LAN", target: .direct, ips: RoutingPreset.privateCIDRs),
             RoutingRule(name: "Office", target: .server(peer.id), ips: ["172.16.4.0/24"]),
+            RoutingRule(name: "Socks", target: .server(socks.id), domains: ["socks.example"]),
+            RoutingRule(name: "HTTPS", target: .server(https.id), domains: ["https.example"]),
             RoutingRule(name: "Ads", target: .block, domains: ["doubleclick.net"]),
             RoutingRule(name: "Via B", target: .server(b.id), domains: ["example.org"])
         ]
@@ -343,5 +350,53 @@ final class XrayProfileTests: XCTestCase {
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0, output)
+    }
+}
+
+/// A balancer entry follows the strategy the user picked, and the measuring
+/// ones get something to measure with.
+final class BalancerStrategyTests: XCTestCase {
+
+    private func entry() -> ProxyConfig {
+        var main = ProxyConfig(name: "Europe | Auto", proto: .vless, address: "1.1.1.1", port: 443)
+        main.uuid = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+        var second = main
+        second.address = "2.2.2.2"
+        main.alternates = [second]
+        return main
+    }
+
+    private func balancer(_ config: [String: Any]) -> [String: Any]? {
+        ((config["routing"] as? [String: Any])?["balancers"] as? [[String: Any]])?.first
+    }
+
+    func testFastestIsTheDefaultAndIsObserved() {
+        let config = XrayConfigBuilder.build(for: entry())
+        let strategy = balancer(config)?["strategy"] as? [String: Any]
+        XCTAssertEqual(strategy?["type"] as? String, "leastPing")
+        XCTAssertEqual(balancer(config)?["fallbackTag"] as? String, "proxy-0")
+        let observatory = config["observatory"] as? [String: Any]
+        XCTAssertEqual(observatory?["subjectSelector"] as? [String], ["proxy-0", "proxy-1"])
+    }
+
+    func testMostStableUsesTheBurstObservatory() {
+        let config = XrayConfigBuilder.build(for: entry(), balancerStrategy: .leastLoad)
+        XCTAssertNotNil(config["burstObservatory"])
+        XCTAssertNil(config["observatory"])
+    }
+
+    func testRandomNeedsNoObservatory() {
+        let config = XrayConfigBuilder.build(for: entry(), balancerStrategy: .random)
+        XCTAssertEqual((balancer(config)?["strategy"] as? [String: Any])?["type"] as? String, "random")
+        XCTAssertNil(config["observatory"])
+        XCTAssertNil(balancer(config)?["fallbackTag"])
+    }
+
+    func testASingleServerHasNoBalancer() {
+        var single = entry()
+        single.alternates = nil
+        let config = XrayConfigBuilder.build(for: single)
+        XCTAssertNil(balancer(config))
+        XCTAssertNil(config["observatory"])
     }
 }

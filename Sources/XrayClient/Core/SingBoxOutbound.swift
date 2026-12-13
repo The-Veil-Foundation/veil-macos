@@ -23,6 +23,9 @@ enum SingBoxOutbound {
     /// - VLESS post-quantum encryption (`mlkem768x25519plus…`) is an Xray
     ///   extension to the VLESS handshake.
     static func needsXrayBridge(_ cfg: ProxyConfig) -> Bool {
+        if cfg.proto == .socks && cfg.security != .none {
+            return true
+        }
         switch cfg.network {
         case .xhttp, .kcp:
             return true
@@ -71,6 +74,8 @@ enum SingBoxOutbound {
         case .tuic:        out = tuic(cfg)
         case .anytls:      out = anytls(cfg)
         case .wireguard:   out = ["type": "direct"]   // handled as an endpoint
+        case .socks:       out = socks(cfg)
+        case .http:        out = http(cfg)
         }
         out["tag"] = tag
         return out
@@ -193,6 +198,31 @@ enum SingBoxOutbound {
         ]
         // AnyTLS speaks regular TLS (not QUIC), so default to HTTP/1.1 ALPN.
         out["tls"] = tlsBlock(cfg, defaultALPN: ["h2", "http/1.1"], force: true)
+        return out
+    }
+
+    private static func socks(_ cfg: ProxyConfig) -> [String: Any] {
+        var out: [String: Any] = [
+            "type": "socks",
+            "server": cfg.address,
+            "server_port": cfg.port,
+            "version": cfg.effectiveSocksVersion
+        ]
+        if let username = cfg.username, !username.isEmpty { out["username"] = username }
+        if let password = cfg.password, !password.isEmpty { out["password"] = password }
+        return out
+    }
+
+    private static func http(_ cfg: ProxyConfig) -> [String: Any] {
+        var out: [String: Any] = [
+            "type": "http",
+            "server": cfg.address,
+            "server_port": cfg.port
+        ]
+        if let username = cfg.username, !username.isEmpty { out["username"] = username }
+        if let password = cfg.password, !password.isEmpty { out["password"] = password }
+        if let path = cfg.path, !path.isEmpty { out["path"] = path }
+        if let tls = tlsBlock(cfg, defaultALPN: nil) { out["tls"] = tls }
         return out
     }
 

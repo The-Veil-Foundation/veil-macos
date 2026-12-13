@@ -29,7 +29,7 @@ fi
 if [ -z "${APP_BUNDLE}" ] || [ ! -d "${APP_BUNDLE}" ]; then
   log "ERROR: app bundle not provided or missing"; exit 1
 fi
-for f in VeilHelper sing-box; do
+for f in VeilHelper veil-core; do
   [ -f "${PAYLOAD_DIR}/${f}" ] || { log "ERROR: missing ${f} in payload"; exit 1; }
 done
 
@@ -58,19 +58,49 @@ else
   exit 1
 fi
 
-# --- 2. Install the payload ------------------------------------------------
+# --- 2. Stage the payload away from the app bundle -------------------------
+# The caller is the unprivileged app and the payload lives inside its own
+# bundle, so a process that can write to the bundle could swap a binary
+# between the signature check above and the copy below. Stage the files in a
+# root-owned directory first, re-read the bundle's cdhash, and only then
+# install from the copy.
 /bin/mkdir -p "${INSTALL_DIR}"
 /usr/sbin/chown -R root:wheel "/Library/Application Support/Veil"
 /bin/chmod 0755 "/Library/Application Support/Veil" "${INSTALL_DIR}"
 
-/usr/bin/install -m 0755 -o root -g wheel "${PAYLOAD_DIR}/VeilHelper" "${INSTALL_DIR}/VeilHelper"
-# The routing core the helper runs as root for the native TUN inbound.
-/usr/bin/install -m 0755 -o root -g wheel "${PAYLOAD_DIR}/sing-box" "${INSTALL_DIR}/sing-box"
-# tun2socks stays as the fallback transport for anyone who turns the native
-# inbound off; it is optional, so a payload without it still installs.
-if [ -f "${PAYLOAD_DIR}/tun2socks" ]; then
-  /usr/bin/install -m 0755 -o root -g wheel "${PAYLOAD_DIR}/tun2socks" "${INSTALL_DIR}/tun2socks"
+STAGING="${INSTALL_DIR}/.install-staging"
+/bin/rm -rf "${STAGING}"
+/bin/mkdir -p "${STAGING}"
+/bin/chmod 0700 "${STAGING}"
+trap '/bin/rm -rf "${STAGING}"' EXIT
+
+for f in VeilHelper veil-core; do
+  /usr/bin/install -m 0700 -o root -g wheel "${PAYLOAD_DIR}/${f}" "${STAGING}/${f}"
+done
+
+# The bundle is ad-hoc signed, so `--deep` covers the payload only when nested
+# code was signed with it. Re-read the cdhash: if the bundle changed while the
+# payload was staged, what was staged is not what was verified.
+NOW_CDHASH="$(codesign -d --verbose=4 "${APP_BUNDLE}" 2>&1 | awk -F= '/^CDHash=/{print $2; exit}')"
+if [ -n "${CDHASH}" ] && [ "${NOW_CDHASH}" != "${CDHASH}" ]; then
+  log "ERROR: ${APP_BUNDLE} changed while its payload was being staged"
+  exit 1
 fi
+
+# A staged binary that carries a signature of its own must still verify.
+for f in "${STAGING}/VeilHelper" "${STAGING}/veil-core"; do
+  [ -f "${f}" ] || continue
+  if codesign -dv "${f}" >/dev/null 2>&1 && ! codesign --verify --strict "${f}" >/dev/null 2>&1; then
+    log "ERROR: ${f} does not pass its own code signature"
+    exit 1
+  fi
+done
+
+/usr/bin/install -m 0755 -o root -g wheel "${STAGING}/VeilHelper" "${INSTALL_DIR}/VeilHelper"
+# The routing core the helper runs as root for the native TUN inbound.
+/usr/bin/install -m 0755 -o root -g wheel "${STAGING}/veil-core" "${INSTALL_DIR}/veil-core"
+# Clean up legacy sing-box and tun2socks binaries if present from an older install.
+/bin/rm -f "${INSTALL_DIR}/sing-box" "${INSTALL_DIR}/tun2socks"
 # Working directory for the core's cache and downloaded rule-sets.
 /bin/mkdir -p "${INSTALL_DIR}/core"
 /usr/sbin/chown root:wheel "${INSTALL_DIR}/core"

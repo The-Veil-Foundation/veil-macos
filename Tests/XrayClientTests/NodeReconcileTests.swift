@@ -185,4 +185,22 @@ final class NodeReconcileTests: XCTestCase {
         node.security = .reality
         return node
     }
+
+    func testSocksAndHTTPIdentityTracksCredentialsAndSurvivesRename() {
+        var s1 = ProxyConfig(name: "S1", proto: .socks, address: "1.2.3.4", port: 1080)
+        s1.username = "alice"; s1.password = "one"
+        var s2 = s1
+        s2.password = "two"
+        XCTAssertNotEqual(NodeIdentity.key(for: s1), NodeIdentity.key(for: s2))
+
+        var renamed = s1
+        renamed.id = UUID()
+        renamed.name = "Renamed"
+        let reconciled = NodeReconciler.reconcile(incoming: [renamed], existing: [s1]).servers
+        XCTAssertEqual(reconciled.first?.id, s1.id)
+
+        var h1 = ProxyConfig(name: "H1", proto: .http, address: "1.2.3.4", port: 8080)
+        h1.username = "bob"
+        XCTAssertNotEqual(NodeIdentity.key(for: s1), NodeIdentity.key(for: h1))
+    }
 }

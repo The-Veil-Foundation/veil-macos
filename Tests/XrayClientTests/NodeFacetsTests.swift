@@ -23,6 +23,8 @@ final class NodeFacetsTests: XCTestCase {
     func testACityNamesTheCountry() {
         XCTAssertEqual(country(of: "Amsterdam 3"), "NL")
         XCTAssertEqual(country(of: "Франкфурт"), "DE")
+        XCTAssertEqual(country(of: "New York 01"), "US")
+        XCTAssertEqual(country(of: "Hong Kong | 02"), "HK")
     }
 
     func testACountryNameIsReadInEnglishAndRussian() {

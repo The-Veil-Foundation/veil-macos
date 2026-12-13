@@ -12,7 +12,7 @@ import XCTest
 @MainActor
 final class LocalizationTests: XCTestCase {
 
-    /// Every language the table claims to support.
+    /// Every non-English language with a `.lproj` table.
     private static let languages: Set<String> = [
         "ru", "zh", "es", "hi", "ar", "fr", "pt", "de", "ja", "id", "tr"
     ]
@@ -22,35 +22,48 @@ final class LocalizationTests: XCTestCase {
         .deletingLastPathComponent()   // Tests
         .deletingLastPathComponent()   // repo root
 
+    private static var localizationsRoot: URL {
+        repoRoot.appendingPathComponent("Sources/XrayClient/Resources/Localizations")
+    }
+
     /// Directories whose `loc("…")` calls must all resolve.
     private static let uiDirectories = [
         "Sources/XrayClient/Views",
     ]
 
-    func testEveryKeyHasEveryLanguage() {
-        for (key, translations) in Loc.table {
-            let missing = Self.languages.subtracting(translations.keys)
+    func testEveryKeyHasEveryLanguage() throws {
+        let tables = try Self.loadStringsTables()
+        let allKeys = Set(tables.values.flatMap(\.keys))
+        XCTAssertFalse(allKeys.isEmpty)
+
+        for language in Self.languages {
+            let table = try XCTUnwrap(tables[language], "Missing \(language).lproj/Localizable.strings")
+            let missing = allKeys.subtracting(table.keys)
             XCTAssertTrue(missing.isEmpty,
-                          "\"\(key)\" is missing: \(missing.sorted().joined(separator: ", "))")
-            for (language, text) in translations {
+                          "\(language).lproj is missing: \(missing.sorted().joined(separator: ", "))")
+            for (key, text) in table {
                 XCTAssertFalse(text.trimmingCharacters(in: .whitespaces).isEmpty,
                                "\"\(key)\" has an empty \(language) translation")
             }
         }
     }
 
-    func testNoUnsupportedLanguageCodesSlippedIn() {
-        for (key, translations) in Loc.table {
-            let extra = Set(translations.keys).subtracting(Self.languages)
-            XCTAssertTrue(extra.isEmpty,
-                          "\"\(key)\" has unknown language(s): \(extra.sorted().joined(separator: ", "))")
-        }
+    func testNoUnsupportedLanguageCodesSlippedIn() throws {
+        let entries = try FileManager.default.contentsOfDirectory(
+            at: Self.localizationsRoot,
+            includingPropertiesForKeys: nil
+        )
+        let codes = Set(entries.filter { $0.pathExtension == "lproj" }
+            .map { $0.deletingPathExtension().lastPathComponent })
+        let expected = Self.languages.union(["en"])
+        XCTAssertEqual(codes, expected)
     }
 
-    /// Any string the UI passes through `loc(…)` must exist in the table,
+    /// Any string the UI passes through `loc(…)` must exist in every translation table,
     /// otherwise it silently renders in English.
     func testEveryStringUsedByTheUIIsTranslated() throws {
-        let keys = Set(Loc.table.keys)
+        let tables = try Self.loadStringsTables()
+        let keys = Set(tables["ru"]?.keys ?? Dictionary<String, String>().keys)
         var used: Set<String> = []
 
         for directory in Self.uiDirectories {
@@ -66,7 +79,37 @@ final class LocalizationTests: XCTestCase {
 
         let untranslated = used.subtracting(keys).sorted()
         XCTAssertTrue(untranslated.isEmpty,
-                      "not in LocalizationTable: \(untranslated.joined(separator: " | "))")
+                      "not in Localizable.strings: \(untranslated.joined(separator: " | "))")
+    }
+
+    func testRuntimeLookupAndLiveLanguageSwitching() {
+        let loc = Loc(language: .en)
+        XCTAssertEqual(loc("Settings"), "Settings")
+
+        loc.language = .ru
+        let ru = loc("Settings")
+        XCTAssertNotEqual(ru, "Settings")
+        XCTAssertFalse(ru.isEmpty)
+
+        loc.language = .de
+        let de = loc("Settings")
+        XCTAssertNotEqual(de, "Settings")
+        XCTAssertNotEqual(de, ru)
+    }
+
+    private static func loadStringsTables() throws -> [String: [String: String]] {
+        var tables: [String: [String: String]] = [:]
+        for language in languages {
+            let url = localizationsRoot
+                .appendingPathComponent("\(language).lproj")
+                .appendingPathComponent("Localizable.strings")
+            let data = try Data(contentsOf: url)
+            let plist = try PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil
+            )
+            tables[language] = try XCTUnwrap(plist as? [String: String])
+        }
+        return tables
     }
 
     /// Extracts the literal arguments of every `loc("…")` call under `url`.

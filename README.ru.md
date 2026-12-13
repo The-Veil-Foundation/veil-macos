@@ -35,10 +35,10 @@
 
 ---
 
-Veil — клиент на SwiftUI для прокси-движков [Xray-core](https://github.com/XTLS/Xray-core) и
-[sing-box](https://github.com/SagerNet/sing-box). Он приносит на Mac опыт в духе Happ и
+Veil — клиент на SwiftUI на базе единого Rust-ядра **[veil-core](https://github.com/The-Veil-Foundation/veil-core)**
+(~5.3 МБ, на основе [yzewe/ryNet](https://github.com/yzewe/ryNet)). Он приносит на Mac опыт в духе Happ и
 v2RayTun: профили подписок, подключение в один клик, туннелирование всего трафика и
-маршрутизация по доменам и IP уровня v2rayN — в приложении из строки меню, которое не просит
+маршрутизация по доменам, IP и процессам — в лёгком приложении из строки меню, которое не просит
 пароль дважды.
 
 > **Дисклеймер.** Veil — клиент прокси-протоколов, предназначенный для приватности, разработки
@@ -60,20 +60,20 @@ v2RayTun: профили подписок, подключение в один к
 
 ### Протоколы
 
-Два ядра, которые выбираются автоматически под каждый сервер — вручную выбирать не нужно.
-
-| Ядро | Протоколы | Транспорты и безопасность |
-| --- | --- | --- |
-| **Xray-core** | VLESS, VMess, Trojan, Shadowsocks | Reality, TLS, `tcp` / `ws` / `grpc` / `http` / `xhttp`, XTLS `xtls-rprx-vision`, постквантовое шифрование ML-KEM-768 |
-| **sing-box** | Hysteria2, TUIC, WireGuard, AnyTLS | QUIC и современные транспорты, которых нет в Xray |
+Один Rust-бинарник (**[veil-core](https://github.com/The-Veil-Foundation/veil-core)**) нативно
+поддерживает все протоколы и в режиме системного прокси, и в TUN: **VLESS** (REALITY, TLS, Vision,
+постквантовое шифрование, XHTTP, gRPC, WebSocket, HTTPUpgrade), **VMess AEAD**, **Trojan**,
+**Shadowsocks** (AEAD и 2022), **Hysteria2**, **TUIC v5**, **AnyTLS**, **WireGuard**, **SOCKS**
+и **HTTP/HTTPS**.
 
 ### Два режима туннеля
 
 - **Системный прокси** — направляет SOCKS/HTTP-прокси macOS на Veil. Без пароля администратора.
   Работает для браузеров и приложений, умеющих в прокси.
 - **TUN (все приложения)** — заворачивает *весь* трафик (Telegram, терминал, игры, UDP) через
-  [tun2socks](https://github.com/xjasonlyu/tun2socks). Привилегированный помощник ставится один
-  раз, дальше переключение серверов пароль не спрашивает.
+  нативный `utun` и userspace TCP/UDP/DNS-стек `veil-core`, с маршрутизацией по процессам через
+  Darwin `libproc`. Привилегированный помощник ставится один раз, дальше серверы переключаются
+  мгновенно (hot-swap) без запроса пароля.
 
 ### Маршрутизация
 
@@ -93,8 +93,8 @@ v2RayTun: профили подписок, подключение в один к
   устройства лежат в Keychain, остальное состояние — файл `0600` в каталоге `0700`.
 - **Диагностика, которую не страшно отправить.** *Настройки → Приватность → Экспорт диагностики*
   выдаёт отчёт, из которого URL, токены и идентификаторы уже убраны.
-- **Зафиксированные ядра.** `Scripts/cores.lock` хранит версию и SHA-256 каждого скачиваемого
-  ядра; скрипты загрузки прерываются при несовпадении.
+- **Зафиксированное ядро.** `Scripts/fetch-veil-core.sh` скачивает закреплённый релиз `veil-core`
+  и сверяет SHA-256 по `SHA256SUMS`; при несовпадении сборка прерывается.
 
 ### Остальное
 
@@ -136,12 +136,9 @@ v2RayTun: профили подписок, подключение в один к
 
 ```
 SwiftUI-приложение (Veil)
- ├─ Xray-core (подпроцесс)    VLESS/VMess/Trojan/SS — SOCKS + HTTP inbound на 127.0.0.1
- ├─ sing-box (подпроцесс)     Hysteria2/TUIC/WireGuard/AnyTLS — те же inbound
- │    └─ ваш outbound + direct/block, правила маршрутизации (ядро выбирается по серверу)
- ├─ Режим системного прокси   networksetup направляет активный сервис на порты SOCKS/HTTP
- └─ Режим TUN                 utun-устройство tun2socks + split-default маршруты (0/1 + 128/1),
-                              IP сервера прибит к физическому шлюзу
+ ├─ Системный прокси → veil-core (SOCKS5/HTTP + Control API hot-swap)
+ └─ Нативный TUN     → помощник VeilHelper запускает veil-core с нативным macOS utun
+                       (Rust userspace TCP/UDP/DNS-стек + Darwin libproc по процессам)
 ```
 
 ## Сборка из исходников
@@ -149,15 +146,16 @@ SwiftUI-приложение (Veil)
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-macos.git && cd veil-macos
 
-Scripts/fetch-xray.sh        # встроенные ядра, архитектура определяется сама
-Scripts/fetch-singbox.sh
-Scripts/fetch-tun2socks.sh
+Scripts/fetch-veil-core.sh   # скачивает veil-core (архитектура определяется сама)
+# или собрать локально из ../veil-core:
+# Scripts/build-veil-core.sh
 
 Scripts/run-app.sh release   # собрать, упаковать в Veil.app и запустить
 ```
 
-> Обычный `swift run` окна не покажет — macOS нужен бандл `.app`, который собирает
-> `run-app.sh` (Info.plist, иконка, ad-hoc подпись).
+> `swift run XrayClient` открывает окно напрямую для быстрой отладки UI и System Proxy, а
+> `run-app.sh` собирает полноценный бандл `Veil.app` для TUN, QR-сканера с камеры,
+> уведомлений, иконки и оформления Liquid Glass.
 
 ```bash
 swift test
@@ -182,10 +180,10 @@ Sources/XrayClient/
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     разбор ссылок, сборка конфигов, ядра, туннель, маршруты, обновления
   Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
-  Resources/                xray, sing-box, tun2socks (скачиваются, не в git)
+  Resources/                veil-core (скачивается, не в git)
 Sources/VeilHelperKit/      XPC-протокол и валидация входных данных, общие с помощником
-Sources/VeilHelper/         привилегированный launchd-демон (маршруты, DNS, tun2socks)
-Scripts/                    fetch-*, cores.lock, run-app.sh, make-icon.sh, *-daemon.sh
+Sources/VeilHelper/         привилегированный launchd-демон (запускает veil-core для TUN)
+Scripts/                    fetch-veil-core.sh, build-veil-core.sh, run-app.sh, *-daemon.sh
 Tests/                      парсеры, сборщик ссылок, сборщики конфигов, безопасность, маршруты
 docs/                       agents.md (MCP-инструменты для ассистентов), спецификации
 ```
@@ -198,9 +196,7 @@ docs/                       agents.md (MCP-инструменты для асс�
 
 ## Благодарности
 
-- [XTLS/Xray-core](https://github.com/XTLS/Xray-core) — движок VLESS/VMess/Trojan/SS
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — движок Hysteria2/TUIC/WireGuard/AnyTLS
-- [xjasonlyu/tun2socks](https://github.com/xjasonlyu/tun2socks) — TUN ↔ SOCKS
+- [The-Veil-Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) (на базе [yzewe/ryNet](https://github.com/yzewe/ryNet)) — единое Rust-ядро прокси и TUN
 - Базы правил: [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat),
   [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat),
   [v2fly](https://github.com/v2fly)
@@ -217,9 +213,8 @@ docs/                       agents.md (MCP-инструменты для асс�
 
 ## Лицензия
 
-Copyright (C) 2026 faustyu1.
+Copyright (C) 2026 Daniil Shashimov.
 
 Veil — свободное ПО под лицензией **GNU Affero General Public License v3.0**, см.
-[LICENSE](LICENSE). Встроенные ядра ([Xray-core](https://github.com/XTLS/Xray-core),
-[sing-box](https://github.com/SagerNet/sing-box), [tun2socks](https://github.com/xjasonlyu/tun2socks))
-остаются под своими лицензиями.
+[LICENSE](LICENSE). Встроенный [veil-core](https://github.com/The-Veil-Foundation/veil-core)
+(на базе [yzewe/ryNet](https://github.com/yzewe/ryNet)) распространяется под **GPL-3.0-or-later**.

@@ -73,31 +73,31 @@ enum PrivilegedHelper {
         try perform(timeout: 30) { proxy, finish in
             proxy.startTunnel(socksHost: socksHost, socksPort: socksPort,
                               serverIPs: serverIPs, dnsServers: dnsServers,
-                              reply: finish.finish)
+                              reply: finish)
         }
     }
 
     static func stopTunnel() throws {
         try perform(timeout: 20) { proxy, finish in
-            proxy.stopTunnel(reply: finish.finish)
+            proxy.stopTunnel(reply: finish)
         }
     }
 
     static func pinServerIPs(_ ips: [String]) throws {
         try perform(timeout: 15) { proxy, finish in
-            proxy.pinServerIPs(ips, reply: finish.finish)
+            proxy.pinServerIPs(ips, reply: finish)
         }
     }
 
     static func addProbeRoutes(_ ips: [String]) throws {
         try perform(timeout: 15) { proxy, finish in
-            proxy.addProbeRoutes(ips, reply: finish.finish)
+            proxy.addProbeRoutes(ips, reply: finish)
         }
     }
 
     static func removeProbeRoutes() throws {
         try perform(timeout: 15) { proxy, finish in
-            proxy.removeProbeRoutes(reply: finish.finish)
+            proxy.removeProbeRoutes(reply: finish)
         }
     }
 
@@ -107,7 +107,7 @@ enum PrivilegedHelper {
     /// configuration and writes it into its own directory.
     static func startCore(config: Data) throws {
         try perform(timeout: 30) { proxy, finish in
-            proxy.startCore(config: config, reply: finish.finish)
+            proxy.startCore(config: config, reply: finish)
         }
     }
 
@@ -115,13 +115,13 @@ enum PrivilegedHelper {
     /// costs once sing-box owns the tunnel.
     static func reloadCore(config: Data) throws {
         try perform(timeout: 30) { proxy, finish in
-            proxy.reloadCore(config: config, reply: finish.finish)
+            proxy.reloadCore(config: config, reply: finish)
         }
     }
 
     static func stopCore() throws {
         try perform(timeout: 20) { proxy, finish in
-            proxy.stopCore(reply: finish.finish)
+            proxy.stopCore(reply: finish)
         }
     }
 
@@ -156,20 +156,10 @@ enum PrivilegedHelper {
 
     // MARK: - Plumbing
 
-    /// Carries the reply block into `perform`'s body.
-    ///
-    /// A bare closure parameter would be non-escaping, and the protocol's reply
-    /// blocks are `@escaping`; `@escaping` cannot be spelled on a nested
-    /// function type, so the closure travels as a stored property instead.
-    struct Completion {
-        let finish: (String?) -> Void
-        func callAsFunction(_ message: String?) { finish(message) }
-    }
-
     /// Opens a connection, runs one command, and waits for its single reply.
     private static func perform(
         timeout: TimeInterval,
-        _ body: (VeilHelperProtocol, Completion) -> Void
+        _ body: (VeilHelperProtocol, @escaping (String?) -> Void) -> Void
     ) throws {
         guard isInstalled else { throw HelperError.notInstalled }
 
@@ -193,10 +183,10 @@ enum PrivilegedHelper {
             throw HelperError.unreachable("unexpected proxy type")
         }
 
-        body(helper, Completion { message in
+        body(helper) { message in
             if let message, !message.isEmpty { failure.value = message }
             semaphore.signal()
-        })
+        }
 
         guard semaphore.wait(timeout: .now() + timeout) == .success else {
             throw HelperError.unreachable("timed out after \(Int(timeout))s")

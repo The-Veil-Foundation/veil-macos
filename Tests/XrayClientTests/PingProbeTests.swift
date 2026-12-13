@@ -6,6 +6,19 @@ import XCTest
 /// interface pin the probes use while the tunnel is up.
 final class PingProbeTests: XCTestCase {
 
+    func testLatencyBandsUseTheProbeMode() {
+        for (mode, moderate, slow): (PingMode, Int, Int) in [
+            (.tcp, 150, 350), (.icmp, 150, 350), (.proxyHead, 300, 800), (.proxyGet, 400, 1_200)
+        ] {
+            XCTAssertEqual(mode.latencyBand(for: moderate - 1), .fast)
+            XCTAssertEqual(mode.latencyBand(for: moderate), .moderate)
+            XCTAssertEqual(mode.latencyBand(for: slow - 1), .moderate)
+            XCTAssertEqual(mode.latencyBand(for: slow), .slow)
+        }
+        XCTAssertEqual(PingMode.proxyHead.latencyBand(for: 500), .moderate)
+        XCTAssertEqual(PingMode.proxyGet.latencyBand(for: 500), .moderate)
+    }
+
     private func vless() -> ProxyConfig {
         var node = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)
         node.uuid = "11111111-2222-3333-4444-555555555555"
@@ -96,6 +109,36 @@ final class PingProbeTests: XCTestCase {
         XCTAssertEqual(settings.effectivePingURL.absoluteString, PingMode.defaultURL)
         settings.pingURL = "https://cp.cloudflare.com/"
         XCTAssertEqual(settings.effectivePingURL.host, "cp.cloudflare.com")
+    }
+
+    func testProbeCandidatesSpreadAcrossLargeBalancer() {
+        var head = ProxyConfig(name: "Auto", proto: .vless, address: "node-0.example.com", port: 443)
+        head.alternates = (1..<44).map { i in
+            ProxyConfig(name: "Alt \(i)", proto: .vless, address: "node-\(i).example.com", port: 443)
+        }
+
+        let sampled = PingTester.probeCandidates(for: head, limit: 8)
+        XCTAssertEqual(sampled.count, 8)
+        XCTAssertEqual(sampled.first?.address, "node-0.example.com")
+        XCTAssertEqual(sampled.last?.address, "node-43.example.com")
+        XCTAssertTrue(sampled.allSatisfy { !$0.isBalancer })
+    }
+
+    func testBalancerAggregatorReportsBestLatencyAndOnlyTimesOutWhenAllFail() {
+        let aliveID = UUID()
+        let deadID = UUID()
+        var agg = BalancerProbeAggregator(counts: [aliveID: 3, deadID: 2])
+
+        // First member of alive balancer fails: must not emit timeout yet.
+        XCTAssertEqual(agg.record(parentID: aliveID, latency: nil), nil)
+        // Second member responds: emit immediately.
+        XCTAssertEqual(agg.record(parentID: aliveID, latency: 320), .some(320))
+        // Third member responds faster: lower the latency.
+        XCTAssertEqual(agg.record(parentID: aliveID, latency: 180), .some(180))
+
+        // Dead balancer: first failure waits, second failure emits timeout.
+        XCTAssertEqual(agg.record(parentID: deadID, latency: nil), nil)
+        XCTAssertEqual(agg.record(parentID: deadID, latency: nil), .some(nil))
     }
 }
 

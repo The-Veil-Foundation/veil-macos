@@ -42,5 +42,24 @@ enum PingMode: String, Codable, CaseIterable, Identifiable {
 
     var httpMethod: String { self == .proxyHead ? "HEAD" : "GET" }
 
+    enum LatencyBand {
+        case fast
+        case moderate
+        case slow
+    }
+
+    func latencyBand(for milliseconds: Int) -> LatencyBand {
+        // HTTP probes include connection setup and a request through the proxy.
+        let thresholds: (moderate: Int, slow: Int)
+        switch self {
+        case .tcp, .icmp: thresholds = (150, 350)
+        case .proxyHead:  thresholds = (300, 800)
+        case .proxyGet:   thresholds = (400, 1_200)
+        }
+        if milliseconds >= thresholds.slow { return .slow }
+        if milliseconds >= thresholds.moderate { return .moderate }
+        return .fast
+    }
+
     static let defaultURL = "https://www.gstatic.com/generate_204"
 }

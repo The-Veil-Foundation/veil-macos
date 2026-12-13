@@ -76,6 +76,7 @@ struct ServerGroupsEditor: View {
             }
         }
         .formStyle(.grouped)
+        .amoledScrollBackground()
     }
 
     // MARK: - One group

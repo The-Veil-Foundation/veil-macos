@@ -60,6 +60,8 @@ struct SingBoxProfile {
     var rules: [RoutingRule] = []
     var explicitRuleSets: [RuleSetRef] = []
     var dns = DNSSettings()
+    /// Unicast DNS from the physical service, used for System DNS in TUN.
+    var physicalDNS: [String] = []
     var ports = InboundPorts()
     /// nil renders a proxy-only config (system-proxy mode); non-nil adds the
     /// TUN inbound and with it process-aware routing.
@@ -178,6 +180,28 @@ enum SingBoxProfileBuilder {
         return profile.servers.filter { wanted.contains($0.id) }
     }
 
+    /// The tag each switchable thing in `profile` is addressed by: a group's
+    /// when the id names one, the node's otherwise.
+    ///
+    /// A balancer's derived group shares its server's id — picking that row
+    /// means the group, not its first node — so groups are resolved first.
+    /// This has to match what `OutboundGraph.target(for:)` does when the core
+    /// is started, or a switch would quietly mean something else than a
+    /// reconnect does.
+    static func selectableTargets(in profile: SingBoxProfile) -> [UUID: String] {
+        let referenced = referencedServers(in: profile)
+        let serverIDs = Set(referenced.map(\.id))
+        var targets: [UUID: String] = [:]
+        for group in profile.groups where !group.memberIDs.isEmpty {
+            guard group.memberIDs.contains(where: { serverIDs.contains($0) }) else { continue }
+            targets[group.id] = ProfileTags.group(group.id)
+        }
+        for server in referenced where targets[server.id] == nil {
+            targets[server.id] = ProfileTags.server(server.id)
+        }
+        return targets
+    }
+
     // MARK: - Inbounds
 
     private static func inbounds(_ profile: SingBoxProfile) -> [[String: Any]] {
@@ -245,7 +269,8 @@ enum SingBoxProfileBuilder {
                 "outbounds": members,
                 "url": group.testURL,
                 "interval": group.interval,
-                "tolerance": group.tolerance
+                "tolerance": group.tolerance,
+                "idle_timeout": "10m"
             ]
         }
     }
@@ -375,8 +400,40 @@ enum SingBoxProfileBuilder {
 
     private static func dns(_ profile: SingBoxProfile) -> [String: Any] {
         let settings = profile.dns
-        var servers = settings.servers.compactMap {
-            $0.json(fakeIPv4: settings.fakeIPv4Range, fakeIPv6: settings.fakeIPv6Range)
+        var servers: [[String: Any]] = []
+        var localTransports: [String: SystemDNS] = [:]
+        var tags = Set(settings.servers.map(\.tag))
+        if settings.fakeIPEnabled { tags.insert(DNSSettings.Builtin.fakeIP) }
+        func uniqueTag(_ prefix: String) -> String {
+            var tag = prefix
+            while !tags.insert(tag).inserted { tag += "-" }
+            return tag
+        }
+
+        for server in settings.servers {
+            guard profile.tun != nil, server.kind == .local else {
+                if let entry = server.json(fakeIPv4: settings.fakeIPv4Range, fakeIPv6: settings.fakeIPv6Range) {
+                    servers.append(entry)
+                }
+                continue
+            }
+            func add(_ type: String, tag: String, address: String? = nil) {
+                var entry: [String: Any] = ["type": type, "tag": tag]
+                if let address { entry["server"] = address }
+                if !server.strategy.isEmpty { entry["strategy"] = server.strategy }
+                servers.append(entry)
+            }
+
+            let hosts = profile.physicalDNS.isEmpty ? server.tag : uniqueTag("veil-hosts")
+            let mdns = uniqueTag("veil-mdns")
+            add("hosts", tag: hosts)
+            add("mdns", tag: mdns)
+            let unicast = profile.physicalDNS.enumerated().map { index, address in
+                let tag = index == 0 ? server.tag : uniqueTag("veil-local-\(index + 1)")
+                add("udp", tag: tag, address: address)
+                return tag
+            }
+            localTransports[server.tag] = SystemDNS(hosts: hosts, mdns: mdns, unicast: unicast)
         }
         if settings.fakeIPEnabled,
            !settings.servers.contains(where: { $0.kind == .fakeip }) {
@@ -390,7 +447,16 @@ enum SingBoxProfileBuilder {
 
         var rules: [[String: Any]] = []
         for rule in settings.rules where rule.enabled && rule.hasMatcher {
-            if let rendered = dnsRule(rule) { rules.append(rendered) }
+            guard var rendered = dnsRule(rule) else { continue }
+            if !rule.reject, let system = localTransports[rule.serverTag] {
+                rendered.removeValue(forKey: "server")
+                rules.append(contentsOf: system.rules(matching: rendered))
+            } else {
+                rules.append(rendered)
+            }
+        }
+        if let system = localTransports[settings.finalTag] {
+            rules.append(contentsOf: system.rules(matching: [:]))
         }
 
         var dict: [String: Any] = [
@@ -408,6 +474,40 @@ enum SingBoxProfileBuilder {
         // No `dns.fakeip` block: the legacy options were deprecated in 1.12 and
         // removed in 1.14. FakeIP is a server type now, added above.
         return dict
+    }
+
+    private struct SystemDNS {
+        let hosts: String
+        let mdns: String
+        let unicast: [String]
+
+        func rules(matching original: [String: Any]) -> [[String: Any]] {
+            func preferred(_ server: String) -> [String: Any] {
+                let preference = ["preferred_by": [server]]
+                if original.isEmpty { return ["preferred_by": [server], "server": server] }
+                return ["type": "logical", "mode": "and",
+                        "rules": [original, preference], "server": server]
+            }
+
+            var rules = [preferred(hosts), preferred(mdns)]
+            for server in unicast.dropLast() {
+                var evaluate = original
+                evaluate["action"] = "evaluate"
+                evaluate["server"] = server
+                evaluate["timeout"] = "2s"
+                rules.append(evaluate)
+                // Keep definitive answers, including negative answers, on
+                // the first resolver. Retry timeouts and server failures.
+                for code in ["NOERROR", "NXDOMAIN"] {
+                    rules.append(["match_response": true, "response_rcode": code, "action": "respond"])
+                }
+            }
+            var route = original
+            route["action"] = "route"
+            route["server"] = unicast.last ?? hosts
+            rules.append(route)
+            return rules
+        }
     }
 
     private static func dnsRule(_ rule: DNSRule) -> [String: Any]? {

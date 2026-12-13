@@ -20,6 +20,7 @@ enum ResourceBundle {
         var candidates = [
             Bundle.main.resourceURL,
             Bundle(for: BundleFinder.self).resourceURL,
+            Bundle(for: BundleFinder.self).bundleURL.deletingLastPathComponent(),
             Bundle.main.bundleURL,
         ]
 
@@ -66,6 +67,30 @@ enum CoreBinary {
             }
         }
         return nil
+    }
+
+    /// Reads the version from the executable being used, including installed
+    /// helper payloads and local development binaries.
+    static func version(at binary: URL) -> String? {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = binary
+        process.arguments = ["version"]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0,
+                  let line = String(data: data, encoding: .utf8)?.split(whereSeparator: \.isNewline).first
+            else { return nil }
+            let words = line.split(separator: " ")
+            let version = words.first == "sing-box" ? words.dropFirst(2).first : words.dropFirst().first
+            return version.map(String.init)
+        } catch {
+            return nil
+        }
     }
 
     /// Resolves the executable for a given core engine.

@@ -50,7 +50,7 @@ enum SingBoxConfigBuilder {
             var group = ServerGroup(id: cfg.id, name: cfg.name, kind: .urltest,
                                     memberIDs: nodes.map(\.id))
             group.testURL = "http://www.gstatic.com/generate_204"
-            group.interval = "1m"
+            group.interval = "3m"
             group.tolerance = 150
             profile.groups = [group]
             profile.defaultTarget = .group(cfg.id)

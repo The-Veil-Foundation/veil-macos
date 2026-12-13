@@ -1,51 +1,87 @@
 import SwiftUI
 import AppKit
 
-/// The About box. Replaces the standard AppKit panel so the version, the build
-/// and the links people actually follow sit in one small window.
+/// Minimal native-style macOS About window: seamless transparent titlebar,
+/// close-only traffic lights, icon, name, version, and license line.
 struct AboutWindow: View {
     @Environment(Loc.self) private var loc
 
+    @State private var copiedVersion = false
+
     private var build: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "—"
+        (Bundle.main.infoDictionary?["VeilGitCommit"] as? String)
+            ?? (Bundle.main.infoDictionary?["CFBundleVersion"] as? String)
+            ?? "—"
+    }
+
+    private var versionString: String {
+        "\(AppVersion.current) (\(build))"
     }
 
     var body: some View {
         VStack(spacing: 10) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
-                .resizable().frame(width: 96, height: 96)
-                .padding(.top, 18)
+                .resizable()
+                .frame(width: 68, height: 68)
+                .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
+                .padding(.bottom, 4)
 
-            Text(verbatim: "Veil").font(.title2).bold()
+            Text(verbatim: "Veil")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
 
-            Text(verbatim: "\(loc("Version")) \(AppVersion.current) (\(build))")
-                .font(.callout).foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                link(loc("GitHub"), "https://github.com/\(UpdateChecker.repository)")
-                separator
-                link(loc("Donate"), "https://github.com/\(UpdateChecker.repository)/blob/main/README.md#why-there-is-no-ios-build-to-download-yet")
-                separator
-                link(loc("Changelog"), "https://github.com/\(UpdateChecker.repository)/blob/main/CHANGELOG.md")
-                separator
-                link(loc("Report an issue"), "https://github.com/\(UpdateChecker.repository)/issues")
+            Button(action: copyVersion) {
+                Text(verbatim: "\(loc("Version")) \(versionString)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.primary.opacity(0.85))
             }
-            .font(.callout)
-            .padding(.top, 2)
+            .buttonStyle(.plain)
+            .help(copiedVersion ? loc("Copied") : loc("Copy"))
 
-            Text(verbatim: "AGPLv3 · Xray-core · sing-box")
-                .font(.caption2).foregroundStyle(.tertiary)
-                .padding(.bottom, 18)
+            Text(verbatim: "AGPLv3 · veil-core")
+                .font(.footnote)
+                .foregroundStyle(.primary.opacity(0.85))
         }
-        .frame(width: 420)
+        .padding(.top, 28)
+        .padding(.bottom, 22)
+        .padding(.horizontal, 36)
+        .frame(width: 284)
         .fixedSize(horizontal: false, vertical: true)
+        .background(AboutWindowChrome())
     }
 
-    private var separator: some View {
-        Text(verbatim: "|").foregroundStyle(.tertiary)
+    private func copyVersion() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Veil \(versionString)", forType: .string)
+        copiedVersion = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copiedVersion = false
+        }
+    }
+}
+
+/// Configures the hosting NSWindow to match the standard macOS About panel:
+/// transparent frameless titlebar, close-only traffic lights, draggable body.
+private struct AboutWindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { configure(view.window) }
+        return view
     }
 
-    private func link(_ title: String, _ url: String) -> some View {
-        Link(title, destination: URL(string: url)!)
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { configure(nsView.window) }
+    }
+
+    private func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.styleMask.remove([.miniaturizable, .resizable])
+        window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.isMovableByWindowBackground = true
     }
 }

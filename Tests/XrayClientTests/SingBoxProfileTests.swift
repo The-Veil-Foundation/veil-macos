@@ -379,6 +379,139 @@ final class SingBoxProfileTests: XCTestCase {
         try assertCoreAccepts(profile, binary: binary)
     }
 
+    func testSocksTLSNeedsXrayBridgeWhilePlainSocksAndHTTPDoNot() {
+        var socksTLS = ProxyConfig(name: "st", proto: .socks, address: "1.2.3.4", port: 1080)
+        socksTLS.security = .tls
+        XCTAssertTrue(SingBoxOutbound.needsXrayBridge(socksTLS))
+
+        let socksPlain = ProxyConfig(name: "s", proto: .socks, address: "1.2.3.4", port: 1080)
+        XCTAssertFalse(SingBoxOutbound.needsXrayBridge(socksPlain))
+
+        var https = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls
+        XCTAssertFalse(SingBoxOutbound.needsXrayBridge(https))
+    }
+
+    func testProfileWithSocksAndHTTPPassesSingBoxCheck() throws {
+        guard let binary = Self.singBoxBinary else {
+            throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")
+        }
+        var s5 = ProxyConfig(name: "S5", proto: .socks, address: "1.2.3.4", port: 1080)
+        s5.username = "u"; s5.password = "p"
+        var s4 = ProxyConfig(name: "S4", proto: .socks, address: "2.2.2.2", port: 1080)
+        s4.socksVersion = "4"
+        let http = ProxyConfig(name: "HTTP", proto: .http, address: "3.3.3.3", port: 8080)
+        var https = ProxyConfig(name: "HTTPS", proto: .http, address: "proxy.example.com", port: 443)
+        https.security = .tls; https.sni = "proxy.example.com"
+        https.username = "u"; https.password = "p"
+
+        var profile = SingBoxProfile()
+        profile.servers = [s5, s4, http, https]
+        profile.defaultTarget = .server(s5.id)
+        profile.rules = [
+            RoutingRule(name: "S4", target: .server(s4.id), domains: ["a.example"]),
+            RoutingRule(name: "HTTP", target: .server(http.id), domains: ["b.example"]),
+            RoutingRule(name: "HTTPS", target: .server(https.id), domains: ["c.example"])
+        ]
+        try assertCoreAccepts(profile, binary: binary)
+    }
+
+    func testCustomLANRuleKeepsTheIPv4GatewayExcluded() throws {
+        var input = ProfileAssembler.Input()
+        let node = reality("DE")
+        input.servers = [node]
+        input.activeServerID = node.id
+        input.includeTun = true
+        input.settings.routingPreset = .bypassLAN
+        input.settings.customRules = [
+            RoutingRule(name: "NAS through proxy", target: .proxy, ips: ["192.168.10.25/32"])
+        ]
+        input.systemGateways = ["192.168.10.1"]
+        input.systemResolvers = ["192.168.10.1"]
+
+        let profile = ProfileAssembler.profile(input)
+        let excludes = try XCTUnwrap(profile.tun).routeExcludeAddress
+        XCTAssertTrue(excludes.contains("192.168.10.1/32"))
+        let nas = try XCTUnwrap(IPRange("192.168.10.25"))
+        XCTAssertFalse(excludes.compactMap(IPRange.init).contains { $0.contains(nas) })
+        if let binary = Self.singBoxBinary {
+            try assertCoreAccepts(profile, binary: binary)
+        }
+    }
+
+    func testTunSystemDNSPreservesHostsAndResolverFallback() throws {
+        var input = ProfileAssembler.Input()
+        input.includeTun = true
+        input.physicalResolvers = [
+            "172.19.0.2", "fdfe:dcba:9876::2", "192.168.31.1", "192.168.31.2", "192.168.31.1"
+        ]
+        let profile = ProfileAssembler.profile(input)
+        XCTAssertEqual(profile.physicalDNS, ["192.168.31.1", "192.168.31.2"])
+        let dns = try XCTUnwrap(SingBoxProfileBuilder.build(profile)["dns"] as? [String: Any])
+        let servers = try XCTUnwrap(dns["servers"] as? [[String: Any]])
+        let hosts = try XCTUnwrap(servers.first { $0["type"] as? String == "hosts" })
+        let primary = try XCTUnwrap(servers.first { $0["tag"] as? String == DNSSettings.Builtin.local })
+        XCTAssertEqual(primary["server"] as? String, "192.168.31.1")
+        XCTAssertEqual(dns["final"] as? String, DNSSettings.Builtin.remote)
+
+        let rules = try XCTUnwrap(dns["rules"] as? [[String: Any]])
+        let hostsRule = try XCTUnwrap(rules.first)
+        let hostMatchers = try XCTUnwrap(hostsRule["rules"] as? [[String: Any]])
+        XCTAssertEqual(hostMatchers.last?["preferred_by"] as? [String], [try XCTUnwrap(hosts["tag"] as? String)])
+        XCTAssertEqual(hostsRule["server"] as? String, hosts["tag"] as? String)
+        XCTAssertEqual(rules.dropFirst().first?["server"] as? String, "veil-mdns")
+        XCTAssertEqual(rules.first { $0["action"] as? String == "evaluate" }?["server"] as? String,
+                       DNSSettings.Builtin.local)
+        let backupTag = try XCTUnwrap(rules.last?["server"] as? String)
+        XCTAssertEqual(servers.first { $0["tag"] as? String == backupTag }?["server"] as? String, "192.168.31.2")
+
+        input.physicalResolvers = ["172.19.0.2", "fdfe:dcba:9876::2"]
+        let fallback = ProfileAssembler.profile(input)
+        let fallbackDNS = try XCTUnwrap(SingBoxProfileBuilder.build(fallback)["dns"] as? [String: Any])
+        let fallbackServers = try XCTUnwrap(fallbackDNS["servers"] as? [[String: Any]])
+        XCTAssertEqual(fallbackServers.first { $0["tag"] as? String == DNSSettings.Builtin.local }?["type"] as? String,
+                       "hosts")
+
+        if let binary = Self.singBoxBinary {
+            try assertCoreAccepts(profile, binary: binary)
+            try assertCoreAccepts(fallback, binary: binary)
+
+            var localByDefault = profile
+            localByDefault.dns.finalTag = DNSSettings.Builtin.local
+            try assertCoreAccepts(localByDefault, binary: binary)
+        }
+    }
+
+    func testNativeTunProfileUsesTheNewNetworksDNS() {
+        let wifi = "State:/Network/Service/wifi/DNS"
+        let ethernet = "State:/Network/Service/ethernet/DNS"
+        let ipv4 = "State:/Network/Global/IPv4"
+        var system: [String: Any] = [
+            ipv4: ["PrimaryInterface": "en0", "PrimaryService": "wifi"],
+            wifi: ["ServerAddresses": ["192.168.1.1", "192.168.1.2"]],
+            ethernet: ["ServerAddresses": ["10.0.0.1", "10.0.0.2"]],
+            "State:/Network/Global/DNS": ["ServerAddresses": ["172.19.0.2"]]
+        ]
+
+        var input = ProfileAssembler.Input()
+        input.includeTun = true
+        let applied = PhysicalInterface.physicalDNS(from: system)
+        input.physicalResolvers = applied.resolvers
+        XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["192.168.1.1", "192.168.1.2"])
+
+        system[ipv4] = ["PrimaryInterface": "en1", "PrimaryService": "ethernet"]
+        let switched = PhysicalInterface.physicalDNS(from: system)
+        XCTAssertNotEqual(switched, applied)
+        input.physicalResolvers = switched.resolvers
+        XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["10.0.0.1", "10.0.0.2"])
+
+        system[ethernet] = ["ServerAddresses": ["10.0.0.3"]]
+        let changedDNS = PhysicalInterface.physicalDNS(from: system)
+        XCTAssertNotEqual(changedDNS, switched)
+        input.physicalResolvers = changedDNS.resolvers
+        XCTAssertEqual(ProfileAssembler.profile(input).physicalDNS, ["10.0.0.3"])
+    }
+
     func testFakeIPProfilePassesSingBoxCheck() throws {
         guard let binary = Self.singBoxBinary else {
             throw XCTSkip("sing-box binary not present — run Scripts/fetch-singbox.sh")

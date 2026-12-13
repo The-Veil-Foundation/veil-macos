@@ -3,7 +3,272 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.17.1] — 2026-12-13
+
+### Fixed
+
+- Show the Software Update window immediately with live download progress when checking for updates with automatic install enabled, instead of downloading silently in the background.
+- Show live checking and downloading status indicators in Settings and the main window update banner, and reuse an in-progress check or open the existing update window instead of starting a duplicate check.
+- Check for updates on app launch (when automatic checks are enabled) and open the Software Update window automatically when a newer release is available.
+
+## [1.17.0] — 2026-12-13
+
+### Added
+
+- Add an **AMOLED** theme option under Settings → General → Appearance → Theme
+  with true-black `#000000` window, sheet, and scroll surfaces, tuned contrast
+  across cards, search bar, log pane, drag previews, forms, lists, and release
+  notes, smooth transitions, and full localization across all 12 languages.
+
+### Changed
+
+- Switch the main window to a hidden titlebar and extend the connection status
+  header full-bleed behind the traffic lights with state-reactive ambient
+  gradients and a draggable header region.
+- Refine the status card layout, bottom dock traffic pill, and interface
+  animations.
+
+## [1.16.2] — 2026-12-10
+
+### Changed
+
+- Redesign the Settings → Rules screen from scratch: simplify the Routing
+  sidebar to **Rules**, **Groups**, and **DNS**, fold Community Lists into
+  Rules (trimmed to 13 relevant lists), tuck the legacy Xray geo database into
+  a collapsed section at the bottom, and replace multi-field inline forms with
+  scannable 1-line rules featuring colored `Direct` / `Proxy` / `Block` pills,
+  drag-and-drop priority reordering, and a focused `RuleEditorSheet`.
+- Move the Sources toggle into the bottom-right dock capsule alongside Log and
+  Settings, embed the sort/filter menu inside the full-width search bar, add an
+  edge-fade mask to the horizontally scrollable filter chips, and smooth the
+  560pt compact layout transition.
+- Make the dock Test Ping button a toggle: tapping while results are shown
+  clears latencies and cancels in-flight probes; tapping again starts a fresh
+  measurement.
+- Hide tags and protocol badges in compact server rows so node names stay
+  readable in narrow windows.
+- Route update checks through an edge-cached Cloudflare Worker
+  (`veil-updates.faustyu.xyz`, source in `worker/`, automatic fallback to
+  GitHub Releases API) to avoid GitHub's 60 req/hr rate limit behind shared
+  VPN IPs and record anonymous `(day, version, macOS major, arch)` counts with
+  zero IP/HWID tracking. Update remaining repository links to
+  `The-Veil-Foundation/veil-macos`.
+
+### Fixed
+
+- Stop the server list from jumping to center a row on mouse click by limiting
+  `ScrollViewReader.scrollTo` to keyboard arrow navigation.
+- Fix a duplicate bottom dock when Log is opened on the Sources view.
+
+## [1.16.1] — 2026-12-10
+
+### Added
+
+- Add a `Show country filter chips` setting under Settings → General → Server
+  list so parsed country chips can be hidden independently while auto-tags are
+  enabled.
+
+### Changed
+
+- Replace the multi-row filter chips bar with a single horizontally scrollable
+  row and replace the Connection / Sources segmented control with a Liquid
+  Glass capsule switch.
+- Refresh the Sources screen and node editor sheet with inset cards, capsule
+  glass controls, a compact horizontal source picker, and live drag-and-drop
+  reordering.
+- Upgrade drag-and-drop on the main server list with rich card previews and
+  drop-target insertion indicators.
+
+### Fixed
+
+- Sample up to 8 evenly distributed members when pinging balancer entries
+  (across both proxy and direct ping modes) instead of probing only the first
+  node, fixing false timeouts when the first member of a working balancer is
+  unreachable.
+- Render Markdown headings, wrapped bullet lists, and code blocks cleanly in
+  the Software Update release notes instead of showing literal `###` and `-`
+  markers.
+- Fix a brief empty state when switching sources (such as opening Manual right
+  after duplicating a server) and select Manual immediately after duplicating.
+
+## [1.16.0] — 2026-12-10
+
+### Added
+
+- Support SOCKS (`socks://`, `socks5://`, `socks5h://`, `socks4://`,
+  `socks4a://`, `tg://socks?...`) and HTTP/HTTPS (`http://`, `https://`)
+  proxies across sing-box and Xray-core, including Clash/sing-box/Xray
+  subscription payloads and a Subscription/Proxy selector in the Add sheet when
+  an HTTP(S) URL is ambiguous.
+- Include core versions (`sing-box`, `xray`, helper `sing-box`), architecture,
+  live connection state, full macOS TUN/DNS/routing settings, skipped
+  subscription node counts, and the redacted native TUN core log in exported
+  diagnostics even when the log pane was never opened.
+
+### Changed
+
+- Refresh the macOS interface: floating Liquid Glass bottom dock, redesigned
+  connection hero card and Proxy/TUN switch, inset status banners, updated
+  subscription cards with uniform hover actions and click-to-expand notes,
+  tighter server list spacing, responsive compact log pane, cleaned-up Add
+  sheet, Update window and About dialog, and capsule buttons with a stable
+  sidebar toggle in Settings.
+- Reduce idle battery usage: allow macOS App Nap in native TUN mode when the
+  GUI process owns no child cores, stretch the healthy watchdog interval to 3m
+  (5m in Low Power Mode), increase derived balancer probe intervals from 1m to
+  3m, and set a 10m `idle_timeout` on sing-box `urltest` groups.
+- Move UI translations from a Swift table into standard `.lproj` resource
+  bundles and allow `swift run XrayClient` to open the GUI directly during
+  development.
+
+### Fixed
+
+- Prevent launching a second Veil instance from running crash cleanup,
+  tearing down the live tunnel, or unlinking the primary instance's control
+  socket.
+
+## [1.15.1] — 2026-12-07
+
+### Changed
+
+- Switch servers by moving the running core's selector instead of restarting
+  it, when the target is already part of the configuration. The tunnel and its
+  routes stay up, so a switch no longer drops connections or re-resolves
+  names. The core's control API is always served on a private loopback port
+  for this; the "Clash-compatible API" setting still decides whether it is
+  also reachable on the port above, for dashboards.
+  Everything else — a mode change, an edited rule, a node the profile does not
+  carry — still restarts the core.
+
+### Fixed
+
+- Make switching servers quick in TUN mode: the helper calls the tunnel up as
+  soon as the route table sends traffic through it instead of sitting out a
+  fixed second on every restart, and it validates the core configuration once
+  per restart rather than twice.
+- Build the sing-box profile once per connect instead of twice, and stop the
+  previous core off the main thread so a switch no longer blocks the interface.
+
+## [1.15.0] — 2026-12-07
+
+### Added
+
+- Add a setting that hides the Veil icon in the macOS menu bar without
+  touching the Dock icon setting.
+
+### Changed
+
+- Update the bundled sing-box to 1.14.8. Xray-core 26.11.9 and tun2socks 2.7.0
+  are already the current releases.
+
+### Fixed
+
+- Put the system proxy settings Veil replaced back on disconnect instead of
+  switching every proxy off, undo a partially applied enable, and restore the
+  saved settings on the next launch if a crash or force-quit left the machine
+  pointing at a closed port.
+- Refuse a subscription response larger than 16 MB or a URL that is not
+  HTTP(S), so a broken panel or a hostile reply cannot be read into memory.
+- Install the helper payload from a root-owned staging directory and re-check
+  the app's cdhash before the copy, closing the window where a binary could be
+  swapped between the signature check and installation.
+- Build a status-menu server submenu when it is opened, not when the status
+  menu is built, so a large subscription no longer allocates an item per server
+  on the main thread.
+- Replace the SECURITY.md template with a policy that names the reported
+  versions, the private reporting channel and the trust boundaries.
+
+## [1.14.5] — 2026-12-02
+
+### Added
+
+- Show available app updates in the main window, with a button to open the
+  update window.
+
+### Fixed
+
+- Prevent System DNS from looping back into native TUN. Preserve hosts and
+  mDNS precedence, try backup DNS servers when the primary fails, and refresh
+  the resolver list when the network changes.
+
+## [1.14.4] — 2026-12-02
+
+### Fixed
+
+- Update sing-box to 1.14.7 to restore VLESS/REALITY compatibility with
+  Xray-core 26.9.8 and later. Update the bundled Xray-core to 26.11.9.
+- Refresh the privileged helper payload so native TUN uses the updated sing-box.
+
+### Added
+
+- Show the running cores and their versions in the connection header.
+
+## [1.14.3] — 2026-11-29
+
+The GitHub release was withdrawn. The version tag remains in the history.
+
+### Fixed
+
+- Use separate latency colors for Proxy HEAD and Proxy GET, so a 500 ms HTTP
+  probe is shown in orange. TCP and ICMP keep the direct-probe scale.
+- Align the compact toolbar icons and keep the Proxy/TUN switch thumb inside its track.
+- Refresh the server search field and highlight the filter button when filters are active.
+- Keep server rows steady while resizing a narrow window.
+
+## [1.14.2] — 2026-11-07
+
+### Fixed
+
+- TUN keeps working when a custom rule sends a LAN address through the proxy
+  (for example a NAS at `192.168.10.25`). Opening the LAN range for that rule
+  also pulled the router into the tunnel, and every connection failed with
+  "network is unreachable" again. The IPv4 default gateway now stays on the
+  physical interface while the rule's address still goes through the tunnel.
+- The log pane follows the pointer steadily while you drag it taller or
+  shorter, instead of jumping, and remembers its height once you let go.
+- The Sources tab opens quickly on large subscriptions: server rows are built
+  as they scroll into view instead of all at once.
+
+## [1.14.1] — 2026-11-07
+
+### Fixed
+
+- TUN no longer breaks every connection on networks where DHCP hands out the
+  router as both the gateway and the DNS server (for example `192.168.10.1`).
+  Routing the system resolver into the tunnel also sent the gateway itself
+  into the utun, so the core's direct dials failed with "network is
+  unreachable". A resolver that is also the default gateway now keeps its
+  physical route; a separate LAN resolver is still routed into the tunnel.
+- Bring the existing main window forward when opening Veil from the menu bar.
+- Render server rows as they approach the visible area and batch latency updates to keep large subscriptions responsive.
+
+## [1.14.0] — 2026-11-07
+
+### Added
+
+- **Request as** for each subscription (Sources page, and the Add sheet).
+  Panels decide what to send by the client asking: Veil introduced itself as
+  `Veil/…`, which no panel's rules know, so it got a bare list of share links
+  while Happ got the same subscription as a full Xray config with balancers.
+  Pick *Xray config* or *sing-box config* to get the servers and balancer
+  groups those clients get, or type a custom User-Agent. Changing it refetches
+  at once, and diagnostics show the choice.
+- The panel's per-host **Server Description** is shown in the server list in
+  place of the protocol name, as Happ shows it. It is read from a share link's
+  `#Name?serverDescription=<base64>` — which used to end up in the name — and
+  from an Xray config's `meta.serverDescription`.
+- **Balancer** setting (Settings → Connection): how a server with several
+  nodes picks one when Xray runs it — Fastest (the default), Most stable,
+  Round robin or Random. Xray used to pick a random node for every
+  connection, where providers set their profiles up to use the fastest.
+
+### Fixed
+
+- A subscription that answers with a list of Xray configs — Remnawave's
+  answer to clients it serves Xray JSON — is read instead of reported as
+  unrecognised. Each config is listed as one entry named by its `remarks`,
+  as Happ lists it — "Europe | Auto", not the panel's internal outbound tags —
+  and balances over the nodes its own balancer picks from.
 
 ## [1.13.0] — 2026-11-05
 
@@ -627,6 +892,6 @@ TUN helper once** — Settings → TUN Helper → Install. The old install put a
   looked like a button that does nothing. Both run off the main thread now, the
   row shows progress, and failures are shown.
 
-[1.9.0]: https://github.com/faustyu1/veil/releases/tag/v1.9.0
-[1.4.1]: https://github.com/faustyu1/veil/releases/tag/v1.4.1
-[1.4.0]: https://github.com/faustyu1/veil/releases/tag/v1.4.0
+[1.9.0]: https://github.com/The-Veil-Foundation/veil-macos/releases/tag/v1.9.0
+[1.4.1]: https://github.com/The-Veil-Foundation/veil-macos/releases/tag/v1.4.1
+[1.4.0]: https://github.com/The-Veil-Foundation/veil-macos/releases/tag/v1.4.0

@@ -15,6 +15,8 @@ enum LinkBuilder {
         case .tuic:        return tuicLink(cfg)
         case .anytls:      return anytlsLink(cfg)
         case .wireguard:   return wireguardLink(cfg)
+        case .socks:       return socksLink(cfg)
+        case .http:        return httpLink(cfg)
         }
     }
 
@@ -114,6 +116,34 @@ enum LinkBuilder {
                         port: cfg.port, query: q, name: cfg.name)
     }
 
+    private static func socksLink(_ cfg: ProxyConfig) -> String {
+        let scheme: String
+        switch cfg.socksVersion {
+        case "4":  scheme = "socks4"
+        case "4a": scheme = "socks4a"
+        default:   scheme = "socks5"
+        }
+        return assemble(scheme: scheme, user: cfg.username, password: cfg.password,
+                        host: cfg.address, port: cfg.port, query: [:], name: cfg.name)
+    }
+
+    private static func httpLink(_ cfg: ProxyConfig) -> String {
+        let isTLS = cfg.security == .tls
+        var q: [String: String] = [:]
+        if let path = cfg.path, !path.isEmpty, path != "/" {
+            q["path"] = path
+        }
+        if isTLS {
+            if let sni = cfg.sni, !sni.isEmpty { q["sni"] = sni }
+            if cfg.allowInsecure { q["insecure"] = "1" }
+            if let alpn = cfg.alpn, !alpn.isEmpty { q["alpn"] = alpn.joined(separator: ",") }
+            if let fp = cfg.fingerprint, !fp.isEmpty { q["fp"] = fp }
+        }
+        return assemble(scheme: isTLS ? "https" : "http",
+                        user: cfg.username, password: cfg.password,
+                        host: cfg.address, port: cfg.port, query: q, name: cfg.name)
+    }
+
     // MARK: - Shared
 
     private static func applyStreamQuery(_ q: inout [String: String], _ cfg: ProxyConfig) {
@@ -138,13 +168,16 @@ enum LinkBuilder {
                                  query: [String: String], name: String) -> String {
         var comps = URLComponents()
         comps.scheme = scheme
-        comps.host = host
+        comps.host = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
         comps.port = port
         if let user, !user.isEmpty {
             comps.percentEncodedUser = encodeUserinfo(user)
             if let password, !password.isEmpty {
                 comps.percentEncodedPassword = encodeUserinfo(password)
             }
+        } else if let password, !password.isEmpty {
+            comps.percentEncodedUser = ""
+            comps.percentEncodedPassword = encodeUserinfo(password)
         }
         if !query.isEmpty {
             comps.queryItems = query.sorted { $0.key < $1.key }

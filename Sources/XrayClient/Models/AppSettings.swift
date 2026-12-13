@@ -21,13 +21,14 @@ enum TunnelMode: String, Codable, CaseIterable, Identifiable {
 }
 
 enum AppAppearance: String, Codable, CaseIterable, Identifiable {
-    case system, light, dark
+    case system, light, dark, amoled
     var id: String { rawValue }
     var title: String {
         switch self {
         case .system: return "System"
         case .light:  return "Light"
         case .dark:   return "Dark"
+        case .amoled: return "AMOLED"
         }
     }
 }
@@ -69,11 +70,12 @@ struct AppSettings: Codable, Equatable {
         guard current > 0, !presets.contains(current) else { return presets }
         return (presets + [current]).sorted()
     }
-    var closeToTray: Bool = true            // red button hides to menu bar
+    var closeToTray: Bool = true
     /// Keep Veil out of the Dock and the ⌘-Tab switcher, running from the menu
     /// bar alone. Flipping it swaps the activation policy live, so it takes
     /// effect without a relaunch.
     var hideDockIcon: Bool = false
+    var showMenuBarIcon: Bool = true
     var socksPort: Int = 10808
     var httpPort: Int = 10809
     var lastSelectedServerID: UUID?
@@ -116,6 +118,8 @@ struct AppSettings: Codable, Equatable {
     /// list where every node carries four tags nobody wrote is noisier than
     /// one with none.
     var autoTags: Bool = false
+    /// Show parsed country chips in the filter bar when auto-tags are on.
+    var showCountryChips: Bool = true
     /// Show the Sources tab at the top of the main window. Someone who set
     /// their subscriptions up once does not need the page every day.
     var showSourcesTab: Bool = true
@@ -144,6 +148,10 @@ struct AppSettings: Codable, Equatable {
     var useNativeTun: Bool = true
     var tunStrictRoute: Bool = false
     var tunStack: String = ""
+
+    /// How a balancer entry — a panel profile such as "Europe | Auto" — picks
+    /// the node it uses when Xray runs it.
+    var balancerStrategy: BalancerStrategy = .leastPing
 
     // Local control API (Clash-compatible, served by sing-box). Off unless
     // asked for: it is one more listening port, and its secret is random per
@@ -209,6 +217,8 @@ struct AppSettings: Codable, Equatable {
         autoUpdateIntervalHours = get(.autoUpdateIntervalHours, 12)
         closeToTray = get(.closeToTray, true)
         hideDockIcon = get(.hideDockIcon, false)
+        // Keep the menu bar available whenever the Dock icon is hidden.
+        showMenuBarIcon = hideDockIcon || get(.showMenuBarIcon, true)
         socksPort = get(.socksPort, 10808)
         httpPort = get(.httpPort, 10809)
         lastSelectedServerID = try? c.decode(UUID.self, forKey: .lastSelectedServerID)
@@ -228,6 +238,7 @@ struct AppSettings: Codable, Equatable {
         collapsedFacets = get(.collapsedFacets, [])
         showHiddenNodes = get(.showHiddenNodes, false)
         autoTags = get(.autoTags, false)
+        showCountryChips = get(.showCountryChips, true)
         showSourcesTab = get(.showSourcesTab, true)
         // A file written by hand, or by a build that clamped differently,
         // must not be able to hide the server list behind the log.
@@ -239,6 +250,7 @@ struct AppSettings: Codable, Equatable {
         useNativeTun = get(.useNativeTun, true)
         tunStrictRoute = get(.tunStrictRoute, false)
         tunStack = get(.tunStack, "")
+        balancerStrategy = get(.balancerStrategy, .leastPing)
         clashAPIEnabled = get(.clashAPIEnabled, false)
         controlAPIPort = get(.controlAPIPort, 9090)
         noAI = get(.noAI, false)
@@ -315,3 +327,28 @@ struct RoutingFingerprint: Equatable {
     var dns: DNSSettings
 }
 
+
+/// Xray's balancer strategies. sing-box has one automatic kind, `urltest`,
+/// which is always the fastest node, so this only changes what Xray does.
+enum BalancerStrategy: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// The node with the lowest measured latency. What panels ask for.
+    case leastPing
+    /// The steadiest node, from repeated latency samples.
+    case leastLoad
+    /// Each new connection to the next node in turn.
+    case roundRobin
+    /// Each new connection to a random node.
+    case random
+
+    var id: String { rawValue }
+
+    /// English `Loc` key.
+    var label: String {
+        switch self {
+        case .leastPing:  return "Fastest"
+        case .leastLoad:  return "Most stable"
+        case .roundRobin: return "Round robin"
+        case .random:     return "Random"
+        }
+    }
+}

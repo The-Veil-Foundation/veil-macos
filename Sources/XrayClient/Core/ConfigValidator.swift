@@ -78,6 +78,8 @@ enum ConfigValidator {
         case .wireguard:
             if blank(server.privateKey) { return "This node has no private key." }
             return blank(server.peerPublicKey) ? "This node has no peer public key." : nil
+        case .socks, .http:
+            return nil
         }
     }
 
