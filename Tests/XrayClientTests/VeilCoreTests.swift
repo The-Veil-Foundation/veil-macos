@@ -15,17 +15,18 @@ final class VeilCoreTests: XCTestCase {
         return cfg
     }
 
-    func testSupportsCoreProtocolsAndDefersUnsupportedOnes() {
+    func testSupportsAllProtocols() {
         XCTAssertTrue(VeilCoreProfileBuilder.supports(makeVless(name: "vless-tcp")))
         XCTAssertTrue(VeilCoreProfileBuilder.supports(makeVless(name: "vless-xhttp", network: .xhttp)))
         XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "hy2", proto: .hysteria2, address: "1.2.3.4", port: 443)))
         XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "trojan", proto: .trojan, address: "1.2.3.4", port: 443)))
         XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "vmess", proto: .vmess, address: "1.2.3.4", port: 443)))
         XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "ss", proto: .shadowsocks, address: "1.2.3.4", port: 443)))
-
-        XCTAssertFalse(VeilCoreProfileBuilder.supports(ProxyConfig(name: "wg", proto: .wireguard, address: "1.2.3.4", port: 51820)))
-        XCTAssertFalse(VeilCoreProfileBuilder.supports(ProxyConfig(name: "tuic", proto: .tuic, address: "1.2.3.4", port: 443)))
-        XCTAssertFalse(VeilCoreProfileBuilder.supports(ProxyConfig(name: "anytls", proto: .anytls, address: "1.2.3.4", port: 443)))
+        XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "wg", proto: .wireguard, address: "1.2.3.4", port: 51820)))
+        XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "tuic", proto: .tuic, address: "1.2.3.4", port: 443)))
+        XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "anytls", proto: .anytls, address: "1.2.3.4", port: 443)))
+        XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "socks", proto: .socks, address: "1.2.3.4", port: 1080)))
+        XCTAssertTrue(VeilCoreProfileBuilder.supports(ProxyConfig(name: "http", proto: .http, address: "1.2.3.4", port: 8080)))
     }
 
     func testMihomoRuleTranslationCoversProcessesDomainsAndIPs() {
@@ -84,6 +85,16 @@ final class VeilCoreTests: XCTestCase {
 
         let s1 = makeVless(name: "node-tcp", network: .tcp)
         let s2 = makeVless(name: "node-xhttp", network: .xhttp)
+        var s3 = ProxyConfig(name: "node-tuic", proto: .tuic, address: "127.0.0.1", port: 8443)
+        s3.uuid = "11111111-2222-3333-4444-555555555555"
+        s3.password = "secret"
+        var s4 = ProxyConfig(name: "node-anytls", proto: .anytls, address: "127.0.0.1", port: 443)
+        s4.password = "secret"
+        var s5 = ProxyConfig(name: "node-wg", proto: .wireguard, address: "127.0.0.1", port: 51820)
+        s5.privateKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        s5.peerPublicKey = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        s5.localAddresses = ["10.0.0.2/32"]
+
         let free = PortAllocator.free(count: 3, from: 29100)
         XCTAssertEqual(free.count, 3)
         let socksPort = free[0]
@@ -93,7 +104,7 @@ final class VeilCoreTests: XCTestCase {
 
         let data = try VeilCoreProfileBuilder.jsonData(
             active: s1,
-            allServers: [s1, s2],
+            allServers: [s1, s2, s3, s4, s5],
             settings: AppSettings(),
             ports: InboundPorts(socks: socksPort, http: httpPort),
             includeTun: false,
@@ -139,16 +150,18 @@ final class VeilCoreTests: XCTestCase {
         let (_, unauthResp) = try await URLSession.shared.data(from: versionURL)
         XCTAssertEqual((unauthResp as? HTTPURLResponse)?.statusCode, 401)
 
-        // Verify hot-swap via PUT /proxies/proxy.
-        var switchReq = URLRequest(url: URL(string: "http://127.0.0.1:\(controlPort)/proxies/proxy")!)
-        switchReq.httpMethod = "PUT"
-        switchReq.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
-        switchReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        switchReq.httpBody = try JSONSerialization.data(withJSONObject: ["name": ProfileTags.server(s2.id)])
-        let (_, switchResp) = try await URLSession.shared.data(for: switchReq)
-        XCTAssertEqual((switchResp as? HTTPURLResponse)?.statusCode, 204)
+        // Verify hot-swap across VLESS XHTTP, TUIC, AnyTLS, and WireGuard via PUT /proxies/proxy.
+        for target in [s2, s3, s4, s5] {
+            var switchReq = URLRequest(url: URL(string: "http://127.0.0.1:\(controlPort)/proxies/proxy")!)
+            switchReq.httpMethod = "PUT"
+            switchReq.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+            switchReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            switchReq.httpBody = try JSONSerialization.data(withJSONObject: ["name": ProfileTags.server(target.id)])
+            let (_, switchResp) = try await URLSession.shared.data(for: switchReq)
+            XCTAssertEqual((switchResp as? HTTPURLResponse)?.statusCode, 204, "hot-swap failed for \(target.name)")
+        }
 
-        // Confirm GET /proxies reflects the swapped active node.
+        // Confirm GET /proxies reflects the last swapped active node (WireGuard).
         var proxiesReq = URLRequest(url: URL(string: "http://127.0.0.1:\(controlPort)/proxies")!)
         proxiesReq.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         let (proxiesBody, proxiesResp) = try await URLSession.shared.data(for: proxiesReq)
@@ -156,6 +169,6 @@ final class VeilCoreTests: XCTestCase {
         let proxiesJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: proxiesBody) as? [String: Any])
         let proxiesMap = try XCTUnwrap(proxiesJSON["proxies"] as? [String: Any])
         let selector = try XCTUnwrap(proxiesMap["proxy"] as? [String: Any])
-        XCTAssertEqual(selector["now"] as? String, ProfileTags.server(s2.id))
+        XCTAssertEqual(selector["now"] as? String, ProfileTags.server(s5.id))
     }
 }

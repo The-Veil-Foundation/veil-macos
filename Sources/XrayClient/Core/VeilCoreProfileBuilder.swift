@@ -5,14 +5,14 @@ import Foundation
 
 /// Builds `veil-core run -c` and `veil-core ping -c` JSON payloads.
 ///
-/// `veil-core` handles VLESS (REALITY, Vision, XHTTP, gRPC, WS, HTTPUpgrade,
-/// post-quantum encryption), Hysteria2, Trojan, VMess AEAD, Shadowsocks
-/// (AEAD & 2022), SOCKS, and HTTP natively in a single ~5 MB Rust binary with
-/// built-in macOS `utun` and Darwin `libproc` per-process routing.
+/// `veil-core` handles all Veil protocols — VLESS (REALITY, Vision, XHTTP,
+/// gRPC, WS, HTTPUpgrade, post-quantum encryption), Hysteria2, TUIC v5,
+/// AnyTLS, WireGuard, Trojan, VMess AEAD, Shadowsocks (AEAD & 2022), SOCKS,
+/// and HTTP — natively in a single Rust binary with built-in macOS `utun` and
+/// Darwin `libproc` per-process routing.
 enum VeilCoreProfileBuilder {
 
-    /// Protocols natively supported by `veil-core`. Protocols outside this set
-    /// (WireGuard, TUIC, AnyTLS) fall back to `sing-box` when available.
+    /// Protocols natively supported by `veil-core` (all Veil protocols).
     static func supports(_ server: ProxyConfig) -> Bool {
         guard supportsSingle(server) else { return false }
         if let alts = server.alternates {
@@ -23,26 +23,42 @@ enum VeilCoreProfileBuilder {
 
     private static func supportsSingle(_ server: ProxyConfig) -> Bool {
         switch server.proto {
-        case .vless, .vmess, .trojan, .hysteria2, .shadowsocks, .socks, .http:
+        case .vless, .vmess, .trojan, .hysteria2, .tuic, .anytls, .wireguard, .shadowsocks, .socks, .http:
             return true
-        case .wireguard, .tuic, .anytls:
-            return false
         }
     }
 
-    /// Whether `veil-core` should handle this connection given the active server
-    /// and routing rules. Rules pointing at specific `.server`/`.group` targets
-    /// still use the full sing-box graph.
+    /// Whether `veil-core` should handle this connection. Since `veil-core` now
+    /// supports every protocol and per-server/per-group routing rules, this is
+    /// true whenever the bundled `veil-core` binary is present.
     static func canHandle(server: ProxyConfig, rules: [RoutingRule]) -> Bool {
-        guard CoreBinary.locate("veil-core") != nil else { return false }
-        guard supports(server) else { return false }
-        guard !RoutingRule.needsProfile(rules) else { return false }
-        return true
+        CoreBinary.locate("veil-core") != nil && supports(server)
     }
 
     /// Builds a single-node (or balancer) profile object that `rv-config` parses.
     static func singleProfileObject(for server: ProxyConfig,
-                                    balancerStrategy: BalancerStrategy = .leastPing) -> [String: Any] {
+                                    balancerStrategy: BalancerStrategy = .leastPing,
+                                    extraServers: [ProxyConfig] = [],
+                                    groups: [ServerGroup] = [],
+                                    rules: [RoutingRule] = []) -> [String: Any] {
+        // When routing rules target specific servers or groups, build a unified
+        // multi-outbound Xray-format profile so `rv-core`'s Engine routes each
+        // rule directly to the target outbound or balancer.
+        let profileRules = rules.filter { rule in
+            guard rule.enabled else { return false }
+            switch rule.target {
+            case .server, .group: return true
+            default: return false
+            }
+        }
+        if !profileRules.isEmpty {
+            return multiOutboundProfile(active: server,
+                                        allServers: extraServers,
+                                        groups: groups,
+                                        rules: profileRules,
+                                        balancerStrategy: balancerStrategy)
+        }
+
         switch server.proto {
         case .vless, .vmess, .trojan, .shadowsocks:
             return XrayConfigBuilder.build(for: server,
@@ -50,17 +66,185 @@ enum VeilCoreProfileBuilder {
                                            rules: [],
                                            logLevel: "warning",
                                            balancerStrategy: balancerStrategy)
-        case .hysteria2, .socks, .http:
-            return SingBoxConfigBuilder.build(for: server,
-                                              ports: InboundPorts(),
-                                              rules: [],
-                                              logLevel: "warning")
-        case .wireguard, .tuic, .anytls:
+        case .hysteria2, .tuic, .anytls, .wireguard, .socks, .http:
             return SingBoxConfigBuilder.build(for: server,
                                               ports: InboundPorts(),
                                               rules: [],
                                               logLevel: "warning")
         }
+    }
+
+    /// Builds a multi-outbound `rv-config` profile with named server outbounds
+    /// and group balancers for rules targeting `.server(UUID)` or `.group(UUID)`.
+    private static func multiOutboundProfile(active: ProxyConfig,
+                                             allServers: [ProxyConfig],
+                                             groups: [ServerGroup],
+                                             rules: [RoutingRule],
+                                             balancerStrategy: BalancerStrategy) -> [String: Any] {
+        let serverByID = Dictionary(uniqueKeysWithValues: allServers.map { ($0.id, $0) })
+        let groupByID = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+
+        var outbounds: [[String: Any]] = [outboundObject(for: active, tag: "proxy")]
+        var addedTags: Set<String> = ["proxy", "direct", "block"]
+        var balancers: [[String: Any]] = []
+        var addedBalancers: Set<String> = []
+        var xrayRules: [[String: Any]] = []
+
+        func ensureServer(_ srv: ProxyConfig) -> String {
+            let tag = ProfileTags.server(srv.id)
+            if addedTags.insert(tag).inserted {
+                outbounds.append(outboundObject(for: srv, tag: tag))
+            }
+            return tag
+        }
+
+        for rule in rules {
+            var entry: [String: Any] = ["type": "field"]
+            if !rule.domains.isEmpty { entry["domain"] = rule.domains }
+            if !rule.ips.isEmpty { entry["ip"] = rule.ips }
+            let port = rule.port.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !port.isEmpty { entry["port"] = port }
+            guard entry.count > 1 else { continue }
+
+            switch rule.target {
+            case .server(let id):
+                guard let srv = serverByID[id] else { continue }
+                entry["outboundTag"] = ensureServer(srv)
+                xrayRules.append(entry)
+            case .group(let id):
+                guard let group = groupByID[id] else { continue }
+                let members = group.memberIDs.compactMap { serverByID[$0] }
+                guard !members.isEmpty else { continue }
+                let memberTags = members.map(ensureServer)
+                if memberTags.count == 1 {
+                    entry["outboundTag"] = memberTags[0]
+                } else {
+                    let bTag = ProfileTags.group(group.id)
+                    if addedBalancers.insert(bTag).inserted {
+                        balancers.append([
+                            "tag": bTag,
+                            "selector": memberTags,
+                            "strategy": ["type": balancerStrategy.rawValue]
+                        ])
+                    }
+                    entry["balancerTag"] = bTag
+                }
+                xrayRules.append(entry)
+            default:
+                break
+            }
+        }
+
+        outbounds.append(["tag": "direct", "protocol": "freedom"])
+        outbounds.append(["tag": "block", "protocol": "blackhole"])
+
+        var routing: [String: Any] = ["rules": xrayRules]
+        if !balancers.isEmpty {
+            routing["balancers"] = balancers
+        }
+        return [
+            "outbounds": outbounds,
+            "routing": routing
+        ]
+    }
+
+    /// Converts a single `ProxyConfig` into an `rv-config` native outbound dict.
+    private static func outboundObject(for server: ProxyConfig, tag: String) -> [String: Any] {
+        switch server.proto {
+        case .vless, .vmess, .trojan, .shadowsocks:
+            let built = XrayConfigBuilder.build(for: server, ports: InboundPorts(), rules: [], logLevel: "warning")
+            if var first = (built["outbounds"] as? [[String: Any]])?.first {
+                first["tag"] = tag
+                return first
+            }
+        case .tuic:
+            return [
+                "tag": tag,
+                "protocol": "tuic",
+                "settings": [
+                    "address": server.address,
+                    "port": server.port,
+                    "uuid": server.uuid ?? "",
+                    "password": server.password ?? "",
+                    "congestion_control": server.congestionControl ?? "bbr",
+                    "udp_relay_mode": server.udpRelayMode ?? "native"
+                ],
+                "streamSettings": [
+                    "network": "tcp",
+                    "security": "tls",
+                    "tlsSettings": [
+                        "serverName": (server.sni?.isEmpty == false ? server.sni! : server.address),
+                        "alpn": server.alpn ?? ["h3"],
+                        "allowInsecure": server.allowInsecure
+                    ]
+                ]
+            ]
+        case .anytls:
+            return [
+                "tag": tag,
+                "protocol": "anytls",
+                "settings": [
+                    "address": server.address,
+                    "port": server.port,
+                    "password": server.password ?? ""
+                ],
+                "streamSettings": [
+                    "network": "tcp",
+                    "security": "tls",
+                    "tlsSettings": [
+                        "serverName": (server.sni?.isEmpty == false ? server.sni! : server.address),
+                        "alpn": server.alpn ?? ["h2", "http/1.1"],
+                        "allowInsecure": server.allowInsecure
+                    ]
+                ]
+            ]
+        case .wireguard:
+            var peer: [String: Any] = [
+                "address": server.address,
+                "port": server.port,
+                "public_key": server.peerPublicKey ?? ""
+            ]
+            if let psk = server.presharedKey, !psk.isEmpty { peer["pre_shared_key"] = psk }
+            if let reserved = server.reserved, reserved.count == 3 { peer["reserved"] = reserved }
+            var settings: [String: Any] = [
+                "address": server.localAddresses ?? ["10.0.0.2/32"],
+                "private_key": server.privateKey ?? "",
+                "peers": [peer]
+            ]
+            if let mtu = server.mtu { settings["mtu"] = mtu }
+            return ["tag": tag, "protocol": "wireguard", "settings": settings]
+        case .hysteria2:
+            var st: [String: Any] = [
+                "network": "hysteria",
+                "hysteriaSettings": ["version": 2, "auth": server.password ?? ""],
+                "security": "tls",
+                "tlsSettings": [
+                    "serverName": (server.sni?.isEmpty == false ? server.sni! : server.address),
+                    "alpn": server.alpn ?? ["h3"],
+                    "allowInsecure": server.allowInsecure
+                ]
+            ]
+            if let obfs = server.obfs, !obfs.isEmpty {
+                st["finalmask"] = ["udp": [["type": obfs, "settings": ["password": server.obfsPassword ?? ""]]]]
+            }
+            return [
+                "tag": tag,
+                "protocol": "hysteria",
+                "settings": ["address": server.address, "port": server.port, "version": 2],
+                "streamSettings": st
+            ]
+        case .socks, .http:
+            var srv: [String: Any] = ["address": server.address, "port": server.port]
+            if let u = server.username, !u.isEmpty {
+                srv["users"] = [["user": u, "pass": server.password ?? ""]]
+            }
+            return [
+                "tag": tag,
+                "protocol": server.proto == .socks ? "socks" : "http",
+                "settings": ["servers": [srv], "version": server.effectiveSocksVersion]
+            ]
+        }
+        return ["tag": tag, "protocol": "freedom"]
     }
 
     /// Builds the full `veil-core run -c` JSON object.
@@ -83,7 +267,10 @@ enum VeilCoreProfileBuilder {
         for candidate in candidates {
             let tag = ProfileTags.server(candidate.id)
             profiles[tag] = singleProfileObject(for: candidate,
-                                                balancerStrategy: settings.balancerStrategy)
+                                                balancerStrategy: settings.balancerStrategy,
+                                                extraServers: allServers,
+                                                groups: settings.serverGroups,
+                                                rules: settings.effectiveRoutingRules)
         }
 
         let userRules = mihomoRules(from: settings.effectiveRoutingRules)

@@ -70,9 +70,6 @@ fi
 # The routing core runs as root when the native TUN inbound is used, so the
 # helper gets its own copy: root must not execute a binary inside a bundle the
 # user can write to.
-if [ -f "${ROOT}/Sources/XrayClient/Resources/sing-box" ]; then
-  cp "${ROOT}/Sources/XrayClient/Resources/sing-box" "${HELPER_DIR}/sing-box"
-fi
 if [ -f "${ROOT}/Sources/XrayClient/Resources/veil-core" ]; then
   cp "${ROOT}/Sources/XrayClient/Resources/veil-core" "${HELPER_DIR}/veil-core"
 fi

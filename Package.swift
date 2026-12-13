@@ -3,8 +3,6 @@ import Foundation
 import PackageDescription
 
 var clientResources: [Resource] = [
-    .copy("Resources/xray"),
-    .copy("Resources/sing-box"),
     .process("Resources/Localizations")
 ]
 if FileManager.default.fileExists(atPath: "Sources/XrayClient/Resources/veil-core") {
@@ -36,9 +34,10 @@ let package = Package(
             name: "XrayClient",
             dependencies: ["VeilHelperKit"],
             path: "Sources/XrayClient",
-            // tun2socks runs inside the privileged helper, not the app, so the
-            // packaging scripts copy it next to the helper instead.
-            exclude: ["Resources/tun2socks"],
+            // Legacy xray/sing-box binaries are no longer bundled on macOS
+            // (veil-core handles all protocols natively). tun2socks runs inside
+            // the privileged helper if present, not the app bundle.
+            exclude: ["Resources/tun2socks", "Resources/xray", "Resources/sing-box"],
             resources: clientResources
         ),
         .testTarget(
