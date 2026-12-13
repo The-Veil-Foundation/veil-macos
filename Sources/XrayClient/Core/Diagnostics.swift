@@ -82,6 +82,9 @@ enum Diagnostics {
         lines.append("model: \(DeviceInfo.model)")
         lines.append("hwid: \(Redaction.fingerprint(DeviceID.hwid))")
         lines.append("keychain: \(Keychain.isAvailable ? "available" : "unavailable")")
+        if let vc = CoreBinary.locate("veil-core").flatMap({ CoreBinary.version(at: $0) }) {
+            lines.append("veil-core: \(vc)")
+        }
         lines.append("sing-box: \(host.singBoxVersion ?? "missing")")
         lines.append("xray: \(host.xrayVersion ?? "missing")")
         if let helperCore = host.helperSingBoxVersion {

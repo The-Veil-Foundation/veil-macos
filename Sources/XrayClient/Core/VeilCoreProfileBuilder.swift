@@ -254,7 +254,8 @@ enum VeilCoreProfileBuilder {
                                ports: InboundPorts,
                                includeTun: Bool,
                                controlPort: Int,
-                               controlSecret: String) -> [String: Any] {
+                               controlSecret: String,
+                               geoDir: String? = nil) -> [String: Any] {
         let activeTag = ProfileTags.server(active.id)
         var profiles: [String: Any] = [:]
 
@@ -327,6 +328,10 @@ enum VeilCoreProfileBuilder {
             "options": options
         ]
 
+        if let geoDir, !geoDir.isEmpty {
+            config["geo_dir"] = geoDir
+        }
+
         if controlPort > 0 {
             config["control"] = [
                 "listen": "127.0.0.1:\(controlPort)",
@@ -343,14 +348,16 @@ enum VeilCoreProfileBuilder {
                          ports: InboundPorts,
                          includeTun: Bool,
                          controlPort: Int,
-                         controlSecret: String) throws -> Data {
+                         controlSecret: String,
+                         geoDir: String? = nil) throws -> Data {
         let obj = buildRunConfig(active: active,
                                  allServers: allServers,
                                  settings: settings,
                                  ports: ports,
                                  includeTun: includeTun,
                                  controlPort: controlPort,
-                                 controlSecret: controlSecret)
+                                 controlSecret: controlSecret,
+                                 geoDir: geoDir)
         return try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
     }
 

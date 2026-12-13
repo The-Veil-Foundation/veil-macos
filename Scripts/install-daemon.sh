@@ -77,10 +77,6 @@ trap '/bin/rm -rf "${STAGING}"' EXIT
 for f in VeilHelper veil-core; do
   /usr/bin/install -m 0700 -o root -g wheel "${PAYLOAD_DIR}/${f}" "${STAGING}/${f}"
 done
-# tun2socks is optional so a payload without it still installs.
-if [ -f "${PAYLOAD_DIR}/tun2socks" ]; then
-  /usr/bin/install -m 0700 -o root -g wheel "${PAYLOAD_DIR}/tun2socks" "${STAGING}/tun2socks"
-fi
 
 # The bundle is ad-hoc signed, so `--deep` covers the payload only when nested
 # code was signed with it. Re-read the cdhash: if the bundle changed while the
@@ -92,7 +88,7 @@ if [ -n "${CDHASH}" ] && [ "${NOW_CDHASH}" != "${CDHASH}" ]; then
 fi
 
 # A staged binary that carries a signature of its own must still verify.
-for f in "${STAGING}/VeilHelper" "${STAGING}/veil-core" "${STAGING}/tun2socks"; do
+for f in "${STAGING}/VeilHelper" "${STAGING}/veil-core"; do
   [ -f "${f}" ] || continue
   if codesign -dv "${f}" >/dev/null 2>&1 && ! codesign --verify --strict "${f}" >/dev/null 2>&1; then
     log "ERROR: ${f} does not pass its own code signature"
@@ -103,11 +99,8 @@ done
 /usr/bin/install -m 0755 -o root -g wheel "${STAGING}/VeilHelper" "${INSTALL_DIR}/VeilHelper"
 # The routing core the helper runs as root for the native TUN inbound.
 /usr/bin/install -m 0755 -o root -g wheel "${STAGING}/veil-core" "${INSTALL_DIR}/veil-core"
-# Clean up legacy sing-box binary if present from an older install.
-/bin/rm -f "${INSTALL_DIR}/sing-box"
-if [ -f "${STAGING}/tun2socks" ]; then
-  /usr/bin/install -m 0755 -o root -g wheel "${STAGING}/tun2socks" "${INSTALL_DIR}/tun2socks"
-fi
+# Clean up legacy sing-box and tun2socks binaries if present from an older install.
+/bin/rm -f "${INSTALL_DIR}/sing-box" "${INSTALL_DIR}/tun2socks"
 # Working directory for the core's cache and downloaded rule-sets.
 /bin/mkdir -p "${INSTALL_DIR}/core"
 /usr/sbin/chown root:wheel "${INSTALL_DIR}/core"

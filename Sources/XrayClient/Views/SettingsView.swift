@@ -358,32 +358,6 @@ struct SettingsView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
 
-        if store.settings.mode == .tun {
-            Section(loc("TUN")) {
-                Toggle(loc("Let the core own the interface"),
-                       isOn: $store.settings.useNativeTun)
-                    .onChange(of: store.settings.useNativeTun) { _, _ in store.save() }
-                Text(loc("sing-box handles the tunnel itself, which is what lets a rule match an application. Turn this off to fall back to tun2socks."))
-                    .font(.caption).foregroundStyle(.secondary)
-
-                if store.settings.useNativeTun {
-                    Toggle(loc("Strict route"), isOn: $store.settings.tunStrictRoute)
-                        .onChange(of: store.settings.tunStrictRoute) { _, _ in store.save() }
-                    Text(loc("Stops traffic from leaving around the tunnel. Can break local network access."))
-                        .font(.caption2).foregroundStyle(.secondary)
-                    Picker(selection: $store.settings.tunStack) {
-                        Text(loc("Automatic")).tag("")
-                        Text(verbatim: "system").tag("system")
-                        Text(verbatim: "gvisor").tag("gvisor")
-                        Text(verbatim: "mixed").tag("mixed")
-                    } label: {
-                        HintLabel(loc("Stack"), loc("How the tunnel moves packets. Leave this automatic: sing-box's mixed stack has killed every TCP connection here while the app still reported a healthy tunnel."))
-                    }
-                    .onChange(of: store.settings.tunStack) { _, _ in store.save() }
-                }
-            }
-        }
-
         Section {
             HStack {
                 Image(systemName: helperInstalled ? "checkmark.shield.fill"

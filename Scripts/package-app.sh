@@ -74,9 +74,6 @@ HELPER_DIR="${APP_DIR}/Contents/Library/VeilHelper"
 mkdir -p "${HELPER_DIR}"
 cp "${BIN_PATH}/VeilHelper" "${HELPER_DIR}/VeilHelper"
 stamp_sdk_version "${HELPER_DIR}/VeilHelper"
-if [ -f "${ROOT}/Sources/XrayClient/Resources/tun2socks" ]; then
-  cp "${ROOT}/Sources/XrayClient/Resources/tun2socks" "${HELPER_DIR}/tun2socks"
-fi
 # The routing core runs as root when the native TUN inbound is used, so the
 # helper gets its own copy: root must not execute a binary inside a bundle the
 # user can write to.

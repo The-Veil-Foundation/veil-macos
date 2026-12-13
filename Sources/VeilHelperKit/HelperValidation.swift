@@ -132,7 +132,7 @@ public enum CoreConfigGuard {
     /// Sections the veil-core (Rust) runner is allowed to have.
     public static let allowedVeilCoreSections: Set<String> = [
         "log_level", "socks_port", "http_port", "tun", "control",
-        "active", "profiles", "options"
+        "active", "profiles", "options", "geo_dir"
     ]
 
     /// Returns true when a parsed JSON config targets `veil-core` rather than `sing-box`.
@@ -181,6 +181,16 @@ public enum CoreConfigGuard {
                !listen.isEmpty,
                !isLoopbackEndpoint(listen) {
                 throw GuardError.remoteController(listen)
+            }
+            if let geoDir = config["geo_dir"] as? String, !geoDir.isEmpty {
+                let normalized = (geoDir as NSString).standardizingPath
+                if !normalized.hasPrefix("/")
+                    || geoDir.contains("..")
+                    || !normalized.hasSuffix("/XrayClient/geo") {
+                    config.removeValue(forKey: "geo_dir")
+                } else {
+                    config["geo_dir"] = normalized
+                }
             }
             guard let encoded = try? JSONSerialization.data(withJSONObject: config,
                                                             options: [.sortedKeys]) else {

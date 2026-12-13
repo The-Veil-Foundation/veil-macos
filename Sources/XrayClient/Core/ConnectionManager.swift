@@ -237,7 +237,8 @@ final class ConnectionManager {
     }
 
     private func restartConnect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
-        if ConnectionManager.usesProfile(mode: mode, useNativeTun: settings.useNativeTun) {
+        if VeilCoreProfileBuilder.canHandle(server: server, rules: settings.effectiveRoutingRules)
+            || ConnectionManager.usesProfile(mode: mode, useNativeTun: settings.useNativeTun) {
             connectWithProfile(to: server, forceTransportRefresh: forceTransportRefresh)
         } else {
             connectLegacy(to: server, forceTransportRefresh: forceTransportRefresh)
@@ -443,7 +444,8 @@ final class ConnectionManager {
                     ports: ports,
                     includeTun: mode == .tun,
                     controlPort: controlPort,
-                    controlSecret: controlSecret)
+                    controlSecret: controlSecret,
+                    geoDir: GeoAssetManager.shared.directory.path)
             } else {
                 activeUsedVeilCore = false
                 data = try renderProfile(for: server)
