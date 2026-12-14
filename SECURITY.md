@@ -10,7 +10,7 @@ long-term-support branches.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.17.x (current release) | yes |
+| 1.19.x (current release) | yes |
 | older releases | no — update first |
 
 ## Reporting a vulnerability
