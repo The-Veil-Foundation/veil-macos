@@ -5,6 +5,8 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.20.0] — 2026-12-16
+
 - Show a single Add Server action before the first import. Keep the server count and traffic rate centered in the bottom bar.
 - Move server rows smoothly when filters change and reuse country and tag choices across selections.
 - Skip latency checks and hide protocol labels for subscription notices with missing or invalid endpoints.
