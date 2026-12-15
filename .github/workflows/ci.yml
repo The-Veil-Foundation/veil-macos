@@ -1,8 +1,12 @@
 name: CI
 
-# Runs only when started by hand: Actions → CI → Run workflow, or
-# `Scripts/ci.sh [branch] [debug|release]` from a terminal.
+# Runs on every pull request and on every push to main. A release build is not
+# started automatically: it takes ~25 minutes. To check one, run it by hand:
+# Actions → CI → Run workflow, or `Scripts/ci.sh [branch] [debug|release]`.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       configuration:
@@ -14,9 +18,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A newer commit on the same branch makes the previous run pointless.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-test:
-    name: Build & Test (${{ inputs.configuration }})
+    name: Build & Test (${{ inputs.configuration || 'debug' }})
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +34,7 @@ jobs:
       # default Swift 6.3.3; Xcode 26.5 (Swift 6.3.2) is what release.yml uses.
       - name: Select Xcode
         env:
-          CONFIGURATION: ${{ inputs.configuration }}
+          CONFIGURATION: ${{ inputs.configuration || 'debug' }}
         run: |
           if [ "$CONFIGURATION" = "release" ]; then
             sudo xcode-select -s /Applications/Xcode_26.5.app
@@ -41,7 +50,7 @@ jobs:
 
       - name: Build
         env:
-          CONFIGURATION: ${{ inputs.configuration }}
+          CONFIGURATION: ${{ inputs.configuration || 'debug' }}
         run: swift build -c "$CONFIGURATION"
 
       - name: Test
