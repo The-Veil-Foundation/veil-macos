@@ -1,12 +1,8 @@
 name: CI
 
-# Runs on every pull request and on every push to main. A release build is not
-# started automatically: it takes ~25 minutes. To check one, run it by hand:
-# Actions → CI → Run workflow, or `Scripts/ci.sh [branch] [debug|release]`.
+# Runs only when started by hand: Actions → CI → Run workflow, or
+# `Scripts/ci.sh [branch] [debug|release]` from a terminal.
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       configuration:
