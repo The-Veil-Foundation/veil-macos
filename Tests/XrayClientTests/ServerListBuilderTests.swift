@@ -41,6 +41,18 @@ final class ServerListBuilderTests: XCTestCase {
         XCTAssertTrue(store.filterCountries.isEmpty)
     }
 
+    func testNoticesKeepManualLabelsWithoutAdvertisingAProtocol() {
+        var notice = node(named: "Traffic remaining")
+        notice.address = "0.0.0.0"
+        let tags = AutoTags.all(for: notice, annotation: NodeAnnotation(tags: ["Info"]), derived: true)
+        XCTAssertEqual(tags, ["Info"])
+        let server = node(named: "NL")
+        let panel = ListSource(id: UUID(), name: "Panel", servers: [notice, server])
+        let sections = build(sources: [panel], grouping: .protocolType)
+        XCTAssertEqual(sections.map(\.title), ["VLESS", "Other"])
+        XCTAssertEqual(sections.map(\.servers), [[server], [notice]])
+    }
+
     // MARK: - Grouping
 
     func testBySubscriptionThereIsOneSectionPerSource() {

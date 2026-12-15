@@ -3,6 +3,12 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Show a single Add Server action before the first import. Keep the server count and traffic rate centered in the bottom bar.
+- Move server rows smoothly when filters change and reuse country and tag choices across selections.
+- Skip latency checks and hide protocol labels for subscription notices with missing or invalid endpoints.
+
 ## [1.19.0] — 2026-12-14
 
 This build keeps the draggable Liquid Glass Proxy/TUN switch from 1.18.0. If you installed the earlier 1.19.0 build (`3a414aef`), download the replacement archive manually. The updater only offers higher version numbers.

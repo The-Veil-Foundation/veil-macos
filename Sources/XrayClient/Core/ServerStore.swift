@@ -443,16 +443,16 @@ final class ServerStore {
         annotate(serverID) { $0.tags = cleaned }
     }
 
+    /// Choices shared by the chip bar and the filter menu across selections.
     private struct FilterOptions {
         let tags: [String]
         let countries: [String]
     }
 
-    // Read both observable inputs even on a cache hit. The chip bar and menu
-    // share these options, which are independent of the current selection.
     var allTags: [String] { filterOptions(subscriptions, settings).tags }
     var filterCountries: [String] { filterOptions(subscriptions, settings).countries }
 
+    /// Pass both observable inputs so SwiftUI tracks their changes even on a cache hit.
     private func filterOptions(_ sources: [Subscription], _ settings: AppSettings) -> FilterOptions {
         if let cachedFilters { return cachedFilters }
         var tags = Set(settings.nodeAnnotations.values.flatMap(\.tags))

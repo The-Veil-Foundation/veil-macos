@@ -104,7 +104,8 @@ enum ServerListBuilder {
         case .protocolType:
             return facetSections(sources: sources, annotations: annotations,
                                  filter: filter, autoTags: autoTags) { server in
-                [Facet(key: server.proto.rawValue, title: server.proto.rawValue.uppercased())]
+                guard server.hasProbeTarget else { return [] }
+                return [Facet(key: server.proto.rawValue, title: server.proto.rawValue.uppercased())]
             }
 
         case .tag:

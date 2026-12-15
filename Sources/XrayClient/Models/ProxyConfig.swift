@@ -176,7 +176,6 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
         hasEndpoint || alternates?.contains(where: \.hasEndpoint) == true
     }
 
-
     /// All addresses that belong to this logical server (main + balancer nodes).
     var allAddresses: [String] {
         [address] + (alternates?.map(\.address) ?? [])

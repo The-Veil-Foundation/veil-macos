@@ -407,6 +407,10 @@ struct ContentView: View {
 
     @State private var isCompact = false
 
+    private var visibleCountries: [String] {
+        store.settings.autoTags && store.settings.showCountryChips ? store.filterCountries : []
+    }
+
     /// Sorting, grouping, filters and the ping mode, in one menu.
     ///
     /// They used to be two toggles in the search field and a picker under it,
@@ -415,7 +419,7 @@ struct ContentView: View {
     /// filter tucked in here never hides servers silently.
     private var viewMenu: some View {
         @Bindable var store = store
-        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? store.filterCountries : []
+        let countries = visibleCountries
         let tags = store.allTags
         let narrowing = aliveOnly || !selectedTags.isEmpty || !selectedCountries.isEmpty
 
@@ -513,7 +517,7 @@ struct ContentView: View {
         // Both rows are read out of the node names, so they answer to the same
         // switch: turning name-reading off and still being shown a row of
         // countries the app guessed is the setting not doing what it says.
-        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? store.filterCountries : []
+        let countries = visibleCountries
         let tags = store.allTags
 
         let showChips = !isCompact && (countries.count > 1 || !tags.isEmpty)
@@ -604,8 +608,8 @@ struct ContentView: View {
 
     // MARK: - Server list (collapsible groups)
 
-    // Only explicit filter changes trigger the transition. Live latency updates
-    // and typing into search must not restart it.
+    /// Only explicit filter changes trigger the transition. Live latency updates
+    /// and typing into search must not restart it.
     private struct FilterSelection: Equatable {
         let countries: Set<String>
         let tags: Set<String>
