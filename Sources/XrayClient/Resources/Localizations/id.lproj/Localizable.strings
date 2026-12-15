@@ -17,9 +17,10 @@
 "Active member" = "Anggota aktif";
 "Add" = "Tambah";
 "Add DNS rule" = "Tambah aturan DNS";
+"Add Server" = "Tambah server";
 "Add Server(s)" = "Tambah server";
 "Add a server first." = "Tambahkan server dulu.";
-"Add a subscription or paste a link to get started." = "Tambahkan langganan atau tempel tautan untuk memulai.";
+"Paste a server or subscription link, or scan a QR code." = "Tempel tautan server atau langganan, atau pindai kode QR.";
 "Add a tag…" = "Tambah tag…";
 "Add all" = "Tambah semua";
 "Add all services" = "Tambahkan semua layanan";
@@ -287,7 +288,7 @@
 "No members yet." = "Belum ada anggota.";
 "No release notes." = "Tidak ada catatan rilis.";
 "No rules yet." = "Belum ada aturan.";
-"No servers yet" = "Belum ada server";
+"Welcome to Veil" = "Selamat datang di Veil";
 "No sources yet" = "Belum ada sumber";
 "No update in progress." = "Tidak ada pembaruan berjalan.";
 "No valid links found. Check the format." = "Tidak ada tautan valid. Periksa formatnya.";

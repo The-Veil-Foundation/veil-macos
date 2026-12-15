@@ -17,9 +17,10 @@
 "Active member" = "当前成员";
 "Add" = "添加";
 "Add DNS rule" = "添加 DNS 规则";
+"Add Server" = "添加服务器";
 "Add Server(s)" = "添加服务器";
 "Add a server first." = "请先添加服务器。";
-"Add a subscription or paste a link to get started." = "添加订阅或粘贴链接以开始。";
+"Paste a server or subscription link, or scan a QR code." = "粘贴服务器链接或订阅链接，或扫描二维码。";
 "Add a tag…" = "添加标签…";
 "Add all" = "全部添加";
 "Add all services" = "添加所有服务";
@@ -287,7 +288,7 @@
 "No members yet." = "还没有成员。";
 "No release notes." = "没有发布说明。";
 "No rules yet." = "还没有规则。";
-"No servers yet" = "暂无服务器";
+"Welcome to Veil" = "欢迎使用 Veil";
 "No sources yet" = "还没有来源";
 "No update in progress." = "当前没有进行中的更新。";
 "No valid links found. Check the format." = "未找到有效链接。请检查格式。";

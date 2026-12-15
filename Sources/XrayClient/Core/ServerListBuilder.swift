@@ -214,7 +214,7 @@ enum ServerListBuilder {
                Set(AutoTags.all(for: row, annotation: annotation, derived: autoTags))
                    .isDisjoint(with: filter.tags) { continue }
             if !filter.countries.isEmpty {
-                guard let country = NodeFacets(for: row).country,
+                guard let country = NodeFacets.country(in: row.name, proto: row.proto),
                       filter.countries.contains(country) else { continue }
             }
             if !filter.protocols.isEmpty, !filter.protocols.contains(row.proto) { continue }

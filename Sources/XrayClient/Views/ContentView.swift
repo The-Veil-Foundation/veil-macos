@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openWindow) private var openWindow
     @Environment(\.isAMOLED) private var isAMOLED
@@ -111,46 +112,29 @@ struct ContentView: View {
         connection.isConnected && isWindowVisible && !isCompact && !selectionMode
     }
 
+    // A saved source can be temporarily empty and still needs refresh controls.
+    private var needsFirstServer: Bool {
+        store.subscriptions.isEmpty && !connection.isConnected && connection.state != .connecting
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Its own view, so a change of connection state redraws the header
-            // and not the server list beneath it.
-            ConnectionHeader()
-            staleHelperBanner
-            updateBanner
-            if mode == .sources && store.settings.showSourcesTab {
-                GeometryReader { geo in
-                    VStack(spacing: 0) {
-                        SourcesView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .safeAreaInset(edge: .bottom, spacing: 0) {
-                                if !showLog { footer }
-                            }
-                        if showLog {
-                            ConnectionLogPane(maxHeight: max(96, Double(geo.size.height - 156)))
-                            footer
-                        }
-                    }
-                }
+            if needsFirstServer {
+                firstServerView
             } else {
-                searchBar
-                listControls
-                GeometryReader { geo in
-                    VStack(spacing: 0) {
-                        serverList
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .safeAreaInset(edge: .bottom, spacing: 0) {
-                                if !showLog { footer }
-                            }
-                        if showLog {
-                            // Reads the log itself: read here, every line the core printed
-                            // would re-run this whole body — filters, chips and list.
-                            ConnectionLogPane(maxHeight: max(96, Double(geo.size.height - 156)))
-                            footer
-                        }
-                    }
-                }
+                mainContent
             }
+        }
+        .onChange(of: needsFirstServer) { _, needsSetup in
+            guard needsSetup else { return }
+            mode = .connection
+            searchText = ""
+            selectedTags.removeAll()
+            selectedCountries.removeAll()
+            aliveOnly = false
+            selectionMode = false
+            selectedForDeletion.removeAll()
+            showLog = false
         }
         .animation(.snappy(duration: 0.26), value: showStaleHelperBanner)
         .animation(.snappy(duration: 0.26), value: showUpdateBanner)
@@ -197,6 +181,49 @@ struct ContentView: View {
             }
             if connected && helperStale {
                 helperStale = false
+            }
+        }
+    }
+
+    private var mainContent: some View {
+        VStack(spacing: 0) {
+            // Its own view, so a change of connection state redraws the header
+            // and not the server list beneath it.
+            ConnectionHeader()
+            staleHelperBanner
+            updateBanner
+            if mode == .sources && store.settings.showSourcesTab {
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        SourcesView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                                if !showLog { footer }
+                            }
+                        if showLog {
+                            ConnectionLogPane(maxHeight: max(96, Double(geo.size.height - 156)))
+                            footer
+                        }
+                    }
+                }
+            } else {
+                searchBar
+                listControls
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        serverList
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                                if !showLog { footer }
+                            }
+                        if showLog {
+                            // Reads the log itself: read here, every line the core printed
+                            // would re-run this whole body — filters, chips and list.
+                            ConnectionLogPane(maxHeight: max(96, Double(geo.size.height - 156)))
+                            footer
+                        }
+                    }
+                }
             }
         }
     }
@@ -388,7 +415,7 @@ struct ContentView: View {
     /// filter tucked in here never hides servers silently.
     private var viewMenu: some View {
         @Bindable var store = store
-        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? countriesInUse : []
+        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? store.filterCountries : []
         let tags = store.allTags
         let narrowing = aliveOnly || !selectedTags.isEmpty || !selectedCountries.isEmpty
 
@@ -486,7 +513,7 @@ struct ContentView: View {
         // Both rows are read out of the node names, so they answer to the same
         // switch: turning name-reading off and still being shown a row of
         // countries the app guessed is the setting not doing what it says.
-        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? countriesInUse : []
+        let countries = (store.settings.autoTags && store.settings.showCountryChips) ? store.filterCountries : []
         let tags = store.allTags
 
         let showChips = !isCompact && (countries.count > 1 || !tags.isEmpty)
@@ -540,23 +567,6 @@ struct ContentView: View {
         }
     }
 
-    /// The places the user actually has servers in, in the order the list shows
-    /// them.
-    private var countriesInUse: [String] {
-        var seen = Set<String>()
-        var codes: [String] = []
-        for server in store.allServers {
-            guard let code = NodeFacets(for: server).country, seen.insert(code).inserted else {
-                continue
-            }
-            codes.append(code)
-        }
-        return codes.sorted {
-            NodeFacets.countryName(for: $0).localizedStandardCompare(
-                NodeFacets.countryName(for: $1)) == .orderedAscending
-        }
-    }
-
     private func chip(title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
@@ -575,6 +585,7 @@ struct ContentView: View {
                     )
                 )
                 .fixedSize()
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isOn)
         }
         .buttonStyle(.plain)
     }
@@ -593,13 +604,23 @@ struct ContentView: View {
 
     // MARK: - Server list (collapsible groups)
 
+    // Only explicit filter changes trigger the transition. Live latency updates
+    // and typing into search must not restart it.
+    private struct FilterSelection: Equatable {
+        let countries: Set<String>
+        let tags: Set<String>
+        let aliveOnly: Bool
+        let sortByPing: Bool
+        let grouping: ListGrouping
+    }
+
     private var serverList: some View {
-        ScrollViewReader { proxy in
+        let selection = FilterSelection(countries: selectedCountries, tags: selectedTags,
+                                        aliveOnly: aliveOnly, sortByPing: sortByPing,
+                                        grouping: store.settings.listGrouping)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if store.subscriptions.isEmpty {
-                        emptyState
-                    }
                     ServerListView(filter: listFilter,
                                    selectionMode: selectionMode,
                                    selectedForDeletion: $selectedForDeletion)
@@ -607,6 +628,9 @@ struct ContentView: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
                 .padding(.bottom, 12)
+                // Animate layout changes inside the stack. ForEach keeps surviving
+                // rows identified by server ID as their positions change.
+                .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: selection)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
             // Keep the keyboard-selected row visible as it moves without
@@ -629,17 +653,38 @@ struct ContentView: View {
         .onAppear { listFocused = true }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "tray").font(.system(size: 34)).foregroundStyle(.secondary)
-            Text(loc("No servers yet")).font(.headline)
-            Text(loc("Add a subscription or paste a link to get started."))
-                .font(.caption).foregroundStyle(.secondary)
-            Button(loc("Add")) { showAddSheet = true }
-                .glassProminentButton()
-                .padding(.top, 4)
+    private var firstServerView: some View {
+        VStack(spacing: 0) {
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
+                .accessibilityHidden(true)
+
+            Text(loc("Welcome to Veil"))
+                .font(.largeTitle.bold())
+                .padding(.top, 16)
+
+            Text(loc("Paste a server or subscription link, or scan a QR code."))
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: 340)
+                .padding(.top, 8)
+
+            Button { showAddSheet = true } label: {
+                Label(loc("Add Server"), systemImage: "plus")
+                    .font(.headline)
+                    .frame(minWidth: 180, minHeight: 32)
+            }
+            .controlSize(.extraLarge)
+            .buttonBorderShape(.capsule)
+            .glassProminentButton()
+            .keyboardShortcut(.defaultAction)
+            .padding(.top, 26)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 40)
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Footer (toolbar)
@@ -676,28 +721,27 @@ struct ContentView: View {
         .animation(.snappy(duration: 0.2), value: selectionMode)
     }
 
-    @ViewBuilder
-    private var dockBar: some View {
-        let content = HStack(spacing: 8) {
-            // Primary action: matches the 32pt height of the adjacent glass capsules.
+    private var dockListActions: some View {
+        HStack(spacing: 8) {
             Button { showAddSheet = true } label: {
-                Group {
-                    if isCompact {
-                        Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(width: 32, height: 32)
-                    } else {
+                ViewThatFits(in: .horizontal) {
+                    if !isCompact {
                         Label(loc("Add"), systemImage: "plus")
                             .font(.system(size: 13, weight: .semibold))
                             .padding(.horizontal, 13)
                             .frame(height: 32)
+                            .fixedSize()
                     }
+                    Image(systemName: "plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 32, height: 32)
                 }
                 .foregroundStyle(.white)
                 .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(.plain)
             .dockPrimaryCapsule()
+            .accessibilityLabel(loc("Add"))
             .help(loc("Add"))
 
             // Grouped secondary list actions inside one continuous 32pt glass pill.
@@ -749,12 +793,19 @@ struct ContentView: View {
             .padding(3)
             .frame(height: 32)
             .dockCapsule()
+        }
+    }
 
-            Spacer(minLength: 8)
+    @ViewBuilder
+    private var dockBar: some View {
+        let content = HStack(spacing: 8) {
+            // Equal side widths keep the status centered as actions appear or disappear.
+            dockListActions
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
             if !isCompact {
                 DockStatusPill(traffic: traffic)
-                Spacer(minLength: 8)
+                    .fixedSize()
             }
 
             // Quiet utility capsule on the right: Sources + Log + Settings (32pt height).
@@ -796,6 +847,7 @@ struct ContentView: View {
             .padding(3)
             .frame(height: 32)
             .dockCapsule()
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         }
 
         if #available(macOS 26.0, *) {
@@ -1201,8 +1253,11 @@ struct ServerRow: View {
                     .background(Color.primary.opacity(0.07), in: Capsule())
             }
             Spacer(minLength: 8)
-            latencyBadge
-                .frame(minWidth: 50, alignment: .trailing)
+            let hasTarget = server.hasProbeTarget
+            if hasTarget {
+                latencyBadge
+                    .frame(minWidth: 50, alignment: .trailing)
+            }
             // The panel's own line about the server replaces the protocol
             // name, as it does in the clients Remnawave wrote it for.
             if !compact {
@@ -1210,8 +1265,8 @@ struct ServerRow: View {
                     Text(description)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                        .help(Text(verbatim: "\(description) · \(server.proto.rawValue.uppercased())"))
-                } else {
+                        .help(Text(verbatim: hasTarget ? "\(description) · \(server.proto.rawValue.uppercased())" : description))
+                } else if hasTarget {
                     Text(server.proto.rawValue.uppercased())
                         .font(.system(size: 9.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)

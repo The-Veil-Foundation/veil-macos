@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Supported proxy protocols. VLESS/VMess/Trojan/SS run on the Xray core;
 /// Hysteria2/TUIC/AnyTLS/WireGuard/SOCKS/HTTP run on the sing-box core on macOS.
@@ -146,6 +147,35 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
 
     /// True when this entry represents a client-side balancer group.
     var isBalancer: Bool { !(alternates?.isEmpty ?? true) }
+
+    /// Subscription panels sometimes encode a notice as a node with no destination.
+    /// Check locally so hostnames still use the selected probe's DNS path.
+    var hasEndpoint: Bool {
+        guard (1...65535).contains(port) else { return false }
+        let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else { return false }
+        if host.contains(":") {
+            let literal = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+            guard let ip = IPv6Address(literal) else { return false }
+            return ip.rawValue.contains { $0 != 0 } && ip.asIPv4 != .any
+        }
+        if host.allSatisfy({ $0.isNumber || $0 == "." }) {
+            guard let ip = IPv4Address(host) else { return false }
+            return ip != .any
+        }
+        let domain = host.hasSuffix(".") ? String(host.dropLast()) : host
+        guard !["null", "none", "undefined", "invalid"].contains(domain.lowercased()),
+              !domain.lowercased().hasSuffix(".invalid") else { return false }
+        return domain.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            !label.isEmpty && label.first != "-" && label.last != "-" &&
+                label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        }
+    }
+
+    var hasProbeTarget: Bool {
+        hasEndpoint || alternates?.contains(where: \.hasEndpoint) == true
+    }
+
 
     /// All addresses that belong to this logical server (main + balancer nodes).
     var allAddresses: [String] {

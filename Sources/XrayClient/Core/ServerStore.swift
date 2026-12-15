@@ -6,8 +6,17 @@ import Observation
 @MainActor
 @Observable
 final class ServerStore {
-    private(set) var subscriptions: [Subscription] = []
-    var settings = AppSettings()
+    private(set) var subscriptions: [Subscription] = [] {
+        didSet { cachedFilters = nil }
+    }
+    var settings = AppSettings() {
+        didSet {
+            if settings.autoTags != oldValue.autoTags || settings.nodeAnnotations != oldValue.nodeAnnotations {
+                cachedFilters = nil
+            }
+        }
+    }
+    @ObservationIgnored private var cachedFilters: FilterOptions?
     var selectedServerID: UUID?
     #if os(macOS)
     /// One-shot navigation from a command, including an already visible window.
@@ -434,18 +443,39 @@ final class ServerStore {
         annotate(serverID) { $0.tags = cleaned }
     }
 
-    /// Every label in use, for the filter chips and the tag editor.
-    /// Every tag in play: the user's own labels and the ones read out of the
-    /// node names, which is what makes the tag dimension usable on a fresh
-    /// install rather than empty until fifty nodes are labelled by hand.
-    var allTags: [String] {
+    private struct FilterOptions {
+        let tags: [String]
+        let countries: [String]
+    }
+
+    // Read both observable inputs even on a cache hit. The chip bar and menu
+    // share these options, which are independent of the current selection.
+    var allTags: [String] { filterOptions(subscriptions, settings).tags }
+    var filterCountries: [String] { filterOptions(subscriptions, settings).countries }
+
+    private func filterOptions(_ sources: [Subscription], _ settings: AppSettings) -> FilterOptions {
+        if let cachedFilters { return cachedFilters }
         var tags = Set(settings.nodeAnnotations.values.flatMap(\.tags))
-        for server in allServers {
-            tags.formUnion(AutoTags.all(for: server,
-                                        annotation: annotation(for: server.id),
-                                        derived: settings.autoTags))
+        var countries = Set<String>()
+        if settings.autoTags {
+            for source in sources {
+                for server in source.servers {
+                    let annotation = settings.nodeAnnotations[server.id] ?? NodeAnnotation()
+                    tags.formUnion(AutoTags.all(for: server, annotation: annotation, derived: true))
+                    if let code = NodeFacets.country(in: server.name, proto: server.proto) {
+                        countries.insert(code)
+                    }
+                }
+            }
         }
-        return tags.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let options = FilterOptions(
+            tags: tags.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+            countries: countries.map { ($0, NodeFacets.countryName(for: $0)) }
+                .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+                .map(\.0)
+        )
+        cachedFilters = options
+        return options
     }
 
     /// Records the order a drag left a section in.

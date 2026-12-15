@@ -17,9 +17,10 @@
 "Active member" = "Aktives Mitglied";
 "Add" = "Hinzufügen";
 "Add DNS rule" = "DNS-Regel hinzufügen";
+"Add Server" = "Server hinzufügen";
 "Add Server(s)" = "Server hinzufügen";
 "Add a server first." = "Zuerst einen Server hinzufügen.";
-"Add a subscription or paste a link to get started." = "Abonnement hinzufügen oder Link einfügen, um zu starten.";
+"Paste a server or subscription link, or scan a QR code." = "Füge einen Server- oder Abo-Link ein oder scanne einen QR-Code.";
 "Add a tag…" = "Tag hinzufügen…";
 "Add all" = "Alle hinzufügen";
 "Add all services" = "Alle Dienste hinzufügen";
@@ -287,7 +288,7 @@
 "No members yet." = "Noch keine Mitglieder.";
 "No release notes." = "Keine Versionshinweise.";
 "No rules yet." = "Noch keine Regeln.";
-"No servers yet" = "Noch keine Server";
+"Welcome to Veil" = "Willkommen bei Veil";
 "No sources yet" = "Noch keine Quellen";
 "No update in progress." = "Kein Update im Gange.";
 "No valid links found. Check the format." = "Keine gültigen Links gefunden. Format prüfen.";
