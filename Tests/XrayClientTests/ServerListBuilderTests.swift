@@ -8,6 +8,51 @@ import XCTest
 /// what is drawn.
 final class ServerListBuilderTests: XCTestCase {
 
+    @MainActor
+    func testFilterOptionsFollowEditsAndRepeatedSelections() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
+        defer {
+            store.flushPendingSave()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let nodes = (0..<1000).map { index in
+            ProxyConfig(name: index.isMultiple(of: 2) ? "NL Premium \(index)" : "DE Basic \(index)",
+                        proto: .vless, address: "node.example", port: 443)
+        }
+        store.settings.autoTags = true
+        store.addManualServers(nodes)
+        XCTAssertEqual(Set(store.filterCountries), ["DE", "NL"])
+        XCTAssertTrue(store.allTags.contains("premium"))
+        for index in 0..<12 {
+            var filter = ListFilter()
+            filter.countries = index.isMultiple(of: 2) ? ["NL"] : ["DE"]
+            filter.tags = index.isMultiple(of: 2) ? ["premium"] : ["basic"]
+            XCTAssertTrue(store.allTags.contains(filter.tags[0]))
+            XCTAssertTrue(store.filterCountries.contains(filter.countries[0]))
+            XCTAssertEqual(store.listSections(filter: filter).first?.servers.count, 500)
+        }
+        store.annotate(nodes[0].id) { $0.tags = ["Personal"] }
+        XCTAssertTrue(store.allTags.contains("Personal"))
+        store.addManualServer(ProxyConfig(name: "FR", proto: .vless, address: "fr.example", port: 443))
+        XCTAssertTrue(store.filterCountries.contains("FR"))
+        store.settings.autoTags = false
+        XCTAssertEqual(store.allTags, ["Personal"])
+        XCTAssertTrue(store.filterCountries.isEmpty)
+    }
+
+    func testNoticesKeepManualLabelsWithoutAdvertisingAProtocol() {
+        var notice = node(named: "Traffic remaining")
+        notice.address = "0.0.0.0"
+        let tags = AutoTags.all(for: notice, annotation: NodeAnnotation(tags: ["Info"]), derived: true)
+        XCTAssertEqual(tags, ["Info"])
+        let server = node(named: "NL")
+        let panel = ListSource(id: UUID(), name: "Panel", servers: [notice, server])
+        let sections = build(sources: [panel], grouping: .protocolType)
+        XCTAssertEqual(sections.map(\.title), ["VLESS", "Other"])
+        XCTAssertEqual(sections.map(\.servers), [[server], [notice]])
+    }
+
     // MARK: - Grouping
 
     func testBySubscriptionThereIsOneSectionPerSource() {

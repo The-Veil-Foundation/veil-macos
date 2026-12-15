@@ -17,9 +17,10 @@
 "Active member" = "सक्रिय सदस्य";
 "Add" = "जोड़ें";
 "Add DNS rule" = "DNS नियम जोड़ें";
+"Add Server" = "सर्वर जोड़ें";
 "Add Server(s)" = "सर्वर जोड़ें";
 "Add a server first." = "पहले एक सर्वर जोड़ें।";
-"Add a subscription or paste a link to get started." = "शुरू करने के लिए सदस्यता जोड़ें या लिंक पेस्ट करें।";
+"Paste a server or subscription link, or scan a QR code." = "सर्वर या सदस्यता का लिंक पेस्ट करें या QR कोड स्कैन करें।";
 "Add a tag…" = "टैग जोड़ें…";
 "Add all" = "सभी जोड़ें";
 "Add all services" = "सभी सेवाएँ जोड़ें";
@@ -287,7 +288,7 @@
 "No members yet." = "अभी कोई सदस्य नहीं।";
 "No release notes." = "रिलीज़ नोट्स नहीं हैं।";
 "No rules yet." = "अभी कोई नियम नहीं।";
-"No servers yet" = "अभी कोई सर्वर नहीं";
+"Welcome to Veil" = "Veil में आपका स्वागत है";
 "No sources yet" = "अभी कोई स्रोत नहीं";
 "No update in progress." = "कोई अपडेट नहीं चल रहा।";
 "No valid links found. Check the format." = "कोई मान्य लिंक नहीं मिला। प्रारूप जांचें।";

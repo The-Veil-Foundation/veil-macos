@@ -18,9 +18,10 @@
 "Active member" = "Active member";
 "Add" = "Add";
 "Add DNS rule" = "Add DNS rule";
+"Add Server" = "Add Server";
 "Add Server(s)" = "Add Server(s)";
 "Add a server first." = "Add a server first.";
-"Add a subscription or paste a link to get started." = "Add a subscription or paste a link to get started.";
+"Paste a server or subscription link, or scan a QR code." = "Paste a server or subscription link, or scan a QR code.";
 "Add a tag…" = "Add a tag…";
 "Add all" = "Add all";
 "Add all services" = "Add all services";
@@ -288,7 +289,7 @@
 "No members yet." = "No members yet.";
 "No release notes." = "No release notes.";
 "No rules yet." = "No rules yet.";
-"No servers yet" = "No servers yet";
+"Welcome to Veil" = "Welcome to Veil";
 "No sources yet" = "No sources yet";
 "No update in progress." = "No update in progress.";
 "No valid links found. Check the format." = "No valid links found. Check the format.";

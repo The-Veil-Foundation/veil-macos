@@ -17,9 +17,10 @@
 "Active member" = "Etkin üye";
 "Add" = "Ekle";
 "Add DNS rule" = "DNS kuralı ekle";
+"Add Server" = "Sunucu ekle";
 "Add Server(s)" = "Sunucu ekle";
 "Add a server first." = "Önce bir sunucu ekleyin.";
-"Add a subscription or paste a link to get started." = "Başlamak için abonelik ekleyin veya bağlantı yapıştırın.";
+"Paste a server or subscription link, or scan a QR code." = "Sunucu veya abonelik bağlantısını yapıştırın ya da QR kodu tarayın.";
 "Add a tag…" = "Etiket ekle…";
 "Add all" = "Tümünü ekle";
 "Add all services" = "Tüm servisleri ekle";
@@ -287,7 +288,7 @@
 "No members yet." = "Henüz üye yok.";
 "No release notes." = "Sürüm notu yok.";
 "No rules yet." = "Henüz kural yok.";
-"No servers yet" = "Henüz sunucu yok";
+"Welcome to Veil" = "Veil’e hoş geldiniz";
 "No sources yet" = "Henüz kaynak yok";
 "No update in progress." = "Süren bir güncelleme yok.";
 "No valid links found. Check the format." = "Geçerli bağlantı bulunamadı. Biçimi kontrol edin.";

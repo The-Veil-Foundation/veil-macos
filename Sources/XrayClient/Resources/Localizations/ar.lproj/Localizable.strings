@@ -17,9 +17,10 @@
 "Active member" = "العضو النشط";
 "Add" = "إضافة";
 "Add DNS rule" = "إضافة قاعدة DNS";
+"Add Server" = "إضافة خادم";
 "Add Server(s)" = "إضافة خوادم";
 "Add a server first." = "أضف خادمًا أولًا.";
-"Add a subscription or paste a link to get started." = "أضف اشتراكًا أو ألصق رابطًا للبدء.";
+"Paste a server or subscription link, or scan a QR code." = "ألصق رابط خادم أو اشتراك، أو امسح رمز QR ضوئيًا.";
 "Add a tag…" = "إضافة وسم…";
 "Add all" = "إضافة الكل";
 "Add all services" = "إضافة كل الخدمات";
@@ -287,7 +288,7 @@
 "No members yet." = "لا أعضاء بعد.";
 "No release notes." = "لا توجد ملاحظات إصدار.";
 "No rules yet." = "لا توجد قواعد بعد.";
-"No servers yet" = "لا توجد خوادم بعد";
+"Welcome to Veil" = "مرحبًا بك في Veil";
 "No sources yet" = "لا توجد مصادر بعد";
 "No update in progress." = "لا يوجد تحديث جارٍ.";
 "No valid links found. Check the format." = "لم يتم العثور على روابط صالحة. تحقق من التنسيق.";

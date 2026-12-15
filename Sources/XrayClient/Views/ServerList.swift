@@ -17,6 +17,7 @@ struct ServerListView: View {
             ListSectionView(section: section,
                             selectionMode: selectionMode,
                             selectedForDeletion: selectedForDeletion)
+                .transition(.opacity)
         }
     }
 }
@@ -71,9 +72,11 @@ struct ListSectionView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(section.groups) { group in
                         groupRow(group)
+                            .transition(.opacity)
                     }
                     ForEach(section.servers) { server in
                         serverRow(server)
+                            .transition(.opacity)
                     }
                     if section.hiddenCount > 0 {
                         hiddenFooter
@@ -250,12 +253,14 @@ struct ListSectionView: View {
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                Text(server.proto.rawValue.uppercased())
-                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
+                if server.hasProbeTarget {
+                    Text(server.proto.rawValue.uppercased())
+                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -290,7 +295,9 @@ struct ListSectionView: View {
         Button(connection.isConnected ? loc("Switch here") : loc("Connect")) {
             store.select(server.id); connection.connect(to: server)
         }
-        Button(loc("Test ping")) { pinger.test([server], tunActive: tunActive) }
+        if server.hasProbeTarget {
+            Button(loc("Test ping")) { pinger.test([server], tunActive: tunActive) }
+        }
         Divider()
         Button(annotation.pinned ? loc("Unpin") : loc("Pin"),
                systemImage: annotation.pinned ? "pin.slash" : "pin") {

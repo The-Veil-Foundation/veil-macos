@@ -121,6 +121,36 @@ final class PingProbeTests: XCTestCase {
         XCTAssertEqual(settings.effectivePingURL.host, "cp.cloudflare.com")
     }
 
+    @MainActor
+    func testPlaceholdersNeverStartProbes() {
+        let nodes = ["", "  ", "0.0.0.0", "0", "::", "[::]", "0:0:0:0:0:0:0:0",
+                     "::ffff:0.0.0.0", "999.1.1.1", "null", "notice.invalid", "no address"].map {
+            ProxyConfig(name: "Info", proto: .vless, address: $0, port: 443)
+        } + [ProxyConfig(name: "Info", proto: .vless, address: "example.com", port: 0)]
+        for node in nodes {
+            XCTAssertFalse(node.hasProbeTarget, node.address)
+            XCTAssertTrue(PingTester.probeCandidates(for: node).isEmpty, node.address)
+        }
+        let tester = PingTester()
+        for mode in PingMode.allCases {
+            tester.mode = mode
+            tester.test(nodes)
+            XCTAssertFalse(tester.isBusy)
+            XCTAssertFalse(tester.hasResults)
+            tester.clear()
+        }
+    }
+
+    func testBalancerSkipsPlaceholdersBeforeSampling() {
+        var head = ProxyConfig(name: "Info", proto: .vless, address: "0.0.0.0", port: 443)
+        let nodes = ["edge.example.org", "2001:db8::1", "10.0.0.1"].map {
+            ProxyConfig(name: "Node", proto: .vless, address: $0, port: 443)
+        }
+        head.alternates = [head] + nodes + [head]
+        XCTAssertTrue(head.hasProbeTarget)
+        XCTAssertEqual(PingTester.probeCandidates(for: head, limit: 3), nodes)
+    }
+
     func testProbeCandidatesSpreadAcrossLargeBalancer() {
         var head = ProxyConfig(name: "Auto", proto: .vless, address: "node-0.example.com", port: 443)
         head.alternates = (1..<44).map { i in
@@ -183,7 +213,7 @@ final class PingProbeLiveTests: XCTestCase {
         let results = Results()
         let request = ProxyProbe.Request(url: URL(string: "http://127.0.0.1:8888/probe")!,
                                          method: "GET", timeout: 3, interface: nil)
-        await ProxyProbe.measure([node, dead], request: request) { batch in
+        await ProxyProbe.measure([(node.id, node), (dead.id, dead)], request: request) { batch in
             await results.merge(batch)
         }
         let all = await results.all

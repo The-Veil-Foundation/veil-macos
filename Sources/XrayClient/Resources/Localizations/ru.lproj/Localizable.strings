@@ -17,9 +17,10 @@
 "Active member" = "Активный участник";
 "Add" = "Добавить";
 "Add DNS rule" = "Добавить правило DNS";
+"Add Server" = "Добавить сервер";
 "Add Server(s)" = "Добавить сервер(ы)";
 "Add a server first." = "Сначала добавьте сервер.";
-"Add a subscription or paste a link to get started." = "Добавьте подписку или вставьте ссылку, чтобы начать.";
+"Paste a server or subscription link, or scan a QR code." = "Вставьте ссылку на сервер или подписку либо отсканируйте QR-код.";
 "Add a tag…" = "Добавить тег…";
 "Add all" = "Добавить все";
 "Add all services" = "Добавить все сервисы";
@@ -287,7 +288,7 @@
 "No members yet." = "Пока нет участников.";
 "No release notes." = "Описание изменений отсутствует.";
 "No rules yet." = "Правил пока нет.";
-"No servers yet" = "Пока нет серверов";
+"Welcome to Veil" = "Добро пожаловать в Veil";
 "No sources yet" = "Источников пока нет";
 "No update in progress." = "Обновление не выполняется.";
 "No valid links found. Check the format." = "Не найдено корректных ссылок. Проверьте формат.";

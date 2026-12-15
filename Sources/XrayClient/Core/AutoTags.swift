@@ -64,7 +64,7 @@ enum AutoTags {
         if let country = NodeFacets.country(in: display, proto: server.proto) {
             result.append(country)
         }
-        result.append(server.proto.rawValue)
+        if server.hasProbeTarget { result.append(server.proto.rawValue) }
         // A tag every node carries separates nothing, and plain TCP is the
         // default for most of them.
         if server.network != .tcp {

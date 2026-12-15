@@ -104,7 +104,8 @@ enum ServerListBuilder {
         case .protocolType:
             return facetSections(sources: sources, annotations: annotations,
                                  filter: filter, autoTags: autoTags) { server in
-                [Facet(key: server.proto.rawValue, title: server.proto.rawValue.uppercased())]
+                guard server.hasProbeTarget else { return [] }
+                return [Facet(key: server.proto.rawValue, title: server.proto.rawValue.uppercased())]
             }
 
         case .tag:
@@ -214,7 +215,7 @@ enum ServerListBuilder {
                Set(AutoTags.all(for: row, annotation: annotation, derived: autoTags))
                    .isDisjoint(with: filter.tags) { continue }
             if !filter.countries.isEmpty {
-                guard let country = NodeFacets(for: row).country,
+                guard let country = NodeFacets.country(in: row.name, proto: row.proto),
                       filter.countries.contains(country) else { continue }
             }
             if !filter.protocols.isEmpty, !filter.protocols.contains(row.proto) { continue }

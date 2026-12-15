@@ -33,13 +33,10 @@ enum ProxyProbe {
     /// single dead first node does not make the whole balancer report timeout;
     /// each member is routed to its own core engine and aggregated back onto
     /// the parent balancer's ID.
-    static func measure(_ servers: [ProxyConfig],
+    static func measure(_ items: [(parentID: UUID, node: ProxyConfig)],
                         request: Request,
                         concurrency: Int = 16,
                         report: @escaping @Sendable ([UUID: Int?]) async -> Void) async {
-        let items: [(parentID: UUID, node: ProxyConfig)] = servers.flatMap { server in
-            PingTester.probeCandidates(for: server).map { (server.id, $0) }
-        }
         let counts = Dictionary(items.map { ($0.parentID, 1) }, uniquingKeysWith: +)
         var aggregator = BalancerProbeAggregator(counts: counts)
 

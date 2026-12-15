@@ -29,7 +29,11 @@ final class PingTester {
     /// `tunActive` pins the probes to the physical interface so they measure
     /// the real path rather than the tunnel.
     func test(_ servers: [ProxyConfig], tunActive: Bool = false, timeout: TimeInterval = 3.0) {
-        for s in servers { testing.insert(s.id) }
+        let candidates: [(parentID: UUID, node: ProxyConfig)] = servers.flatMap { server in
+            PingTester.probeCandidates(for: server).map { (server.id, $0) }
+        }
+        guard !candidates.isEmpty else { return }
+        testing.formUnion(candidates.map(\.parentID))
         let mode = self.mode
         let generation = resultGeneration
         let url = probeURL
@@ -42,7 +46,7 @@ final class PingTester {
                                              interface: physical?.name)
             let taskID = UUID()
             activeTasks[taskID] = Task.detached(priority: .userInitiated) {
-                await ProxyProbe.measure(servers, request: request) { batch in
+                await ProxyProbe.measure(candidates, request: request) { batch in
                     await self.applyResults(batch, mode: mode, generation: generation)
                 }
                 _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
@@ -54,9 +58,6 @@ final class PingTester {
         let boundIndex: UInt32? = nil
         #endif
 
-        let candidates: [(parentID: UUID, node: ProxyConfig)] = servers.flatMap { server in
-            PingTester.probeCandidates(for: server).map { (server.id, $0) }
-        }
         let targets = candidates.map {
             ($0.parentID, $0.node.address, $0.node.port, $0.node.pingStrategy, $0.node.sni, $0.node.alpn)
         }
@@ -163,16 +164,16 @@ final class PingTester {
     }
 
     /// Returns up to `limit` evenly distributed candidate nodes to probe for
-    /// `server`. Plain servers return `[server]`; balancers return a spread
+    /// `server`. Skip placeholder addresses before taking a spread
     /// sample across `[server] + alternates` so one dead first member does not
     /// mark the whole balancer as timed out.
     nonisolated static func probeCandidates(for server: ProxyConfig, limit: Int = 8) -> [ProxyConfig] {
         var own = server
         own.alternates = nil
         guard let alternates = server.alternates, !alternates.isEmpty else {
-            return [own]
+            return own.hasEndpoint ? [own] : []
         }
-        let all = [own] + alternates.map { alt in
+        let all = ([own] + alternates).filter(\.hasEndpoint).map { alt in
             var copy = alt
             copy.alternates = nil
             return copy

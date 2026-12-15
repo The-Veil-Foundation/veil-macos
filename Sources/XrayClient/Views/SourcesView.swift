@@ -432,7 +432,7 @@ struct SourcesView: View {
                     ForEach(source.servers) { server in
                         SourceNodeRow(
                             name: store.annotation(for: server.id).nameOverride ?? server.name,
-                            proto: server.proto.rawValue.uppercased(),
+                            proto: server.hasProbeTarget ? server.proto.rawValue.uppercased() : nil,
                             endpoint: "\(server.address):\(server.port)",
                             actionLabel: source.isManual ? loc("Edit") : loc("Inspect"),
                             onOpen: { selectedServer = server }
@@ -590,7 +590,7 @@ private struct SourceReorderDropDelegate: DropDelegate {
 
 private struct SourceNodeRow: View {
     let name: String
-    let proto: String
+    let proto: String?
     let endpoint: String
     let actionLabel: String
     let onOpen: () -> Void
@@ -599,13 +599,15 @@ private struct SourceNodeRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(proto)
-                .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .frame(minWidth: 58)
-                .background(Color.primary.opacity(0.055), in: Capsule())
+            if let proto {
+                Text(proto)
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .frame(minWidth: 58)
+                    .background(Color.primary.opacity(0.055), in: Capsule())
+            }
 
             Text(name)
                 .font(.system(size: 12.5))
