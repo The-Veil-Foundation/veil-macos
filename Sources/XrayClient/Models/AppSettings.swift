@@ -89,7 +89,7 @@ struct AppSettings: Codable, Equatable {
     /// rather than being snapped to the nearest preset the first time Settings
     /// is opened.
     static func autoUpdateIntervalChoices(including current: Int) -> [Int] {
-        let presets = [1, 3, 6, 12, 24, 48, 168]
+        let presets = [1, 6, 12, 24, 168]
         guard current > 0, !presets.contains(current) else { return presets }
         return (presets + [current]).sorted()
     }

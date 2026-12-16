@@ -45,12 +45,10 @@ struct DNSEditor: View {
                 }
             ))
 
-            Toggle(loc("FakeIP"), isOn: $dns.fakeIPEnabled)
-                .onChange(of: dns.fakeIPEnabled) { _, _ in onChange() }
-            if dns.fakeIPEnabled {
-                Text(loc("Answers instantly from a private range and keeps the domain visible to rules. Breaks software that resolves names itself."))
-                    .font(.caption2).foregroundStyle(.secondary)
+            Toggle(isOn: $dns.fakeIPEnabled) {
+                HintLabel(loc("FakeIP"), loc("Answers instantly from a private range and keeps the domain visible to rules. Breaks software that resolves names itself."))
             }
+            .onChange(of: dns.fakeIPEnabled) { _, _ in onChange() }
         } header: {
             Text(loc("Resolver"))
         }
@@ -111,13 +109,10 @@ struct DNSEditor: View {
         let kind = server.wrappedValue.kind
         let isBuiltin = DNSEditor.builtinTags.contains(server.wrappedValue.tag)
 
-        LabeledContent(loc("Name")) {
-            TextField("", text: server.tag)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 200)
-                .disabled(isBuiltin)
-                .onChange(of: server.wrappedValue.tag) { _, _ in onChange() }
-        }
+        TextField(loc("Name"), text: server.tag)
+            .multilineTextAlignment(.trailing)
+            .disabled(isBuiltin)
+            .onChange(of: server.wrappedValue.tag) { _, _ in onChange() }
 
         Picker(loc("Protocol"), selection: server.kind) {
             ForEach(Self.supportedKinds) { k in
@@ -127,21 +122,17 @@ struct DNSEditor: View {
         .onChange(of: server.wrappedValue.kind) { _, _ in onChange() }
 
         if kind.needsServer {
-            LabeledContent(loc("Host or IP")) {
-                TextField("1.1.1.1", text: server.server)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(maxWidth: 240)
-                    .onChange(of: server.wrappedValue.server) { _, _ in onChange() }
-            }
+            TextField(loc("Host or IP"), text: server.server,
+                      prompt: Text(verbatim: "1.1.1.1"))
+                .font(.system(.body, design: .monospaced))
+                .multilineTextAlignment(.trailing)
+                .onChange(of: server.wrappedValue.server) { _, _ in onChange() }
             if kind.needsPath {
-                LabeledContent(loc("Path")) {
-                    TextField("/dns-query", text: server.path)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(maxWidth: 160)
-                        .onChange(of: server.wrappedValue.path) { _, _ in onChange() }
-                }
+                TextField(loc("Path"), text: server.path,
+                          prompt: Text(verbatim: "/dns-query"))
+                    .font(.system(.body, design: .monospaced))
+                    .multilineTextAlignment(.trailing)
+                    .onChange(of: server.wrappedValue.path) { _, _ in onChange() }
             }
         }
     }

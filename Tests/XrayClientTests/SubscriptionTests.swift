@@ -228,7 +228,7 @@ final class AutoUpdateIntervalTests: XCTestCase {
 
     func testOffersUsefulIntervalsInOrder() {
         let choices = AppSettings.autoUpdateIntervalChoices(including: 12)
-        XCTAssertEqual(choices, [1, 3, 6, 12, 24, 48, 168])
+        XCTAssertEqual(choices, [1, 6, 12, 24, 168])
     }
 
     func testAStoredValueOffTheListIsKept() {

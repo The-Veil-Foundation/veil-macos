@@ -535,6 +535,7 @@
 "Your own rules below run under every preset, after the LAN bypass and before the preset's country rules." = "नीचे दिए आपके नियम हर प्रीसेट में चलते हैं — LAN bypass के बाद और प्रीसेट के देश-नियमों से पहले।";
 "geosite:/geoip: rules need these files." = "geosite:/geoip: नियमों के लिए ये फ़ाइलें ज़रूरी हैं।";
 "h" = "घं";
+"d" = "दि";
 "iOS asks you to allow the VPN configuration the first time you connect." = "पहली बार कनेक्ट करने पर iOS VPN कॉन्फ़िगरेशन की अनुमति माँगेगा।";
 "needs sing-box" = "sing-box चाहिए";
 "not supported on iOS" = "iOS पर समर्थित नहीं";

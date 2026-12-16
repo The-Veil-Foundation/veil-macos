@@ -536,6 +536,7 @@
 "Your own rules below run under every preset, after the LAN bypass and before the preset's country rules." = "Your own rules below run under every preset, after the LAN bypass and before the preset's country rules.";
 "geosite:/geoip: rules need these files." = "geosite:/geoip: rules need these files.";
 "h" = "h";
+"d" = "d";
 "iOS asks you to allow the VPN configuration the first time you connect." = "iOS asks you to allow the VPN configuration the first time you connect.";
 "needs sing-box" = "needs sing-box";
 "not supported on iOS" = "not supported on iOS";

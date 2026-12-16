@@ -583,10 +583,30 @@ struct RoutingSheet: View {
 
                 if store.settings.geoSource == .custom {
                     TextField("geoip.dat URL", text: $store.settings.customGeoipURL)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
+                        .font(.system(.caption, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.primary.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        )
                         .onChange(of: store.settings.customGeoipURL) { _, _ in store.save() }
                     TextField("geosite.dat URL", text: $store.settings.customGeositeURL)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
+                        .font(.system(.caption, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.primary.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        )
                         .onChange(of: store.settings.customGeositeURL) { _, _ in store.save() }
                 }
 
@@ -922,21 +942,34 @@ private struct RuleEditorSheet: View {
                             HStack(spacing: 8) {
                                 Text(loc("Port")).font(.caption).foregroundStyle(.secondary)
                                 TextField("443, 1000-2000", text: $rule.port)
-                                    .textFieldStyle(.roundedBorder)
-                                Picker(loc("Network"), selection: $rule.network) {
-                                    Text(loc("Any")).tag("")
-                                    Text("TCP").tag("tcp")
-                                    Text("UDP").tag("udp")
-                                }
-                                .fixedSize()
+                                    .textFieldStyle(.plain)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                                    .background(Color.primary.opacity(0.045),
+                                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                            .allowsHitTesting(false)
+                                    )
+                                GlassSegmentedControl(
+                                    selection: $rule.network,
+                                    options: [
+                                        .init(value: "", title: loc("Any")),
+                                        .init(value: "tcp", title: "TCP"),
+                                        .init(value: "udp", title: "UDP")
+                                    ],
+                                    compact: true
+                                )
                             }
-                            HStack {
-                                Picker(loc("Port direction"), selection: $rule.direction) {
-                                    ForEach(RuleDirection.allCases) { d in
-                                        Text(loc(d.title)).tag(d)
-                                    }
-                                }
-                                .fixedSize()
+                            HStack(spacing: 8) {
+                                Text(loc("Port direction")).font(.caption).foregroundStyle(.secondary)
+                                GlassSegmentedControl(
+                                    selection: $rule.direction,
+                                    options: RuleDirection.allCases.map { .init(value: $0, title: loc($0.title)) },
+                                    compact: true
+                                )
                                 Spacer()
                             }
                             if rule.direction == .source && !rule.ips.isEmpty {

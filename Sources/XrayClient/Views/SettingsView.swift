@@ -109,7 +109,7 @@ struct SettingsView: View {
                 }
             }
             .amoledScrollBackground()
-            .navigationSplitViewColumnWidth(184)
+            .navigationSplitViewColumnWidth(200)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
@@ -198,17 +198,21 @@ struct SettingsView: View {
         @Bindable var updater = updater
 
         Section(loc("Appearance")) {
-            Picker(loc("Theme"), selection: Binding(
-                get: { store.settings.appearance },
-                set: { newValue in
-                    guard newValue != store.settings.appearance else { return }
-                    WindowCrossfade.run(duration: 0.28) {
-                        store.settings.appearance = newValue
-                    }
-                    Task { @MainActor in store.save() }
-                }
-            )) {
-                ForEach(AppAppearance.allCases) { a in Text(loc(a.title)).tag(a) }
+            LabeledContent(loc("Theme")) {
+                GlassSegmentedControl(
+                    selection: Binding(
+                        get: { store.settings.appearance },
+                        set: { newValue in
+                            guard newValue != store.settings.appearance else { return }
+                            WindowCrossfade.dissolve {
+                                newValue.applyToApp()
+                                store.settings.appearance = newValue
+                            }
+                            Task { @MainActor in store.save() }
+                        }
+                    ),
+                    options: AppAppearance.allCases.map { .init(value: $0, title: loc($0.title)) }
+                )
             }
 
             Picker(loc("Language"), selection: Binding(
@@ -229,18 +233,18 @@ struct SettingsView: View {
         }
 
         Section(loc("Server list")) {
-            Picker(loc("Interface"), selection: Binding(
-                get: { store.settings.experienceMode },
-                set: { mode in
-                    store.settings.applyExperienceMode(mode)
-                    store.save()
-                }
-            )) {
-                ForEach(ExperienceMode.allCases) { mode in
-                    Text(loc(mode.title)).tag(mode)
-                }
+            LabeledContent(loc("Interface")) {
+                GlassSegmentedControl(
+                    selection: Binding(
+                        get: { store.settings.experienceMode },
+                        set: { mode in
+                            store.settings.applyExperienceMode(mode)
+                            store.save()
+                        }
+                    ),
+                    options: ExperienceMode.allCases.map { .init(value: $0, title: loc($0.title)) }
+                )
             }
-            .pickerStyle(.segmented)
             Text(loc(store.settings.experienceMode.subtitle))
                 .font(.caption).foregroundStyle(.secondary)
 
@@ -278,6 +282,7 @@ struct SettingsView: View {
             if store.settings.pingMode.usesProxy {
                 TextField(loc("Test URL"), text: $store.settings.pingURL,
                           prompt: Text(verbatim: PingMode.defaultURL))
+                    .multilineTextAlignment(.trailing)
                     .onSubmit {
                         pinger.probeURL = store.settings.effectivePingURL
                         store.save()
@@ -424,12 +429,15 @@ struct SettingsView: View {
         @Bindable var store = store
 
         Section(loc("Mode")) {
-            Picker(selection: $store.settings.mode) {
-                ForEach(TunnelMode.allCases) { m in Text(loc(m.title)).tag(m) }
+            LabeledContent {
+                GlassSegmentedControl(
+                    selection: $store.settings.mode,
+                    options: TunnelMode.allCases.map { .init(value: $0, title: loc($0.title)) }
+                )
+                .disabled(connection.modeLocked)
             } label: {
                 HintLabel(loc("Mode"), loc("System Proxy points macOS at Veil's local ports, so only apps that read the system proxy are routed — Telegram, the terminal and anything over UDP are not. TUN takes over a network interface instead, and everything on this Mac goes through it."))
             }
-            .disabled(connection.modeLocked)
             .onChange(of: store.settings.mode) { _, m in
                 connection.mode = m; store.save()
             }
@@ -556,11 +564,13 @@ struct SettingsView: View {
             // Hidden rather than disabled: with the toggle off the interval
             // governs nothing, and a greyed row still reads as a setting.
             if store.settings.autoUpdateSubscriptions {
-                Picker(loc("Check every"), selection: $store.settings.autoUpdateIntervalHours) {
-                    ForEach(AppSettings.autoUpdateIntervalChoices(
-                        including: store.settings.autoUpdateIntervalHours), id: \.self) { hours in
-                        Text(verbatim: "\(hours) \(loc("h"))").tag(hours)
-                    }
+                LabeledContent(loc("Check every")) {
+                    GlassSegmentedControl(
+                        selection: $store.settings.autoUpdateIntervalHours,
+                        options: AppSettings.autoUpdateIntervalChoices(
+                            including: store.settings.autoUpdateIntervalHours
+                        ).map { .init(value: $0, title: intervalLabel($0)) }
+                    )
                 }
                 .onChange(of: store.settings.autoUpdateIntervalHours) { _, _ in store.save() }
             }
@@ -749,8 +759,9 @@ struct SettingsView: View {
     }
 
     private func resetSettings() {
-        WindowCrossfade.run(duration: 0.25) {
-            store.resetSettings()
+        store.resetSettings()
+        store.settings.appearance.applyToApp()
+        WindowCrossfade.run(duration: 0.22) {
             loc.language = store.settings.language
         }
         DockIcon.setHidden(store.settings.hideDockIcon)
@@ -758,6 +769,13 @@ struct SettingsView: View {
         pinger.probeURL = store.settings.effectivePingURL
         connection.applyStore(store)
         control.sync(settings: store.settings, store: store, connection: connection)
+    }
+
+    private func intervalLabel(_ hours: Int) -> String {
+        if hours >= 24 && hours % 24 == 0 {
+            return "\(hours / 24) \(loc("d"))"
+        }
+        return "\(hours) \(loc("h"))"
     }
 
     /// Adopts whatever is in the manual field, then clears it. A blank field

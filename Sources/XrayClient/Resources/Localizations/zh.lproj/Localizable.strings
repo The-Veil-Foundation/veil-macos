@@ -535,6 +535,7 @@
 "Your own rules below run under every preset, after the LAN bypass and before the preset's country rules." = "下面你自己的规则在任何预设下都会生效：排在局域网直连之后、预设的国家规则之前。";
 "geosite:/geoip: rules need these files." = "geosite:/geoip: 规则需要这些文件。";
 "h" = "小时";
+"d" = "天";
 "iOS asks you to allow the VPN configuration the first time you connect." = "首次连接时 iOS 会请求允许该 VPN 配置。";
 "needs sing-box" = "需要 sing-box";
 "not supported on iOS" = "在 iOS 上不支持";

@@ -535,6 +535,7 @@
 "Your own rules below run under every preset, after the LAN bypass and before the preset's country rules." = "下のユーザールールはどのプリセットでも有効です。LAN 直結の後、プリセットの国別ルールの前に評価されます。";
 "geosite:/geoip: rules need these files." = "geosite:/geoip: ルールにはこれらのファイルが必要です。";
 "h" = "時間";
+"d" = "日";
 "iOS asks you to allow the VPN configuration the first time you connect." = "初回接続時に iOS が VPN 構成の許可を求めます。";
 "needs sing-box" = "sing-box が必要";
 "not supported on iOS" = "iOS では非対応";

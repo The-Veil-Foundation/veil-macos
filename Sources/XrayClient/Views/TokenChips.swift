@@ -86,8 +86,17 @@ struct TokenChips<Accessory: View>: View {
             }
             HStack(spacing: 6) {
                 TextField(placeholder, text: $draft)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
                     .font(monospaced ? .system(.caption, design: .monospaced) : .caption)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Color.primary.opacity(0.045),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    )
                     .onSubmit(commitDraft)
                 accessory()
             }
