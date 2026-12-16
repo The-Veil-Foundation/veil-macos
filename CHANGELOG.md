@@ -5,6 +5,22 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.20.1] — 2026-12-16
+
+### Settings and usability
+
+- Add a Simple / Advanced interface mode (on the welcome screen and in **Settings → General**) with sensible defaults for everyday users, and one-click service rule presets in **Routing → Rules**.
+- Unify segmented selectors across Settings, Routing, and the main window's **Proxy / TUN** switch onto a draggable Liquid Glass control, and replace legacy bordered text boxes across **DNS**, **Groups**, **Subscriptions**, and **Rules** with clean System Settings inputs.
+- Add a GPU-accelerated particle dissolve transition when switching themes, drive macOS appearance directly via `NSApp.appearance`, and fix AMOLED repaints.
+- Clean up **Device ID** and **User-Agent** rows with inline info hints, add TUN MTU, data folder, and reset-settings controls, and remove unsupported legacy `sing-box` fields from DNS, Groups, Rules, and Control API.
+- Stop generating redundant protocol and country-code auto-tags already shown beside server entries.
+
+### Fixes
+
+- Show connect/disconnect notifications even while Veil is in the foreground, localize notification text, and link to macOS Notification Settings when permission is denied.
+- Respect manual group member selection, IPv4-only DNS, and the configured balancer strategy when custom routing rules are active in `veil-core`.
+- Validate SOCKS/HTTP ports and persist User-Agent changes immediately without requiring Return.
+
 ## [1.20.0] — 2026-12-16
 
 - Show a single Add Server action before the first import. Keep the server count and traffic rate centered in the bottom bar.
