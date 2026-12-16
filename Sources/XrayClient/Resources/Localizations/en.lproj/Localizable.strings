@@ -228,7 +228,6 @@
 "IPv6 inside tunnel" = "IPv6 inside tunnel";
 "IPv6 only" = "IPv6 only";
 "Identification" = "Identification";
-"Identifies this device to providers that require it." = "Identifies this device to providers that require it.";
 "In use elsewhere" = "In use elsewhere";
 "Include hidden servers" = "Include hidden servers";
 "Info" = "Info";
@@ -407,7 +406,6 @@
 "Send HWID with subscription requests" = "Send HWID with subscription requests";
 "Send device ID (HWID)" = "Send device ID (HWID)";
 "Send to" = "Send to";
-"Sent as" = "Sent as";
 "Serve stale answers while refreshing" = "Serve stale answers while refreshing";
 "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch." = "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch.";
 "Server" = "Server";
@@ -415,7 +413,6 @@
 "Servers" = "Servers";
 "Servers found" = "Servers found";
 "Services" = "Services";
-"Set the ID by hand" = "Set the ID by hand";
 "Settings" = "Settings";
 "Severity" = "Severity";
 "Share" = "Share";
@@ -507,7 +504,6 @@
 "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own." = "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own.";
 "Used by the sing-box core. The Xray path uses the plain server list in Settings." = "Used by the sing-box core. The Xray path uses the plain server list in Settings.";
 "User-Agent" = "User-Agent";
-"User-Agent (optional)" = "User-Agent (optional)";
 "VPN profile" = "VPN profile";
 "Veil %@ is currently the newest version available." = "Veil %@ is currently the newest version available.";
 "Veil %@ is now available — you have %@. Would you like to download it now?" = "Veil %@ is now available — you have %@. Would you like to download it now?";
@@ -560,7 +556,6 @@
 "The subscription changed. Try again." = "The subscription changed. Try again.";
 "Approve in Login Items…" = "Approve in Login Items…";
 "Could not change the login item." = "Could not change the login item.";
-"Individual subscription settings take precedence." = "Individual subscription settings take precedence.";
 "Some links or device IDs are stored locally outside Keychain." = "Some links or device IDs are stored locally outside Keychain.";
 "Local file" = "Local file";
 "This node needs an address and a port between 1 and 65535." = "This node needs an address and a port between 1 and 65535.";
@@ -591,3 +586,8 @@
 "Shows auto-tags, country chips and the Sources tab." = "Shows auto-tags, country chips and the Sources tab.";
 "Russian sites (Direct)" = "Russian sites (Direct)";
 "Torrents (Direct)" = "Torrents (Direct)";
+"Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence." = "Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence.";
+"Enter Manually…" = "Enter Manually…";
+"Regenerate…" = "Regenerate…";
+"Generate a new device ID?" = "Generate a new device ID?";
+"Enter Device ID" = "Enter Device ID";

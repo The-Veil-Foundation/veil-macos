@@ -227,7 +227,6 @@
 "IPv6 inside tunnel" = "Tünel içinde IPv6";
 "IPv6 only" = "Yalnızca IPv6";
 "Identification" = "Kimlik";
-"Identifies this device to providers that require it." = "Bu cihazı gerektiren sağlayıcılar için tanımlar.";
 "In use elsewhere" = "Başka yerde kullanılıyor";
 "Include hidden servers" = "Gizli sunucuları dahil et";
 "Info" = "Bilgi";
@@ -406,7 +405,6 @@
 "Send HWID with subscription requests" = "Abonelik istekleriyle HWID gönder";
 "Send device ID (HWID)" = "Cihaz kimliğini (HWID) gönder";
 "Send to" = "Gönder";
-"Sent as" = "Şu şekilde gönderilir";
 "Serve stale answers while refreshing" = "Yenilenirken eski yanıtı ver";
 "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch." = "Bağlıyken çekirdek tarafından sunulur, Yacd gibi paneller için. Parolası her açılışta değişir.";
 "Server" = "Sunucu";
@@ -414,7 +412,6 @@
 "Servers" = "Sunucular";
 "Servers found" = "Bulunan sunucular";
 "Services" = "Servisler";
-"Set the ID by hand" = "Kimliği elle ayarla";
 "Settings" = "Ayarlar";
 "Severity" = "Önem";
 "Share" = "Paylaş";
@@ -506,7 +503,6 @@
 "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own." = "Xray çekirdeği kullanır. sing-box çekirdeği ilgili rule-set'leri kendisi indirir.";
 "Used by the sing-box core. The Xray path uses the plain server list in Settings." = "sing-box çekirdeği kullanır. Xray yolu Ayarlar'daki düz sunucu listesini kullanır.";
 "User-Agent" = "User-Agent";
-"User-Agent (optional)" = "User-Agent (isteğe bağlı)";
 "VPN profile" = "VPN profili";
 "Veil %@ is currently the newest version available." = "Veil %@ şu anda mevcut en yeni sürüm.";
 "Veil %@ is now available — you have %@. Would you like to download it now?" = "Veil %@ yayımlandı — sizde %@ var. Şimdi indirilsin mi?";
@@ -559,7 +555,6 @@
 "The subscription changed. Try again." = "Abonelik değişti. Tekrar deneyin.";
 "Approve in Login Items…" = "Giriş Öğeleri’nde izin ver…";
 "Could not change the login item." = "Giriş öğesi değiştirilemedi.";
-"Individual subscription settings take precedence." = "Aboneliğe özel ayarlar önceliklidir.";
 "Some links or device IDs are stored locally outside Keychain." = "Bazı bağlantılar veya aygıt kimlikleri yerel olarak Anahtar Zinciri dışında saklanıyor.";
 "Local file" = "Yerel dosya";
 "This node needs an address and a port between 1 and 65535." = "Bu düğüm için bir adres ve 1 ile 65535 arasında bir bağlantı noktası girin.";
@@ -590,3 +585,8 @@
 "Shows auto-tags, country chips and the Sources tab." = "Otomatik etiketleri, ülke filtrelerini ve Kaynaklar sekmesini gösterir.";
 "Russian sites (Direct)" = "Rus siteleri (Doğrudan)";
 "Torrents (Direct)" = "Torrentler (Doğrudan)";
+"Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence." = "Abonelik başına cihaz sayısını sınırlayan sağlayıcılara bu cihazı tanıtır. Aboneliğin kendi ayarı önceliklidir.";
+"Enter Manually…" = "Elle gir…";
+"Regenerate…" = "Yeniden oluştur…";
+"Generate a new device ID?" = "Yeni bir cihaz kimliği oluşturulsun mu?";
+"Enter Device ID" = "Cihaz kimliğini gir";

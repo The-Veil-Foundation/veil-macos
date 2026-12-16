@@ -227,7 +227,6 @@
 "IPv6 inside tunnel" = "IPv6 dalam terowongan";
 "IPv6 only" = "Hanya IPv6";
 "Identification" = "Identifikasi";
-"Identifies this device to providers that require it." = "Mengidentifikasi perangkat ini untuk penyedia yang memerlukannya.";
 "In use elsewhere" = "Dipakai di tempat lain";
 "Include hidden servers" = "Sertakan server tersembunyi";
 "Info" = "Info";
@@ -406,7 +405,6 @@
 "Send HWID with subscription requests" = "Kirim HWID dengan permintaan langganan";
 "Send device ID (HWID)" = "Kirim ID perangkat (HWID)";
 "Send to" = "Kirim ke";
-"Sent as" = "Dikirim sebagai";
 "Serve stale answers while refreshing" = "Sajikan jawaban lama selagi menyegarkan";
 "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch." = "Disajikan core selama terhubung, untuk dasbor seperti Yacd. Rahasianya berubah setiap peluncuran.";
 "Server" = "Server";
@@ -414,7 +412,6 @@
 "Servers" = "Server";
 "Servers found" = "Server ditemukan";
 "Services" = "Layanan";
-"Set the ID by hand" = "Atur ID secara manual";
 "Settings" = "Pengaturan";
 "Severity" = "Tingkat";
 "Share" = "Bagikan";
@@ -506,7 +503,6 @@
 "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own." = "Dipakai core Xray. Core sing-box mengunduh rule-set yang sesuai sendiri.";
 "Used by the sing-box core. The Xray path uses the plain server list in Settings." = "Dipakai core sing-box. Jalur Xray memakai daftar server sederhana di Pengaturan.";
 "User-Agent" = "User-Agent";
-"User-Agent (optional)" = "User-Agent (opsional)";
 "VPN profile" = "Profil VPN";
 "Veil %@ is currently the newest version available." = "Veil %@ adalah versi terbaru yang tersedia.";
 "Veil %@ is now available — you have %@. Would you like to download it now?" = "Veil %@ sudah tersedia — Anda memakai %@. Unduh sekarang?";
@@ -559,7 +555,6 @@
 "The subscription changed. Try again." = "Langganan berubah. Coba lagi.";
 "Approve in Login Items…" = "Izinkan di Item Masuk…";
 "Could not change the login item." = "Item masuk tidak dapat diubah.";
-"Individual subscription settings take precedence." = "Pengaturan tiap langganan diutamakan.";
 "Some links or device IDs are stored locally outside Keychain." = "Beberapa tautan atau ID perangkat disimpan secara lokal di luar Rantai Kunci.";
 "Local file" = "File lokal";
 "This node needs an address and a port between 1 and 65535." = "Masukkan alamat simpul dan porta antara 1 dan 65535.";
@@ -590,3 +585,8 @@
 "Shows auto-tags, country chips and the Sources tab." = "Menampilkan tag otomatis, filter negara, dan tab Sumber.";
 "Russian sites (Direct)" = "Situs Rusia (Langsung)";
 "Torrents (Direct)" = "Torrent (Langsung)";
+"Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence." = "Mengidentifikasi perangkat ini ke penyedia yang membatasi jumlah perangkat per langganan. Pengaturan langganan masing-masing diutamakan.";
+"Enter Manually…" = "Masukkan manual…";
+"Regenerate…" = "Buat ulang…";
+"Generate a new device ID?" = "Buat ID perangkat baru?";
+"Enter Device ID" = "Masukkan ID perangkat";

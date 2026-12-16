@@ -227,7 +227,6 @@
 "IPv6 inside tunnel" = "टनल में IPv6";
 "IPv6 only" = "केवल IPv6";
 "Identification" = "पहचान";
-"Identifies this device to providers that require it." = "इस डिवाइस को आवश्यक प्रदाताओं के लिए पहचानता है।";
 "In use elsewhere" = "अन्यत्र उपयोग में";
 "Include hidden servers" = "छिपे हुए सर्वर शामिल करें";
 "Info" = "जानकारी";
@@ -406,7 +405,6 @@
 "Send HWID with subscription requests" = "सदस्यता अनुरोधों के साथ HWID भेजें";
 "Send device ID (HWID)" = "डिवाइस आईडी (HWID) भेजें";
 "Send to" = "यहाँ भेजें";
-"Sent as" = "इस रूप में भेजा जाता है";
 "Serve stale answers while refreshing" = "रिफ़्रेश के दौरान पुराना उत्तर दें";
 "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch." = "कनेक्ट रहते हुए core इसे देता है, Yacd जैसे डैशबोर्ड के लिए। इसका सीक्रेट हर लॉन्च पर बदलता है।";
 "Server" = "सर्वर";
@@ -414,7 +412,6 @@
 "Servers" = "सर्वर";
 "Servers found" = "सर्वर मिले";
 "Services" = "सेवाएँ";
-"Set the ID by hand" = "ID मैन्युअल रूप से सेट करें";
 "Settings" = "सेटिंग्स";
 "Severity" = "गंभीरता";
 "Share" = "शेयर करें";
@@ -506,7 +503,6 @@
 "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own." = "Xray core इसे उपयोग करता है। sing-box core संबंधित rule-set खुद डाउनलोड करता है।";
 "Used by the sing-box core. The Xray path uses the plain server list in Settings." = "sing-box core इसे उपयोग करता है। Xray पथ Settings की सादा सर्वर सूची लेता है।";
 "User-Agent" = "User-Agent";
-"User-Agent (optional)" = "User-Agent (वैकल्पिक)";
 "VPN profile" = "VPN प्रोफ़ाइल";
 "Veil %@ is currently the newest version available." = "Veil %@ वर्तमान में उपलब्ध नवीनतम संस्करण है।";
 "Veil %@ is now available — you have %@. Would you like to download it now?" = "Veil %@ उपलब्ध है — आपके पास %@ है। क्या अभी डाउनलोड करें?";
@@ -559,7 +555,6 @@
 "The subscription changed. Try again." = "सदस्यता बदल गई है। फिर कोशिश करें।";
 "Approve in Login Items…" = "लॉगिन आइटम में अनुमति दें…";
 "Could not change the login item." = "लॉगिन आइटम बदला नहीं जा सका।";
-"Individual subscription settings take precedence." = "हर सदस्यता की अपनी सेटिंग को प्राथमिकता मिलती है।";
 "Some links or device IDs are stored locally outside Keychain." = "कुछ लिंक या डिवाइस आईडी स्थानीय रूप से कीचेन के बाहर सहेजे गए हैं।";
 "Local file" = "स्थानीय फ़ाइल";
 "This node needs an address and a port between 1 and 65535." = "इस नोड के लिए पता और 1 से 65535 के बीच का पोर्ट दर्ज करें।";
@@ -590,3 +585,8 @@
 "Shows auto-tags, country chips and the Sources tab." = "ऑटो-टैग, देश फ़िल्टर और स्रोत टैब दिखाता है।";
 "Russian sites (Direct)" = "रूसी साइटें (डायरेक्ट)";
 "Torrents (Direct)" = "टोरेंट (डायरेक्ट)";
+"Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence." = "उन प्रोवाइडर्स के लिए इस डिवाइस की पहचान करता है जो सब्सक्रिप्शन पर डिवाइस की संख्या सीमित करते हैं। सब्सक्रिप्शन की अपनी सेटिंग को प्राथमिकता मिलती है।";
+"Enter Manually…" = "मैन्युअल रूप से दर्ज करें…";
+"Regenerate…" = "फिर से बनाएँ…";
+"Generate a new device ID?" = "नया डिवाइस ID बनाएँ?";
+"Enter Device ID" = "डिवाइस ID दर्ज करें";

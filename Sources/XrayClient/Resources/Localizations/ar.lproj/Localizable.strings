@@ -227,7 +227,6 @@
 "IPv6 inside tunnel" = "IPv6 داخل النفق";
 "IPv6 only" = "IPv6 فقط";
 "Identification" = "التعريف";
-"Identifies this device to providers that require it." = "يحدد هذا الجهاز للمزودين الذين يتطلبون ذلك.";
 "In use elsewhere" = "مستخدمة في مواضع أخرى";
 "Include hidden servers" = "تضمين الخوادم المخفية";
 "Info" = "معلومات";
@@ -406,7 +405,6 @@
 "Send HWID with subscription requests" = "إرسال HWID مع طلبات الاشتراك";
 "Send device ID (HWID)" = "إرسال معرّف الجهاز (HWID)";
 "Send to" = "إرسال إلى";
-"Sent as" = "يُرسَل بالشكل";
 "Serve stale answers while refreshing" = "تقديم إجابة قديمة أثناء التحديث";
 "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch." = "تقدّمه النواة أثناء الاتصال، للوحات مثل Yacd. يتغيّر سرّه في كل تشغيل.";
 "Server" = "الخادم";
@@ -414,7 +412,6 @@
 "Servers" = "الخوادم";
 "Servers found" = "الخوادم الموجودة";
 "Services" = "الخدمات";
-"Set the ID by hand" = "تعيين المعرّف يدويًا";
 "Settings" = "الإعدادات";
 "Severity" = "الخطورة";
 "Share" = "مشاركة";
@@ -506,7 +503,6 @@
 "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own." = "تستخدمها نواة Xray. أما نواة sing-box فتنزّل مجموعات القواعد المقابلة بنفسها.";
 "Used by the sing-box core. The Xray path uses the plain server list in Settings." = "تستخدمه نواة sing-box. أما مسار Xray فيستخدم قائمة الخوادم البسيطة في الإعدادات.";
 "User-Agent" = "User-Agent";
-"User-Agent (optional)" = "User-Agent (اختياري)";
 "VPN profile" = "ملف VPN";
 "Veil %@ is currently the newest version available." = "Veil %@ هو أحدث إصدار متاح حاليًا.";
 "Veil %@ is now available — you have %@. Would you like to download it now?" = "أصبح Veil %@ متاحًا — لديك %@. هل تريد تنزيله الآن؟";
@@ -559,7 +555,6 @@
 "The subscription changed. Try again." = "تغيّر الاشتراك. حاول مرة أخرى.";
 "Approve in Login Items…" = "السماح في عناصر الدخول…";
 "Could not change the login item." = "تعذّر تغيير عنصر الدخول.";
-"Individual subscription settings take precedence." = "تكون الأولوية لإعدادات كل اشتراك.";
 "Some links or device IDs are stored locally outside Keychain." = "تُحفظ بعض الروابط أو معرّفات الأجهزة محليًا خارج سلسلة المفاتيح.";
 "Local file" = "ملف محلي";
 "This node needs an address and a port between 1 and 65535." = "أدخل عنوان هذه العقدة ومنفذًا من 1 إلى 65535.";
@@ -590,3 +585,8 @@
 "Shows auto-tags, country chips and the Sources tab." = "يعرض الوسوم التلقائية وفلاتر الدول وتبويب المصادر.";
 "Russian sites (Direct)" = "المواقع الروسية (مباشر)";
 "Torrents (Direct)" = "التورنت (مباشر)";
+"Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence." = "يعرّف هذا الجهاز للمزودين الذين يحدّون عدد الأجهزة في الاشتراك. إعداد الاشتراك نفسه له الأولوية.";
+"Enter Manually…" = "إدخال يدوي…";
+"Regenerate…" = "إعادة إنشاء…";
+"Generate a new device ID?" = "إنشاء معرّف جهاز جديد؟";
+"Enter Device ID" = "أدخل معرّف الجهاز";

@@ -227,7 +227,6 @@
 "IPv6 inside tunnel" = "IPv6 в туннеле";
 "IPv6 only" = "Только IPv6";
 "Identification" = "Идентификация";
-"Identifies this device to providers that require it." = "Идентифицирует устройство для провайдеров, которым это требуется.";
 "In use elsewhere" = "Уже используются";
 "Include hidden servers" = "Включая скрытые серверы";
 "Info" = "Инфо";
@@ -406,7 +405,6 @@
 "Send HWID with subscription requests" = "Отправлять HWID с запросами подписки";
 "Send device ID (HWID)" = "Отправлять ID устройства (HWID)";
 "Send to" = "Направить в";
-"Sent as" = "Отправляется как";
 "Serve stale answers while refreshing" = "Отдавать устаревший ответ, пока обновляется";
 "Served by the core while connected, for dashboards like Yacd. Its secret changes on every launch." = "Отдаётся ядром, пока есть подключение, — для панелей вроде Yacd. Его секрет меняется при каждом запуске.";
 "Server" = "Сервер";
@@ -414,7 +412,6 @@
 "Servers" = "Серверы";
 "Servers found" = "Найдено серверов";
 "Services" = "Сервисы";
-"Set the ID by hand" = "Задать ID вручную";
 "Settings" = "Настройки";
 "Severity" = "Важность";
 "Share" = "Поделиться";
@@ -506,7 +503,6 @@
 "Used by the Xray core. The sing-box core downloads the matching rule-sets on its own." = "Используется ядром Xray. Ядро sing-box само скачивает соответствующие rule-set.";
 "Used by the sing-box core. The Xray path uses the plain server list in Settings." = "Используется ядром sing-box. Ядро Xray берёт простой список серверов из настроек.";
 "User-Agent" = "User-Agent";
-"User-Agent (optional)" = "User-Agent (необязательно)";
 "VPN profile" = "VPN-профиль";
 "Veil %@ is currently the newest version available." = "Veil %@ — самая новая доступная версия.";
 "Veil %@ is now available — you have %@. Would you like to download it now?" = "Доступна версия Veil %@, у вас %@. Скачать её сейчас?";
@@ -559,7 +555,6 @@
 "The subscription changed. Try again." = "Подписка изменилась. Попробуйте ещё раз.";
 "Approve in Login Items…" = "Разрешить в объектах входа…";
 "Could not change the login item." = "Не удалось изменить настройки автозапуска.";
-"Individual subscription settings take precedence." = "Настройки отдельной подписки имеют приоритет.";
 "Some links or device IDs are stored locally outside Keychain." = "Некоторые ссылки или ID устройств сохранены на Mac вне Связки ключей.";
 "Local file" = "Локальный файл";
 "This node needs an address and a port between 1 and 65535." = "Укажите адрес сервера и порт от 1 до 65535.";
@@ -590,3 +585,8 @@
 "Shows auto-tags, country chips and the Sources tab." = "Показывает автотеги, фильтры по странам и вкладку «Источники».";
 "Russian sites (Direct)" = "РФ-сайты (напрямую)";
 "Torrents (Direct)" = "Торренты (напрямую)";
+"Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence." = "Сообщает провайдеру идентификатор устройства, если подписка ограничивает число устройств. Настройка самой подписки имеет приоритет.";
+"Enter Manually…" = "Ввести вручную…";
+"Regenerate…" = "Сгенерировать заново…";
+"Generate a new device ID?" = "Создать новый идентификатор устройства?";
+"Enter Device ID" = "Введите идентификатор устройства";

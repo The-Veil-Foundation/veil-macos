@@ -39,6 +39,8 @@ struct SettingsView: View {
     @State private var hwid = DeviceID.hwid
     /// What is typed into the manual field, empty unless it is being edited.
     @State private var hwidDraft = ""
+    @State private var editingHwid = false
+    @State private var confirmRegenerateHwid = false
 
     /// Sections, one per toolbar tab. A single scrolling form of everything is
     /// what made this window taller than the screen in the first place.
@@ -565,75 +567,94 @@ struct SettingsView: View {
         }
 
         Section {
-            Toggle(loc("Send HWID with subscription requests"), isOn: $store.settings.sendHwid)
-                .onChange(of: store.settings.sendHwid) { _, _ in store.save() }
-            Text(loc("Individual subscription settings take precedence."))
-                .font(.caption).foregroundStyle(.secondary)
-            if !store.fileBackedURLs.isEmpty || DeviceID.usesLocalStorage()
-                || store.subscriptions.contains(where: { DeviceID.usesLocalStorage(for: $0.id) }) {
-                Text(loc("Some links or device IDs are stored locally outside Keychain."))
-                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: $store.settings.sendHwid) {
+                HintLabel(loc("Send HWID with subscription requests"),
+                          loc("Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence."))
             }
-            Text(loc("Identifies this device to providers that require it."))
-                .font(.caption).foregroundStyle(.secondary)
+            .onChange(of: store.settings.sendHwid) { _, _ in store.save() }
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("Device ID"))
+            LabeledContent(loc("Device ID")) {
+                HStack(spacing: 8) {
                     // Held in state rather than read from `DeviceID` on every
                     // draw: that is a static store SwiftUI cannot observe, so
                     // a rotated ID used to stay on screen until some unrelated
                     // change happened to redraw the row.
                     Text(verbatim: hwid)
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .font(.body.monospaced())
+                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(hwid, forType: .string)
+                        hwidCopied = true
+                    } label: {
+                        Image(systemName: hwidCopied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(hwidCopied ? loc("Copied") : loc("Copy"))
+                    Menu {
+                        Button(loc("Enter Manually…")) {
+                            hwidDraft = ""
+                            editingHwid = true
+                        }
+                        Divider()
+                        Button(loc("Regenerate…"), role: .destructive) {
+                            confirmRegenerateHwid = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                 }
-                Spacer()
-                Button(hwidCopied ? loc("Copied") : loc("Copy")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(hwid, forType: .string)
-                    hwidCopied = true
-                }
-                .buttonBorderShape(.capsule)
-                .glassButton()
-                Button(loc("Regenerate")) {
+            }
+            .confirmationDialog(loc("Generate a new device ID?"),
+                                isPresented: $confirmRegenerateHwid) {
+                Button(loc("Regenerate"), role: .destructive) {
                     hwid = DeviceID.regenerate()
                     hwidDraft = ""
                     hwidCopied = false
                 }
-                .buttonBorderShape(.capsule)
-                .glassButton()
+                Button(loc("Cancel"), role: .cancel) {}
+            } message: {
+                Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
             }
-            Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
-                .font(.caption).foregroundStyle(.secondary)
-
-            HStack {
-                TextField(loc("Set the ID by hand"), text: $hwidDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.caption.monospaced())
-                    .onSubmit { applyManualHwid() }
+            .alert(loc("Enter Device ID"), isPresented: $editingHwid) {
+                TextField(loc("Device ID"), text: $hwidDraft)
                 Button(loc("Apply")) { applyManualHwid() }
-                    .buttonBorderShape(.capsule)
-                    .glassButton()
-                    .disabled(DeviceID.normalizedManual(hwidDraft) == nil)
+                Button(loc("Cancel"), role: .cancel) { hwidDraft = "" }
+            } message: {
+                Text(loc("Use the ID your provider issued. Stored exactly as typed."))
             }
-            Text(loc("Use the ID your provider issued. Stored exactly as typed."))
-                .font(.caption).foregroundStyle(.secondary)
+
+            if !store.fileBackedURLs.isEmpty || DeviceID.usesLocalStorage()
+                || store.subscriptions.contains(where: { DeviceID.usesLocalStorage(for: $0.id) }) {
+                Label(loc("Some links or device IDs are stored locally outside Keychain."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } header: {
             Text(loc("Device"))
         }
 
         Section {
-            TextField(loc("User-Agent (optional)"),
-                      text: $store.settings.userAgentOverride)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { store.save() }
-                .onChange(of: store.settings.userAgentOverride) { _, _ in store.save() }
-            Text(verbatim: "\(loc("Sent as")): \(DeviceInfo.userAgent(override: store.settings.userAgentOverride))")
-                .font(.caption.monospaced()).foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            Text(loc("Leave empty unless your provider's rules expect a particular client."))
-                .font(.caption).foregroundStyle(.secondary)
+            // Plain field inside the grouped form: label on the left, value on
+            // the right, the default User-Agent as the placeholder — the same
+            // shape as a System Settings row, without a dark box or a second
+            // "Sent as" line repeating what the placeholder already says.
+            TextField(text: $store.settings.userAgentOverride,
+                      prompt: Text(verbatim: DeviceInfo.userAgent(override: ""))) {
+                HintLabel(loc("User-Agent"),
+                          loc("Leave empty unless your provider's rules expect a particular client."))
+            }
+            .multilineTextAlignment(.trailing)
+            .onChange(of: store.settings.userAgentOverride) { _, _ in store.save() }
         } header: {
             Text(loc("Identification"))
         }

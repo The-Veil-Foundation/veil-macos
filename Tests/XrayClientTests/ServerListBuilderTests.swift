@@ -109,7 +109,7 @@ final class ServerListBuilderTests: XCTestCase {
     }
 
     func testWithDerivedTagsOnTheSectionsAlsoHoldWhatTheNamesSay() {
-        let source = source("Panel A", ["NL-01", "DE-01"])
+        let source = source("Panel A", ["NL Premium", "DE-01"])
         var annotations: [UUID: NodeAnnotation] = [:]
         annotations[source.servers[0].id] = NodeAnnotation(tags: ["work"])
 
@@ -118,10 +118,10 @@ final class ServerListBuilderTests: XCTestCase {
         let titles = sections.map(\.title)
 
         XCTAssertTrue(titles.contains("work"), "got \(titles)")
-        XCTAssertTrue(titles.contains("NL"),
-                      "the country read out of the name is a tag like any other")
-        XCTAssertFalse(titles.contains("Other"),
-                       "every node has at least its protocol, so nothing is untagged")
+        XCTAssertTrue(titles.contains("premium"),
+                      "a useful word read out of the name is a tag like any other")
+        XCTAssertTrue(titles.contains("Other"),
+                      "a node with nothing said about it stays reachable")
     }
 
     func testWithNoGroupingEverythingIsOneList() {
