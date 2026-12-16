@@ -58,12 +58,17 @@ final class ServerStore {
         // servers and settings the app writes.
         let dir = AppGroup.supportDirectory
         #else
-        let fm = FileManager.default
-        let base = (try? fm.url(for: .applicationSupportDirectory,
-                                in: .userDomainMask,
-                                appropriateFor: nil,
-                                create: true)) ?? fm.temporaryDirectory
-        let dir = base.appendingPathComponent("XrayClient", isDirectory: true)
+        let dir: URL
+        if let override = ProcessInfo.processInfo.environment["VEIL_DATA_DIR"], !override.isEmpty {
+            dir = URL(fileURLWithPath: override, isDirectory: true)
+        } else {
+            let fm = FileManager.default
+            let base = (try? fm.url(for: .applicationSupportDirectory,
+                                    in: .userDomainMask,
+                                    appropriateFor: nil,
+                                    create: true)) ?? fm.temporaryDirectory
+            dir = base.appendingPathComponent("XrayClient", isDirectory: true)
+        }
         #endif
         // Whether an earlier build already ran here has to be answered before
         // anything is written, because the first save would otherwise make

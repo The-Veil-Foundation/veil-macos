@@ -675,28 +675,51 @@ struct ContentView: View {
                 .frame(maxWidth: 340)
                 .padding(.top, 8)
 
-            VStack(spacing: 6) {
-                Picker("", selection: Binding(
-                    get: { store.settings.experienceMode },
-                    set: { mode in
-                        store.settings.applyExperienceMode(mode)
-                        store.save()
+            HStack(spacing: 10) {
+                ForEach(ExperienceMode.allCases) { mode in
+                    let selected = store.settings.experienceMode == mode
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            store.settings.applyExperienceMode(mode)
+                            store.save()
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: mode == .simple ? "sparkles" : "slider.horizontal.3")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                                Text(loc(mode.title))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 4)
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.45))
+                            }
+                            Text(loc(mode.subtitle))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            selected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.10),
+                                              lineWidth: selected ? 1.2 : 0.5)
+                        )
                     }
-                )) {
-                    ForEach(ExperienceMode.allCases) { mode in
-                        Text(loc(mode.title)).tag(mode)
-                    }
+                    .buttonStyle(.plain)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 240)
-
-                Text(loc(store.settings.experienceMode.subtitle))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 320)
             }
-            .padding(.top, 18)
+            .frame(maxWidth: 380)
+            .padding(.top, 20)
 
             Button { showAddSheet = true } label: {
                 Label(loc("Add Server"), systemImage: "plus")

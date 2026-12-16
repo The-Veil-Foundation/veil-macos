@@ -10,14 +10,14 @@ import XCTest
 /// `IPv6`, `Game` — and reading them costs nothing and stores nothing.
 final class AutoTagTests: XCTestCase {
 
-    func testACountryInTheNameBecomesATag() {
+    func testCountryCodeIsNotDuplicatedAsATag() {
         let tags = AutoTags.tags(for: node("🇳🇱 Amsterdam 01"))
 
-        XCTAssertTrue(tags.contains("NL"), "got \(tags)")
+        XCTAssertFalse(tags.contains("NL"), "got \(tags)")
     }
 
-    func testTheProtocolIsATag() {
-        XCTAssertTrue(AutoTags.tags(for: node("NL-01")).contains("vless"))
+    func testProtocolIsNotDuplicatedAsATag() {
+        XCTAssertFalse(AutoTags.tags(for: node("NL-01")).contains("vless"))
     }
 
     func testANonDefaultTransportIsATag() {
@@ -79,15 +79,15 @@ final class AutoTagTests: XCTestCase {
     // MARK: - Combined with the user's own
 
     func testAManualTagJoinsTheAutomaticOnes() {
-        let node = node("🇳🇱 Amsterdam")
+        let node = node("🇳🇱 Amsterdam Premium")
         let all = AutoTags.all(for: node, annotation: NodeAnnotation(tags: ["work"]), derived: true)
 
         XCTAssertTrue(all.contains("work"))
-        XCTAssertTrue(all.contains("NL"))
+        XCTAssertTrue(all.contains("premium"))
     }
 
     func testAManualTagComesFirst() {
-        let node = node("🇳🇱 Amsterdam")
+        let node = node("🇳🇱 Amsterdam Premium")
         let all = AutoTags.all(for: node, annotation: NodeAnnotation(tags: ["work"]), derived: true)
 
         XCTAssertEqual(all.first, "work",
@@ -95,35 +95,35 @@ final class AutoTagTests: XCTestCase {
     }
 
     func testAManualTagThatRepeatsAnAutomaticOneIsNotShownTwice() {
-        let node = node("🇳🇱 Amsterdam")
-        let all = AutoTags.all(for: node, annotation: NodeAnnotation(tags: ["NL"]), derived: true)
+        let node = node("🇳🇱 Amsterdam Premium")
+        let all = AutoTags.all(for: node, annotation: NodeAnnotation(tags: ["premium"]), derived: true)
 
-        XCTAssertEqual(all.filter { $0 == "NL" }.count, 1)
+        XCTAssertEqual(all.filter { $0 == "premium" }.count, 1)
     }
 
     func testARenamedNodeIsTaggedByItsNewName() {
-        let node = node("🇳🇱 Amsterdam")
+        let node = node("🇳🇱 Amsterdam Premium")
         let all = AutoTags.all(for: node,
-                               annotation: NodeAnnotation(nameOverride: "🇩🇪 Berlin"),
+                               annotation: NodeAnnotation(nameOverride: "🇩🇪 Berlin Gaming"),
                                derived: true)
 
-        XCTAssertTrue(all.contains("DE"), "got \(all)")
-        XCTAssertFalse(all.contains("NL"))
+        XCTAssertTrue(all.contains("gaming"), "got \(all)")
+        XCTAssertFalse(all.contains("premium"))
     }
 
     // MARK: - Where the tags are used
 
     func testTheTagFilterMatchesADerivedTag() {
         var source = ListSource(id: UUID(), name: "Panel")
-        source.servers = [node("🇳🇱 Amsterdam"), node("🇩🇪 Berlin")]
+        source.servers = [node("🇳🇱 Amsterdam Premium"), node("🇩🇪 Berlin")]
         var filter = ListFilter()
-        filter.tags = ["NL"]
+        filter.tags = ["premium"]
 
         let sections = ServerListBuilder.sections(sources: [source], annotations: [:],
                                                   grouping: .subscription, filter: filter,
                                                   autoTags: true)
 
-        XCTAssertEqual(sections.first?.servers.map(\.name), ["🇳🇱 Amsterdam"],
+        XCTAssertEqual(sections.first?.servers.map(\.name), ["🇳🇱 Amsterdam Premium"],
                        "a tag you can see has to be a tag you can filter by")
     }
 
