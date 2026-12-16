@@ -67,23 +67,63 @@ enum LoginItem {
 }
 #endif
 
+/// Shows banners and plays sound even while Veil is the active foreground app.
+private final class ForegroundNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+}
+
 /// Thin wrapper around UNUserNotificationCenter for connection status alerts.
 @MainActor
 enum NotificationManager {
 
+    private static let foregroundDelegate = ForegroundNotificationDelegate()
+
     /// `UNUserNotificationCenter.current()` throws an uncatchable Objective-C
     /// exception when called outside a `.app` bundle (e.g. `swift run`).
-    private static var isAvailable: Bool {
+    static var isAvailable: Bool {
         Bundle.main.bundleIdentifier != nil
     }
 
-    /// Asks the user for permission (no-op if already decided).
-    static func requestAuthorization() {
+    /// Installs the foreground presentation delegate so connect/disconnect
+    /// alerts are not silently dropped while Veil is frontmost.
+    static func installDelegate() {
         guard isAvailable else { return }
+        UNUserNotificationCenter.current().delegate = foregroundDelegate
+    }
+
+    /// Asks the user for permission (no-op if already decided).
+    static func requestAuthorization(completion: (@Sendable () -> Void)? = nil) {
+        guard isAvailable else {
+            completion?()
+            return
+        }
         UNUserNotificationCenter.current().requestAuthorization(
             options: [.alert, .sound]
-        ) { _, _ in }
+        ) { _, _ in
+            completion?()
+        }
     }
+
+    static func authorizationStatus() async -> UNAuthorizationStatus {
+        guard isAvailable else { return .notDetermined }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus
+    }
+
+    #if os(macOS)
+    static func openSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+    #endif
 
     /// Posts a local notification. Silently does nothing if not authorized.
     static func notify(title: String, body: String) {

@@ -104,21 +104,26 @@ struct ServerGroupsEditor: View {
     @ViewBuilder
     private func rows(_ group: Binding<ServerGroup>) -> some View {
         TextField(loc("Name"), text: group.name)
+            .multilineTextAlignment(.trailing)
             .onChange(of: group.wrappedValue.name) { _, _ in onChange() }
 
-        Picker(loc("Picks"), selection: group.kind) {
-            ForEach(ServerGroup.Kind.allCases) { kind in
-                Text(loc(kind.title)).tag(kind)
-            }
+        LabeledContent(loc("Picks")) {
+            GlassSegmentedControl(
+                selection: group.kind,
+                options: ServerGroup.Kind.allCases.map { .init(value: $0, title: loc($0.title)) }
+            )
         }
-        .pickerStyle(.segmented)
         .onChange(of: group.wrappedValue.kind) { _, _ in onChange() }
 
-        Picker(loc("Members"), selection: membershipBinding(group)) {
-            Text(loc("Chosen by hand")).tag(false)
-            Text(loc("Everything that matches")).tag(true)
+        LabeledContent(loc("Members")) {
+            GlassSegmentedControl(
+                selection: membershipBinding(group),
+                options: [
+                    .init(value: false, title: loc("Chosen by hand")),
+                    .init(value: true, title: loc("Everything that matches"))
+                ]
+            )
         }
-        .pickerStyle(.segmented)
 
         if let query = group.wrappedValue.query {
             queryRows(group, query)
@@ -136,15 +141,6 @@ struct ServerGroupsEditor: View {
                 }
             }
             .onChange(of: group.wrappedValue.selectedID) { _, _ in onChange() }
-        }
-
-        if group.wrappedValue.kind == .urltest {
-            TextField(loc("Test URL"), text: group.testURL)
-                .onChange(of: group.wrappedValue.testURL) { _, _ in onChange() }
-            TextField(loc("Every"), text: group.interval, prompt: Text(verbatim: "3m"))
-                .onChange(of: group.wrappedValue.interval) { _, _ in onChange() }
-            TextField(loc("Tolerance, ms"), value: group.tolerance, format: .number)
-                .onChange(of: group.wrappedValue.tolerance) { _, _ in onChange() }
         }
     }
 
@@ -213,6 +209,7 @@ struct ServerGroupsEditor: View {
 
         TextField(loc("Name contains"), text: bound.nameContains,
                   prompt: Text(loc("Any")))
+            .multilineTextAlignment(.trailing)
 
         Toggle(loc("Include hidden servers"),
                isOn: Binding(get: { !bound.wrappedValue.excludeHidden },

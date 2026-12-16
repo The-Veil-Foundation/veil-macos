@@ -675,6 +675,52 @@ struct ContentView: View {
                 .frame(maxWidth: 340)
                 .padding(.top, 8)
 
+            HStack(spacing: 10) {
+                ForEach(ExperienceMode.allCases) { mode in
+                    let selected = store.settings.experienceMode == mode
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            store.settings.applyExperienceMode(mode)
+                            store.save()
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: mode == .simple ? "sparkles" : "slider.horizontal.3")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                                Text(loc(mode.title))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 4)
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.45))
+                            }
+                            Text(loc(mode.subtitle))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            selected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.10),
+                                              lineWidth: selected ? 1.2 : 0.5)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: 380)
+            .padding(.top, 20)
+
             Button { showAddSheet = true } label: {
                 Label(loc("Add Server"), systemImage: "plus")
                     .font(.headline)
@@ -1100,13 +1146,22 @@ private struct ConnectionHeader: View {
 
     private var modePicker: some View {
         @Bindable var conn = connection
-        return ModeGlassSwitch(
-            mode: $conn.mode,
-            isDisabled: connection.isConnected || connection.state == .connecting
-        ) { newMode in
-            store.settings.mode = newMode
-            store.save()
-        }
+        return GlassSegmentedControl(
+            selection: Binding(
+                get: { conn.mode },
+                set: { newMode in
+                    guard newMode != conn.mode else { return }
+                    conn.mode = newMode
+                    store.settings.mode = newMode
+                    store.save()
+                }
+            ),
+            options: [
+                .init(value: .systemProxy, title: "Proxy"),
+                .init(value: .tun, title: "TUN"),
+            ]
+        )
+        .disabled(connection.isConnected || connection.state == .connecting)
         .help(connection.mode.subtitle)
     }
 
@@ -1973,105 +2028,6 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(token)
             }
         }
-    }
-}
-
-// MARK: - Draggable Liquid Glass mode switch (Proxy / TUN)
-
-/// A two-position switch styled with Liquid Glass. The glass thumb can be
-/// tapped on either side or grabbed and dragged across to flip between System
-/// Proxy and TUN. Falls back to a plain segmented look on pre-macOS 26.
-private struct ModeGlassSwitch: View {
-    @Environment(\.isAMOLED) private var isAMOLED
-    @Binding var mode: TunnelMode
-    var isDisabled: Bool
-    var onChange: (TunnelMode) -> Void
-
-    /// Live horizontal offset of the thumb while dragging (nil = snapped).
-    @State private var dragX: CGFloat? = nil
-
-    private let labels: [(TunnelMode, String)] = [
-        (.systemProxy, "Proxy"), (.tun, "TUN"),
-    ]
-    private let height: CGFloat = 32
-    private let segWidth: CGFloat = 66
-    private let thumbInset: CGFloat = 3
-
-    private var trackWidth: CGFloat { segWidth * 2 }
-    private var thumbWidth: CGFloat { segWidth - 2 * thumbInset }
-    private var selectedIndex: Int { mode == .systemProxy ? 0 : 1 }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            // Track.
-            Capsule(style: .continuous)
-                .fill(Color.primary.opacity(0.08))
-
-            // Sliding glass thumb.
-            thumb
-                .frame(width: thumbWidth, height: height - 2 * thumbInset)
-                .offset(x: thumbOffset)
-
-            // Labels on top.
-            HStack(spacing: 0) {
-                ForEach(Array(labels.enumerated()), id: \.offset) { idx, item in
-                    Text(item.1)
-                        .font(.system(size: 12, weight: idx == selectedIndex ? .semibold : .regular))
-                        .foregroundStyle(idx == selectedIndex ? Color.primary : .secondary)
-                        .frame(width: segWidth, height: height)
-                        .contentShape(Rectangle())
-                        .onTapGesture { select(labels[idx].0) }
-                }
-            }
-        }
-        .frame(width: trackWidth, height: height)
-        .clipShape(Capsule(style: .continuous))
-        .animation(dragX == nil ? .spring(response: 0.28, dampingFraction: 0.78) : nil,
-                   value: thumbOffset)
-        .opacity(isDisabled ? 0.5 : 1)
-        .allowsHitTesting(!isDisabled)
-        .gesture(
-            DragGesture(minimumDistance: 4)
-                .onChanged { v in
-                    // Centre the thumb under the finger, clamped to the track.
-                    let leadingEdge = v.location.x - thumbWidth / 2
-                    dragX = min(max(leadingEdge, thumbInset), trackWidth - thumbWidth - thumbInset)
-                }
-                .onEnded { v in
-                    let target: TunnelMode = v.location.x > trackWidth / 2 ? .tun : .systemProxy
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-                        dragX = nil
-                        select(target)
-                    }
-                }
-        )
-    }
-
-    /// Where the thumb sits: follows the finger mid-drag, else snaps to segment.
-    private var thumbOffset: CGFloat {
-        if let dragX { return dragX }
-        return CGFloat(selectedIndex) * segWidth + thumbInset
-    }
-
-    @ViewBuilder
-    private var thumb: some View {
-        if #available(macOS 26.0, *) {
-            Capsule(style: .continuous)
-                .fill(.clear)
-                .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
-        } else {
-            Capsule(style: .continuous)
-                .fill(isAMOLED ? Color.white.opacity(0.14) : Color(nsColor: .controlBackgroundColor))
-                .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-        }
-    }
-
-    private func select(_ newMode: TunnelMode) {
-        guard newMode != mode else { return }
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-            mode = newMode
-        }
-        onChange(newMode)
     }
 }
 

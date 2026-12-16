@@ -87,16 +87,22 @@ enum VeilCoreProfileBuilder {
                 entry["outboundTag"] = ensureServer(server)
             case .group(let id):
                 guard let group = groupByID[id] else { continue }
-                let tags = group.memberIDs.compactMap { serverByID[$0] }.map(ensureServer)
-                guard let first = tags.first else { continue }
-                if tags.count == 1 {
-                    entry["outboundTag"] = first
+                let members = group.memberIDs.compactMap { serverByID[$0] }
+                guard let first = members.first else { continue }
+                if group.kind == .selector {
+                    let picked = members.first { $0.id == group.selectedID } ?? first
+                    entry["outboundTag"] = ensureServer(picked)
                 } else {
-                    if addedBalancers.insert(group.tag).inserted {
-                        plan.balancers.append(["tag": group.tag, "selector": tags,
-                                               "strategy": ["type": settings.balancerStrategy.rawValue]])
+                    let tags = members.map(ensureServer)
+                    if tags.count == 1 {
+                        entry["outboundTag"] = tags[0]
+                    } else {
+                        if addedBalancers.insert(group.tag).inserted {
+                            plan.balancers.append(["tag": group.tag, "selector": tags,
+                                                   "strategy": ["type": settings.balancerStrategy.rawValue]])
+                        }
+                        entry["balancerTag"] = group.tag
                     }
-                    entry["balancerTag"] = group.tag
                 }
             default:
                 entry["outboundTag"] = rule.target.tag
@@ -256,6 +262,21 @@ enum VeilCoreProfileBuilder {
             let tag = ProfileTags.server(candidate.id)
             if plan.outbounds.isEmpty {
                 profiles[tag] = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy)
+            } else if candidate.isBalancer {
+                var base = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy)
+                var outbounds = (base["outbounds"] as? [[String: Any]]) ?? []
+                let existingTags = Set(outbounds.compactMap { $0["tag"] as? String })
+                outbounds.append(contentsOf: plan.outbounds.filter {
+                    guard let t = $0["tag"] as? String else { return true }
+                    return !existingTags.contains(t)
+                })
+                base["outbounds"] = outbounds
+                var routing = (base["routing"] as? [String: Any]) ?? [:]
+                var balancers = (routing["balancers"] as? [[String: Any]]) ?? []
+                balancers.append(contentsOf: plan.balancers)
+                routing["balancers"] = balancers
+                base["routing"] = routing
+                profiles[tag] = base
             } else {
                 let outbounds = [outboundObject(for: candidate, tag: "proxy")] + plan.outbounds
                     + [["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]]
@@ -296,12 +317,15 @@ enum VeilCoreProfileBuilder {
             }
         }
 
+        let ipv4Only = settings.dns.enabled && settings.dns.strategy == "ipv4_only"
+        let mtu = min(max(settings.tunnelMTU, 1280), 1500)
+
         let options: [String: Any] = [
             "routingMode": "custom",
             "routingRules": plan.rules,
             "dns": dnsServers,
             "fakeDns": fakeDns,
-            "ipv4Only": false,
+            "ipv4Only": ipv4Only,
             "debugLog": settings.logLevel == .debug
         ]
 
@@ -311,8 +335,8 @@ enum VeilCoreProfileBuilder {
             "http_port": ports.http,
             "tun": [
                 "enabled": includeTun,
-                "mtu": 1500,
-                "ipv4_only": false
+                "mtu": mtu,
+                "ipv4_only": ipv4Only
             ],
             "active": activeTag,
             "profiles": profiles,

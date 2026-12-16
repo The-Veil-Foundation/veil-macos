@@ -1,5 +1,6 @@
 import SwiftUI
 import ServiceManagement
+import UserNotifications
 import AppKit
 
 /// App settings: tunnel mode, appearance, updates, routing, ports, privacy.
@@ -13,6 +14,7 @@ struct SettingsView: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(UpdateChecker.self) private var updater
     @Environment(PingTester.self) private var pinger
+    @Environment(ControlServer.self) private var control
     @Environment(Loc.self) private var loc
     @Environment(\.openWindow) private var openWindow
 
@@ -28,6 +30,8 @@ struct SettingsView: View {
     @State private var collectingDiagnostics = false
     @State private var loginStatus = LoginItem.status
     @State private var loginFailed = false
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var confirmResetSettings = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var hwidCopied = false
     /// The identifier on screen. `DeviceID` is a static store SwiftUI cannot
@@ -35,6 +39,8 @@ struct SettingsView: View {
     @State private var hwid = DeviceID.hwid
     /// What is typed into the manual field, empty unless it is being edited.
     @State private var hwidDraft = ""
+    @State private var editingHwid = false
+    @State private var confirmRegenerateHwid = false
 
     /// Sections, one per toolbar tab. A single scrolling form of everything is
     /// what made this window taller than the screen in the first place.
@@ -103,7 +109,7 @@ struct SettingsView: View {
                 }
             }
             .amoledScrollBackground()
-            .navigationSplitViewColumnWidth(184)
+            .navigationSplitViewColumnWidth(200)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
@@ -134,9 +140,22 @@ struct SettingsView: View {
             store.requestedSettingsPane = nil
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { refreshLoginStatus() }
+            if phase == .active {
+                refreshLoginStatus()
+                Task { notificationStatus = await NotificationManager.authorizationStatus() }
+            }
         }
-        .task { await refreshHelperStatus() }
+        .task {
+            await refreshHelperStatus()
+            notificationStatus = await NotificationManager.authorizationStatus()
+        }
+        .confirmationDialog(loc("Reset all settings to defaults?"),
+                            isPresented: $confirmResetSettings) {
+            Button(loc("Reset settings"), role: .destructive) { resetSettings() }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: {
+            Text(loc("Your subscriptions and servers will be kept."))
+        }
     }
 
     private func row(_ item: Pane) -> some View {
@@ -179,17 +198,21 @@ struct SettingsView: View {
         @Bindable var updater = updater
 
         Section(loc("Appearance")) {
-            Picker(loc("Theme"), selection: Binding(
-                get: { store.settings.appearance },
-                set: { newValue in
-                    guard newValue != store.settings.appearance else { return }
-                    WindowCrossfade.run(duration: 0.28) {
-                        store.settings.appearance = newValue
-                    }
-                    Task { @MainActor in store.save() }
-                }
-            )) {
-                ForEach(AppAppearance.allCases) { a in Text(loc(a.title)).tag(a) }
+            LabeledContent(loc("Theme")) {
+                GlassSegmentedControl(
+                    selection: Binding(
+                        get: { store.settings.appearance },
+                        set: { newValue in
+                            guard newValue != store.settings.appearance else { return }
+                            WindowCrossfade.dissolve {
+                                newValue.applyToApp()
+                                store.settings.appearance = newValue
+                            }
+                            Task { @MainActor in store.save() }
+                        }
+                    ),
+                    options: AppAppearance.allCases.map { .init(value: $0, title: loc($0.title)) }
+                )
             }
 
             Picker(loc("Language"), selection: Binding(
@@ -210,6 +233,21 @@ struct SettingsView: View {
         }
 
         Section(loc("Server list")) {
+            LabeledContent(loc("Interface")) {
+                GlassSegmentedControl(
+                    selection: Binding(
+                        get: { store.settings.experienceMode },
+                        set: { mode in
+                            store.settings.applyExperienceMode(mode)
+                            store.save()
+                        }
+                    ),
+                    options: ExperienceMode.allCases.map { .init(value: $0, title: loc($0.title)) }
+                )
+            }
+            Text(loc(store.settings.experienceMode.subtitle))
+                .font(.caption).foregroundStyle(.secondary)
+
             Toggle(isOn: $store.settings.autoTags) {
                 HintLabel(loc("Tag servers from their names"), loc("Reads the country, the protocol and words a provider uses — Premium, Trial, Game — out of each node's name and shows them as tags beside the ones you attach yourself. They also filter and group. Off by default, because they are guesses about someone else's naming."))
             }
@@ -244,6 +282,7 @@ struct SettingsView: View {
             if store.settings.pingMode.usesProxy {
                 TextField(loc("Test URL"), text: $store.settings.pingURL,
                           prompt: Text(verbatim: PingMode.defaultURL))
+                    .multilineTextAlignment(.trailing)
                     .onSubmit {
                         pinger.probeURL = store.settings.effectivePingURL
                         store.save()
@@ -258,8 +297,11 @@ struct SettingsView: View {
         Section(loc("Window")) {
             Toggle(store.settings.showMenuBarIcon ? loc("Close button hides to menu bar")
                                                 : loc("Keep running after closing the window"),
-                   isOn: $store.settings.closeToTray)
-                .onChange(of: store.settings.closeToTray) { _, _ in store.save() }
+                   isOn: Binding(
+                       get: { store.settings.closeToTray || store.settings.hideDockIcon },
+                       set: { store.settings.closeToTray = $0; store.save() }
+                   ))
+                .disabled(store.settings.hideDockIcon)
             Toggle(isOn: $store.settings.showMenuBarIcon) {
                 HintLabel(loc("Show the menu bar icon"), loc("Required when the Dock icon is hidden."))
             }
@@ -290,15 +332,34 @@ struct SettingsView: View {
             Toggle(loc("Notify on connect / disconnect"), isOn: $store.settings.notifyOnConnect)
                 .onChange(of: store.settings.notifyOnConnect) { _, on in
                     connection.notifyOnConnect = on
-                    if on { NotificationManager.requestAuthorization() }
+                    if on {
+                        NotificationManager.requestAuthorization {
+                            Task { @MainActor in
+                                notificationStatus = await NotificationManager.authorizationStatus()
+                            }
+                        }
+                    }
                     store.save()
                 }
+            if store.settings.notifyOnConnect && notificationStatus == .denied {
+                HStack {
+                    Text(loc("Notifications are blocked in System Settings."))
+                        .font(.caption).foregroundStyle(.orange)
+                    Spacer()
+                    Button(loc("Open Notification Settings…")) {
+                        NotificationManager.openSettings()
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .controlSize(.small)
+                }
+            }
             Picker(selection: $store.settings.balancerStrategy) {
                 ForEach(BalancerStrategy.allCases) { strategy in
                     Text(loc(strategy.label)).tag(strategy)
                 }
             } label: {
-                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect."))
+                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. Applies on the next connect."))
             }
             .onChange(of: store.settings.balancerStrategy) { _, _ in store.save() }
         }
@@ -368,12 +429,15 @@ struct SettingsView: View {
         @Bindable var store = store
 
         Section(loc("Mode")) {
-            Picker(selection: $store.settings.mode) {
-                ForEach(TunnelMode.allCases) { m in Text(loc(m.title)).tag(m) }
+            LabeledContent {
+                GlassSegmentedControl(
+                    selection: $store.settings.mode,
+                    options: TunnelMode.allCases.map { .init(value: $0, title: loc($0.title)) }
+                )
+                .disabled(connection.modeLocked)
             } label: {
                 HintLabel(loc("Mode"), loc("System Proxy points macOS at Veil's local ports, so only apps that read the system proxy are routed — Telegram, the terminal and anything over UDP are not. TUN takes over a network interface instead, and everything on this Mac goes through it."))
             }
-            .disabled(connection.modeLocked)
             .onChange(of: store.settings.mode) { _, m in
                 connection.mode = m; store.save()
             }
@@ -442,6 +506,24 @@ struct SettingsView: View {
             } label: {
                 HintLabel(loc("HTTP port"), loc("The port proxy-aware apps are pointed at in System Proxy mode."))
             }
+            if let portError {
+                Text(portError)
+                    .font(.caption).foregroundStyle(.red)
+            } else if connection.isConnected {
+                Text(loc("Port changes apply on the next connect."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            LabeledContent {
+                TextField("", value: $store.settings.tunnelMTU, format: .number.grouping(.never))
+                    .frame(width: 80).multilineTextAlignment(.trailing)
+                    .onSubmit {
+                        let clamped = min(max(store.settings.tunnelMTU, 1280), 1500)
+                        if clamped != store.settings.tunnelMTU { store.settings.tunnelMTU = clamped }
+                        store.save()
+                    }
+            } label: {
+                HintLabel(loc("TUN MTU"), loc("Packet size for the virtual network interface (1280–1500). Lower it if some sites stall on mobile hotspots or restricted networks."))
+            }
             Picker(selection: $store.settings.logLevel) {
                 ForEach(LogLevel.allCases) { l in Text(loc(l.title)).tag(l) }
             } label: {
@@ -452,10 +534,17 @@ struct SettingsView: View {
             }
         }
         .onChange(of: store.settings.socksPort) { _, p in
-            connection.ports.socks = p; store.save()
+            if Self.isValidPort(p) && p != store.settings.httpPort {
+                connection.ports.socks = p; store.save()
+            }
         }
         .onChange(of: store.settings.httpPort) { _, p in
-            connection.ports.http = p; store.save()
+            if Self.isValidPort(p) && p != store.settings.socksPort {
+                connection.ports.http = p; store.save()
+            }
+        }
+        .onChange(of: store.settings.tunnelMTU) { _, mtu in
+            if (1280...1500).contains(mtu) { store.save() }
         }
     }
 
@@ -475,85 +564,107 @@ struct SettingsView: View {
             // Hidden rather than disabled: with the toggle off the interval
             // governs nothing, and a greyed row still reads as a setting.
             if store.settings.autoUpdateSubscriptions {
-                Picker(loc("Check every"), selection: $store.settings.autoUpdateIntervalHours) {
-                    ForEach(AppSettings.autoUpdateIntervalChoices(
-                        including: store.settings.autoUpdateIntervalHours), id: \.self) { hours in
-                        Text(verbatim: "\(hours) \(loc("h"))").tag(hours)
-                    }
+                LabeledContent(loc("Check every")) {
+                    GlassSegmentedControl(
+                        selection: $store.settings.autoUpdateIntervalHours,
+                        options: AppSettings.autoUpdateIntervalChoices(
+                            including: store.settings.autoUpdateIntervalHours
+                        ).map { .init(value: $0, title: intervalLabel($0)) }
+                    )
                 }
                 .onChange(of: store.settings.autoUpdateIntervalHours) { _, _ in store.save() }
             }
         }
 
         Section {
-            Toggle(loc("Send HWID with subscription requests"), isOn: $store.settings.sendHwid)
-                .onChange(of: store.settings.sendHwid) { _, _ in store.save() }
-            Text(loc("Individual subscription settings take precedence."))
-                .font(.caption).foregroundStyle(.secondary)
-            if !store.fileBackedURLs.isEmpty || DeviceID.usesLocalStorage()
-                || store.subscriptions.contains(where: { DeviceID.usesLocalStorage(for: $0.id) }) {
-                Text(loc("Some links or device IDs are stored locally outside Keychain."))
-                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: $store.settings.sendHwid) {
+                HintLabel(loc("Send HWID with subscription requests"),
+                          loc("Identifies this device to providers that limit how many devices a subscription may use. A subscription's own setting takes precedence."))
             }
-            Text(loc("Identifies this device to providers that require it."))
-                .font(.caption).foregroundStyle(.secondary)
+            .onChange(of: store.settings.sendHwid) { _, _ in store.save() }
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("Device ID"))
+            LabeledContent(loc("Device ID")) {
+                HStack(spacing: 8) {
                     // Held in state rather than read from `DeviceID` on every
                     // draw: that is a static store SwiftUI cannot observe, so
                     // a rotated ID used to stay on screen until some unrelated
                     // change happened to redraw the row.
                     Text(verbatim: hwid)
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .font(.body.monospaced())
+                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(hwid, forType: .string)
+                        hwidCopied = true
+                    } label: {
+                        Image(systemName: hwidCopied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(hwidCopied ? loc("Copied") : loc("Copy"))
+                    Menu {
+                        Button(loc("Enter Manually…")) {
+                            hwidDraft = ""
+                            editingHwid = true
+                        }
+                        Divider()
+                        Button(loc("Regenerate…"), role: .destructive) {
+                            confirmRegenerateHwid = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                 }
-                Spacer()
-                Button(hwidCopied ? loc("Copied") : loc("Copy")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(hwid, forType: .string)
-                    hwidCopied = true
-                }
-                .buttonBorderShape(.capsule)
-                .glassButton()
-                Button(loc("Regenerate")) {
+            }
+            .confirmationDialog(loc("Generate a new device ID?"),
+                                isPresented: $confirmRegenerateHwid) {
+                Button(loc("Regenerate"), role: .destructive) {
                     hwid = DeviceID.regenerate()
                     hwidDraft = ""
                     hwidCopied = false
                 }
-                .buttonBorderShape(.capsule)
-                .glassButton()
+                Button(loc("Cancel"), role: .cancel) {}
+            } message: {
+                Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
             }
-            Text(loc("A new ID looks like a new device to your provider and may use up a device slot."))
-                .font(.caption).foregroundStyle(.secondary)
-
-            HStack {
-                TextField(loc("Set the ID by hand"), text: $hwidDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.caption.monospaced())
-                    .onSubmit { applyManualHwid() }
+            .alert(loc("Enter Device ID"), isPresented: $editingHwid) {
+                TextField(loc("Device ID"), text: $hwidDraft)
                 Button(loc("Apply")) { applyManualHwid() }
-                    .buttonBorderShape(.capsule)
-                    .glassButton()
-                    .disabled(DeviceID.normalizedManual(hwidDraft) == nil)
+                Button(loc("Cancel"), role: .cancel) { hwidDraft = "" }
+            } message: {
+                Text(loc("Use the ID your provider issued. Stored exactly as typed."))
             }
-            Text(loc("Use the ID your provider issued. Stored exactly as typed."))
-                .font(.caption).foregroundStyle(.secondary)
+
+            if !store.fileBackedURLs.isEmpty || DeviceID.usesLocalStorage()
+                || store.subscriptions.contains(where: { DeviceID.usesLocalStorage(for: $0.id) }) {
+                Label(loc("Some links or device IDs are stored locally outside Keychain."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } header: {
             Text(loc("Device"))
         }
 
         Section {
-            TextField(loc("User-Agent (optional)"),
-                      text: $store.settings.userAgentOverride)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { store.save() }
-            Text(verbatim: "\(loc("Sent as")): \(DeviceInfo.userAgent(override: store.settings.userAgentOverride))")
-                .font(.caption.monospaced()).foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            Text(loc("Leave empty unless your provider's rules expect a particular client."))
-                .font(.caption).foregroundStyle(.secondary)
+            // Plain field inside the grouped form: label on the left, value on
+            // the right, the default User-Agent as the placeholder — the same
+            // shape as a System Settings row, without a dark box or a second
+            // "Sent as" line repeating what the placeholder already says.
+            TextField(text: $store.settings.userAgentOverride,
+                      prompt: Text(verbatim: DeviceInfo.userAgent(override: ""))) {
+                HintLabel(loc("User-Agent"),
+                          loc("Leave empty unless your provider's rules expect a particular client."))
+            }
+            .multilineTextAlignment(.trailing)
+            .onChange(of: store.settings.userAgentOverride) { _, _ in store.save() }
         } header: {
             Text(loc("Identification"))
         }
@@ -594,9 +705,78 @@ struct SettingsView: View {
         } header: {
             Text(loc("Privacy"))
         }
+
+        Section {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("Data folder"))
+                    Text(loc("Contains settings, subscriptions and local caches."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(loc("Open")) {
+                    NSWorkspace.shared.open(store.dataDirectoryURL)
+                }
+                .buttonBorderShape(.capsule)
+                .glassButton()
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("Reset settings"))
+                    Text(loc("Restores default preferences without deleting subscriptions or servers."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(loc("Reset…")) {
+                    confirmResetSettings = true
+                }
+                .buttonBorderShape(.capsule)
+                .glassButton()
+                .tint(.red)
+            }
+        } header: {
+            Text(loc("Maintenance"))
+        }
     }
 
     // MARK: - Helper plumbing
+
+    private static func isValidPort(_ port: Int) -> Bool {
+        (1024...65535).contains(port)
+    }
+
+    private var portError: String? {
+        let s = store.settings.socksPort
+        let h = store.settings.httpPort
+        if !Self.isValidPort(s) || !Self.isValidPort(h) {
+            return loc("Ports must be between 1024 and 65535.")
+        }
+        if s == h {
+            return loc("SOCKS and HTTP ports must be different.")
+        }
+        return nil
+    }
+
+    private func resetSettings() {
+        store.resetSettings()
+        store.settings.appearance.applyToApp()
+        WindowCrossfade.run(duration: 0.22) {
+            loc.language = store.settings.language
+        }
+        DockIcon.setHidden(store.settings.hideDockIcon)
+        pinger.mode = store.settings.pingMode
+        pinger.probeURL = store.settings.effectivePingURL
+        connection.applyStore(store)
+        control.sync(settings: store.settings, store: store, connection: connection)
+    }
+
+    private func intervalLabel(_ hours: Int) -> String {
+        if hours >= 24 && hours % 24 == 0 {
+            return "\(hours / 24) \(loc("d"))"
+        }
+        return "\(hours) \(loc("h"))"
+    }
 
     /// Adopts whatever is in the manual field, then clears it. A blank field
     /// is not an identifier, so the button is disabled and this does nothing.

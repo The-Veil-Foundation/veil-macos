@@ -61,12 +61,8 @@ enum AutoTags {
         var result: [String] = []
         let display = name ?? server.name
 
-        if let country = NodeFacets.country(in: display, proto: server.proto) {
-            result.append(country)
-        }
-        if server.hasProbeTarget { result.append(server.proto.rawValue) }
-        // A tag every node carries separates nothing, and plain TCP is the
-        // default for most of them.
+        // Protocol is already displayed beside each server and countries have
+        // their own dedicated chips/filter, so omit both from derived tags.
         if server.network != .tcp {
             result.append(server.network.rawValue)
         }

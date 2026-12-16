@@ -198,10 +198,44 @@ struct RoutingSheet: View {
 
     // MARK: - 2. Custom rules card
 
-    private var unhonouredTargets: Bool {
-        store.settings.mode == .tun
-            && !store.settings.useNativeTun
-            && RoutingRule.needsProfile(store.settings.customRules)
+    private var quickRulePresetsBar: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(QuickRulePreset.all) { preset in
+                let active = store.settings.customRules.contains { $0.name == preset.ruleName }
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        if active {
+                            store.settings.customRules.removeAll { $0.name == preset.ruleName }
+                        } else {
+                            store.settings.customRules.append(preset.makeRule())
+                        }
+                        store.save()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: active ? "checkmark" : "plus")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(preset.localized ? loc(preset.label) : preset.label)
+                            .font(.caption)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.055),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(active ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.10),
+                                          lineWidth: 0.5)
+                    )
+                    .foregroundStyle(active ? Color.accentColor : Color.primary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private var customRulesCard: some View {
@@ -252,21 +286,12 @@ struct RoutingSheet: View {
                 .frame(height: 0.5)
                 .padding(.horizontal, 12)
 
-            if unhonouredTargets {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(loc("These rules need sing-box's own tunnel. With it off, TUN mode has a single proxy outbound, so a rule naming a server or a group sends its traffic through the default one instead."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
-                .background(Color.orange.opacity(0.10),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            quickRulePresetsBar
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.06))
+                .frame(height: 0.5)
                 .padding(.horizontal, 12)
-                .padding(.top, 10)
-            }
 
             if store.settings.customRules.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -285,7 +310,7 @@ struct RoutingSheet: View {
                             rule: $rule,
                             servers: store.allServers,
                             groups: store.allGroups,
-                            targetUnreachable: unhonouredTargets && rule.target.needsProfile,
+                            targetUnreachable: false,
                             isDropTargeted: dropTargetRuleID == rule.id,
                             onToggle: { store.save() },
                             onEdit: {
@@ -558,10 +583,30 @@ struct RoutingSheet: View {
 
                 if store.settings.geoSource == .custom {
                     TextField("geoip.dat URL", text: $store.settings.customGeoipURL)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
+                        .font(.system(.caption, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.primary.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        )
                         .onChange(of: store.settings.customGeoipURL) { _, _ in store.save() }
                     TextField("geosite.dat URL", text: $store.settings.customGeositeURL)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
+                        .font(.system(.caption, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.primary.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        )
                         .onChange(of: store.settings.customGeositeURL) { _, _ in store.save() }
                 }
 
@@ -897,36 +942,44 @@ private struct RuleEditorSheet: View {
                             HStack(spacing: 8) {
                                 Text(loc("Port")).font(.caption).foregroundStyle(.secondary)
                                 TextField("443, 1000-2000", text: $rule.port)
-                                    .textFieldStyle(.roundedBorder)
-                                Picker(loc("Network"), selection: $rule.network) {
-                                    Text(loc("Any")).tag("")
-                                    Text("TCP").tag("tcp")
-                                    Text("UDP").tag("udp")
-                                }
-                                .fixedSize()
+                                    .textFieldStyle(.plain)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                                    .background(Color.primary.opacity(0.045),
+                                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                            .allowsHitTesting(false)
+                                    )
+                                GlassSegmentedControl(
+                                    selection: $rule.network,
+                                    options: [
+                                        .init(value: "", title: loc("Any")),
+                                        .init(value: "tcp", title: "TCP"),
+                                        .init(value: "udp", title: "UDP")
+                                    ],
+                                    compact: true
+                                )
                             }
-                            HStack {
-                                Picker(loc("Addresses are"), selection: $rule.direction) {
-                                    ForEach(RuleDirection.allCases) { d in
-                                        Text(loc(d.title)).tag(d)
-                                    }
-                                }
-                                .fixedSize()
+                            HStack(spacing: 8) {
+                                Text(loc("Port direction")).font(.caption).foregroundStyle(.secondary)
+                                GlassSegmentedControl(
+                                    selection: $rule.direction,
+                                    options: RuleDirection.allCases.map { .init(value: $0, title: loc($0.title)) },
+                                    compact: true
+                                )
                                 Spacer()
-                                Toggle(loc("Invert"), isOn: $rule.invert)
-                                    .toggleStyle(.checkbox)
+                            }
+                            if rule.direction == .source && !rule.ips.isEmpty {
+                                Text(loc("Source direction only applies to ports, not IP addresses."))
+                                    .font(.caption2).foregroundStyle(.orange)
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(loc("Protocols (sniffed)")).font(.caption).foregroundStyle(.secondary)
                                 TokenChips(values: $rule.protocols,
                                            placeholder: "tls, quic, bittorrent, dns",
-                                           monospaced: true,
-                                           onChange: {})
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(loc("Executable paths")).font(.caption).foregroundStyle(.secondary)
-                                TokenChips(values: $rule.processPaths,
-                                           placeholder: "/Applications/Foo.app/Contents/MacOS/Foo",
                                            monospaced: true,
                                            onChange: {})
                             }
@@ -1013,6 +1066,94 @@ struct RuleTemplate: Identifiable, Sendable {
         RuleTemplate(title: "LAN direct") {
             RoutingRule(name: "LAN direct", target: .direct,
                         ips: RoutingPreset.privateCIDRs)
+        }
+    ]
+}
+
+/// One-click service presets shown directly above the custom rules list so
+/// everyday users can split popular services without hand-typing domains.
+struct QuickRulePreset: Identifiable, Sendable {
+    var id: String { ruleName }
+    let label: String
+    let ruleName: String
+    let localized: Bool
+    let makeRule: @Sendable () -> RoutingRule
+
+    static let all: [QuickRulePreset] = [
+        QuickRulePreset(label: "OpenAI + Claude + Gemini", ruleName: "AI (OpenAI, Claude, Gemini)", localized: false) {
+            RoutingRule(
+                name: "AI (OpenAI, Claude, Gemini)",
+                target: .proxy,
+                domains: [
+                    "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com",
+                    "anthropic.com", "claude.ai", "claudeusercontent.com",
+                    "gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com"
+                ]
+            )
+        },
+        QuickRulePreset(label: "YouTube", ruleName: "YouTube", localized: false) {
+            RoutingRule(
+                name: "YouTube",
+                target: .proxy,
+                domains: ["youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com"]
+            )
+        },
+        QuickRulePreset(label: "Discord", ruleName: "Discord", localized: false) {
+            RoutingRule(
+                name: "Discord",
+                target: .proxy,
+                domains: ["discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media"]
+            )
+        },
+        QuickRulePreset(label: "Instagram", ruleName: "Instagram", localized: false) {
+            RoutingRule(
+                name: "Instagram",
+                target: .proxy,
+                domains: ["instagram.com", "cdninstagram.com"]
+            )
+        },
+        QuickRulePreset(label: "Twitch", ruleName: "Twitch", localized: false) {
+            RoutingRule(
+                name: "Twitch",
+                target: .proxy,
+                domains: ["twitch.tv", "ttvnw.net", "jtvnw.net"]
+            )
+        },
+        QuickRulePreset(label: "Telegram", ruleName: "Telegram", localized: false) {
+            RoutingRule(
+                name: "Telegram",
+                target: .proxy,
+                domains: ["telegram.org", "t.me", "tdesktop.com"],
+                ips: [
+                    "91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22",
+                    "91.108.16.0/22", "91.108.20.0/22", "91.108.56.0/22",
+                    "149.154.160.0/20"
+                ]
+            )
+        },
+        QuickRulePreset(label: "X / Twitter", ruleName: "X / Twitter", localized: false) {
+            RoutingRule(
+                name: "X / Twitter",
+                target: .proxy,
+                domains: ["x.com", "twitter.com", "twimg.com", "t.co"]
+            )
+        },
+        QuickRulePreset(label: "Russian sites (Direct)", ruleName: "Russian sites (Direct)", localized: true) {
+            RoutingRule(
+                name: "Russian sites (Direct)",
+                target: .direct,
+                domains: ["geosite:category-ru", "ru", "xn--p1ai"],
+                ips: ["geoip:ru"]
+            )
+        },
+        QuickRulePreset(label: "Torrents (Direct)", ruleName: "Torrents (Direct)", localized: true) {
+            var rule = RoutingRule(
+                name: "Torrents (Direct)",
+                target: .direct,
+                processNames: ["Transmission", "qbittorrent", "deluge"]
+            )
+            rule.protocols = ["bittorrent"]
+            return rule
         }
     ]
 }

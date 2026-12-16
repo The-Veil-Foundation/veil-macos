@@ -85,7 +85,11 @@ struct XrayClientApp: App {
         guard !appDelegate.didStartUp else { return }
         appDelegate.didStartUp = true
         loc.language = store.settings.language
+        store.settings.appearance.applyToApp()
+        ThemeDissolve.warmUp()
+        connection.loc = loc
         connection.bind(store)
+        NotificationManager.installDelegate()
         control.onLog = { [weak connection] line in
             connection?.appendLog(line)
         }
@@ -228,42 +232,148 @@ private struct VeilEnvironment: ViewModifier {
             .environment(control)
             .environment(updater)
             .environment(\.isAMOLED, isAMOLED)
-            .preferredColorScheme(colorScheme)
             .environment(\.layoutDirection, loc.isRTL ? .rightToLeft : .leftToRight)
+            .onChange(of: store.settings.appearance, initial: true) { _, newValue in
+                newValue.applyToApp()
+            }
     }
+}
 
-    private var colorScheme: ColorScheme? {
-        switch store.settings.appearance {
-        case .system: return nil
-        case .light:  return .light
-        case .dark:   return .dark
-        case .amoled: return .dark
+extension AppAppearance {
+    /// Drives `NSApp.appearance` directly rather than SwiftUI's
+    /// `.preferredColorScheme`, which sticks on macOS when returning to `.system`
+    /// (`nil`) and updates AppKit chrome / Liquid Glass out of sync with SwiftUI.
+    @MainActor
+    func applyToApp() {
+        let target: NSAppearance? = switch self {
+        case .system:        nil
+        case .light:         NSAppearance(named: .aqua)
+        case .dark, .amoled: NSAppearance(named: .darkAqua)
+        }
+        if NSApp.appearance?.name != target?.name {
+            NSApp.appearance = target
         }
     }
 }
 
-/// Runs a GPU-composited `CATransition(.fade)` on every visible app window
-/// when appearance or language changes, avoiding CPU snapshot glitches on
-/// `NSVisualEffectView` titlebars and sidebars.
+/// Transitions visible windows smoothly across appearance or language changes
+/// by capturing a whole-window snapshot before applying the new state atomically
+/// underneath.
+///
+/// - `dissolve`: Telegram-style Metal particle dissolve radiating from the
+///   pointer (falls back to `run` if Metal is unavailable).
+/// - `run`: smooth alpha crossfade for language switches.
 @MainActor
 enum WindowCrossfade {
-    static func run(duration: TimeInterval = 0.25, apply: () -> Void) {
-        let transition = CATransition()
-        transition.type = .fade
-        transition.duration = duration
-        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    private static let overlayID = ThemeDissolve.overlayID
 
-        for window in NSApp.windows where window.isVisible {
-            if let content = window.contentView {
-                content.wantsLayer = true
-                content.layer?.add(transition, forKey: "veil.crossfade")
+    static func dissolve(duration: TimeInterval = 0.50, apply: () -> Void) {
+        let mouseScreen = NSEvent.mouseLocation
+        var handles: [ThemeDissolve.DissolveHandle] = []
+        var fallbackOverlays: [NSImageView] = []
+
+        for window in NSApp.windows where window.isVisible && !window.isMiniaturized {
+            guard let host = window.contentView?.superview ?? window.contentView else { continue }
+            if ThemeDissolve.isFreshOverlayActive(on: host) { continue }
+            host.subviews.filter { $0.identifier == overlayID }.forEach { $0.removeFromSuperview() }
+
+            guard let shot = ThemeDissolve.capture1x(of: host, window: window) else { continue }
+
+            let mouseWin = window.convertPoint(fromScreen: mouseScreen)
+            let pt = host.convert(mouseWin, from: nil)
+            let hw = max(host.bounds.width, 1)
+            let hh = max(host.bounds.height, 1)
+            let originUV = SIMD2<Float>(
+                Float(pt.x / hw),
+                Float(host.isFlipped ? (pt.y / hh) : (1.0 - pt.y / hh))
+            )
+
+            if let handle = ThemeDissolve.install(on: host,
+                                                  above: nil,
+                                                  frame: host.bounds,
+                                                  rep: shot.rep,
+                                                  fallbackBG: shot.fallbackBG,
+                                                  originUV: originUV,
+                                                  duration: duration) {
+                handles.append(handle)
+                continue
             }
-            if let themeFrame = window.contentView?.superview {
-                themeFrame.wantsLayer = true
-                themeFrame.layer?.add(transition, forKey: "veil.crossfade")
+
+            let image = NSImage(size: host.bounds.size)
+            image.addRepresentation(shot.rep)
+            let overlay = makeFallbackOverlay(image: image, bounds: host.bounds)
+            host.addSubview(overlay, positioned: .above, relativeTo: nil)
+            fallbackOverlays.append(overlay)
+        }
+
+        apply()
+
+        // Let AppKit + SwiftUI flush the new appearance one display cycle
+        // underneath the frozen frame 0 before unpausing the dissolve clock.
+        if !handles.isEmpty {
+            let capturedHandles = handles
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) {
+                for handle in capturedHandles {
+                    handle.begin()
+                }
             }
         }
+        fadeOut(fallbackOverlays, duration: 0.24)
+    }
+
+    static func run(duration: TimeInterval = 0.24, apply: () -> Void) {
+        var overlays: [NSImageView] = []
+
+        for window in NSApp.windows where window.isVisible && !window.isMiniaturized {
+            guard let host = window.contentView?.superview ?? window.contentView else { continue }
+            host.subviews.filter { $0.identifier == overlayID }.forEach { $0.removeFromSuperview() }
+
+            guard let shot = ThemeDissolve.capture1x(of: host, window: window) else { continue }
+            let image = NSImage(size: host.bounds.size)
+            image.addRepresentation(shot.rep)
+
+            let overlay = makeFallbackOverlay(image: image, bounds: host.bounds)
+            host.addSubview(overlay, positioned: .above, relativeTo: nil)
+            overlays.append(overlay)
+        }
+
         apply()
+        fadeOut(overlays, duration: duration)
+    }
+
+    private static func makeFallbackOverlay(image: NSImage, bounds: NSRect) -> NSImageView {
+        let overlay = NonInteractiveImageView(frame: bounds)
+        overlay.identifier = overlayID
+        overlay.image = image
+        overlay.imageScaling = .scaleAxesIndependently
+        overlay.autoresizingMask = [.width, .height]
+        overlay.wantsLayer = true
+        overlay.alphaValue = 1
+        return overlay
+    }
+
+    private static func fadeOut(_ overlays: [NSImageView], duration: TimeInterval) {
+        guard !overlays.isEmpty else { return }
+        let captured = overlays
+        DispatchQueue.main.async {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = duration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                for overlay in captured {
+                    overlay.animator().alphaValue = 0
+                }
+            }, completionHandler: {
+                MainActor.assumeIsolated {
+                    for overlay in captured {
+                        overlay.removeFromSuperview()
+                    }
+                }
+            })
+        }
+    }
+
+    private final class NonInteractiveImageView: NSImageView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
@@ -281,6 +391,7 @@ private struct AMOLEDSurfaceModifier: ViewModifier {
                     }
                     AMOLEDWindowStyler(enabled: isAMOLED)
                 }
+                .transaction { $0.animation = nil }
             }
     }
 }
@@ -297,6 +408,7 @@ private struct AMOLEDScrollBackgroundModifier: ViewModifier {
                 Color.black
                     .opacity(isAMOLED ? 1 : 0)
                     .ignoresSafeArea()
+                    .transaction { $0.animation = nil }
             )
     }
 }
