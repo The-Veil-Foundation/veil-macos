@@ -23,6 +23,12 @@ let package = Package(
             name: "VeilHelperKit",
             path: "Sources/VeilHelperKit"
         ),
+        // Snapshot & command types shared between Veil.app and the macOS
+        // Desktop WidgetKit extension.
+        .target(
+            name: "VeilWidgetShared",
+            path: "Sources/VeilWidgetShared"
+        ),
         // The privileged helper itself — a launchd daemon that runs as root and
         // accepts a fixed set of typed commands from the app.
         .executableTarget(
@@ -30,9 +36,22 @@ let package = Package(
             dependencies: ["VeilHelperKit"],
             path: "Sources/VeilHelper"
         ),
+        // macOS Desktop WidgetKit extension packaged into
+        // Veil.app/Contents/PlugIns/VeilWidgets.appex.
+        .executableTarget(
+            name: "VeilWidgets",
+            dependencies: ["VeilWidgetShared"],
+            path: "Sources/VeilWidgets",
+            swiftSettings: [
+                .unsafeFlags(["-application-extension"])
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+            ]
+        ),
         .executableTarget(
             name: "XrayClient",
-            dependencies: ["VeilHelperKit"],
+            dependencies: ["VeilHelperKit", "VeilWidgetShared"],
             path: "Sources/XrayClient",
             // Legacy xray/sing-box binaries are no longer bundled on macOS
             // (veil-core handles all protocols natively). tun2socks runs inside
@@ -44,7 +63,7 @@ let package = Package(
         ),
         .testTarget(
             name: "XrayClientTests",
-            dependencies: ["XrayClient", "VeilHelperKit"],
+            dependencies: ["XrayClient", "VeilHelperKit", "VeilWidgetShared"],
             path: "Tests/XrayClientTests"
         )
     ]

@@ -102,18 +102,43 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>VeilGitCommit</key><string>${GIT_COMMIT}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
   <key>CFBundleExecutable</key><string>${APP_NAME}</string>
 ${ICON_LINE}
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCameraUsageDescription</key><string>Veil uses the camera to scan server QR codes.</string>
   <key>LSUIElement</key><false/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>org.veil.app</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>veil</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST
 
-# Ad-hoc sign so the app and the bundled xray binary run locally.
-codesign --force --deep --sign - "${APP_DIR}" 2>/dev/null || true
+# Embed the macOS Desktop WidgetKit extension (signed with App Sandbox).
+VEIL_SIGN_IDENTITY="${VEIL_SIGN_IDENTITY:--}"
+export VEIL_SIGN_IDENTITY
+"${ROOT}/Scripts/embed-widgets.sh" "${APP_DIR}" "${BIN_PATH}" "${VERSION}"
+
+# Sign inside-out without `--deep` so VeilWidgets.appex keeps its sandbox
+# entitlements intact.
+for bin in "${HELPER_DIR}/VeilHelper" "${HELPER_DIR}/veil-core"; do
+  [ -f "${bin}" ] && codesign --force --sign "${VEIL_SIGN_IDENTITY}" --timestamp=none "${bin}" 2>/dev/null || true
+done
+codesign --force --sign "${VEIL_SIGN_IDENTITY}" --timestamp=none "${APP_DIR}" 2>/dev/null || true
+pluginkit -a "${APP_DIR}/Contents/PlugIns/VeilWidgets.appex" >/dev/null 2>&1 || true
+pluginkit -e use -i org.veil.app.widgets >/dev/null 2>&1 || true
 
 # `open` on a bundle that is already running only activates the old process,
 # so every rebuild during development kept showing the previous binary.
