@@ -1,5 +1,6 @@
 import SwiftUI
 import ServiceManagement
+import UserNotifications
 import AppKit
 
 /// App settings: tunnel mode, appearance, updates, routing, ports, privacy.
@@ -13,6 +14,7 @@ struct SettingsView: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(UpdateChecker.self) private var updater
     @Environment(PingTester.self) private var pinger
+    @Environment(ControlServer.self) private var control
     @Environment(Loc.self) private var loc
     @Environment(\.openWindow) private var openWindow
 
@@ -28,6 +30,8 @@ struct SettingsView: View {
     @State private var collectingDiagnostics = false
     @State private var loginStatus = LoginItem.status
     @State private var loginFailed = false
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var confirmResetSettings = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var hwidCopied = false
     /// The identifier on screen. `DeviceID` is a static store SwiftUI cannot
@@ -134,9 +138,22 @@ struct SettingsView: View {
             store.requestedSettingsPane = nil
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { refreshLoginStatus() }
+            if phase == .active {
+                refreshLoginStatus()
+                Task { notificationStatus = await NotificationManager.authorizationStatus() }
+            }
         }
-        .task { await refreshHelperStatus() }
+        .task {
+            await refreshHelperStatus()
+            notificationStatus = await NotificationManager.authorizationStatus()
+        }
+        .confirmationDialog(loc("Reset all settings to defaults?"),
+                            isPresented: $confirmResetSettings) {
+            Button(loc("Reset settings"), role: .destructive) { resetSettings() }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: {
+            Text(loc("Your subscriptions and servers will be kept."))
+        }
     }
 
     private func row(_ item: Pane) -> some View {
@@ -258,8 +275,11 @@ struct SettingsView: View {
         Section(loc("Window")) {
             Toggle(store.settings.showMenuBarIcon ? loc("Close button hides to menu bar")
                                                 : loc("Keep running after closing the window"),
-                   isOn: $store.settings.closeToTray)
-                .onChange(of: store.settings.closeToTray) { _, _ in store.save() }
+                   isOn: Binding(
+                       get: { store.settings.closeToTray || store.settings.hideDockIcon },
+                       set: { store.settings.closeToTray = $0; store.save() }
+                   ))
+                .disabled(store.settings.hideDockIcon)
             Toggle(isOn: $store.settings.showMenuBarIcon) {
                 HintLabel(loc("Show the menu bar icon"), loc("Required when the Dock icon is hidden."))
             }
@@ -290,15 +310,34 @@ struct SettingsView: View {
             Toggle(loc("Notify on connect / disconnect"), isOn: $store.settings.notifyOnConnect)
                 .onChange(of: store.settings.notifyOnConnect) { _, on in
                     connection.notifyOnConnect = on
-                    if on { NotificationManager.requestAuthorization() }
+                    if on {
+                        NotificationManager.requestAuthorization {
+                            Task { @MainActor in
+                                notificationStatus = await NotificationManager.authorizationStatus()
+                            }
+                        }
+                    }
                     store.save()
                 }
+            if store.settings.notifyOnConnect && notificationStatus == .denied {
+                HStack {
+                    Text(loc("Notifications are blocked in System Settings."))
+                        .font(.caption).foregroundStyle(.orange)
+                    Spacer()
+                    Button(loc("Open Notification Settings…")) {
+                        NotificationManager.openSettings()
+                    }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .controlSize(.small)
+                }
+            }
             Picker(selection: $store.settings.balancerStrategy) {
                 ForEach(BalancerStrategy.allCases) { strategy in
                     Text(loc(strategy.label)).tag(strategy)
                 }
             } label: {
-                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect."))
+                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. Applies on the next connect."))
             }
             .onChange(of: store.settings.balancerStrategy) { _, _ in store.save() }
         }
@@ -442,6 +481,24 @@ struct SettingsView: View {
             } label: {
                 HintLabel(loc("HTTP port"), loc("The port proxy-aware apps are pointed at in System Proxy mode."))
             }
+            if let portError {
+                Text(portError)
+                    .font(.caption).foregroundStyle(.red)
+            } else if connection.isConnected {
+                Text(loc("Port changes apply on the next connect."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            LabeledContent {
+                TextField("", value: $store.settings.tunnelMTU, format: .number.grouping(.never))
+                    .frame(width: 80).multilineTextAlignment(.trailing)
+                    .onSubmit {
+                        let clamped = min(max(store.settings.tunnelMTU, 1280), 1500)
+                        if clamped != store.settings.tunnelMTU { store.settings.tunnelMTU = clamped }
+                        store.save()
+                    }
+            } label: {
+                HintLabel(loc("TUN MTU"), loc("Packet size for the virtual network interface (1280–1500). Lower it if some sites stall on mobile hotspots or restricted networks."))
+            }
             Picker(selection: $store.settings.logLevel) {
                 ForEach(LogLevel.allCases) { l in Text(loc(l.title)).tag(l) }
             } label: {
@@ -452,10 +509,17 @@ struct SettingsView: View {
             }
         }
         .onChange(of: store.settings.socksPort) { _, p in
-            connection.ports.socks = p; store.save()
+            if Self.isValidPort(p) && p != store.settings.httpPort {
+                connection.ports.socks = p; store.save()
+            }
         }
         .onChange(of: store.settings.httpPort) { _, p in
-            connection.ports.http = p; store.save()
+            if Self.isValidPort(p) && p != store.settings.socksPort {
+                connection.ports.http = p; store.save()
+            }
+        }
+        .onChange(of: store.settings.tunnelMTU) { _, mtu in
+            if (1280...1500).contains(mtu) { store.save() }
         }
     }
 
@@ -549,6 +613,7 @@ struct SettingsView: View {
                       text: $store.settings.userAgentOverride)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { store.save() }
+                .onChange(of: store.settings.userAgentOverride) { _, _ in store.save() }
             Text(verbatim: "\(loc("Sent as")): \(DeviceInfo.userAgent(override: store.settings.userAgentOverride))")
                 .font(.caption.monospaced()).foregroundStyle(.secondary)
                 .textSelection(.enabled)
@@ -594,9 +659,70 @@ struct SettingsView: View {
         } header: {
             Text(loc("Privacy"))
         }
+
+        Section {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("Data folder"))
+                    Text(loc("Contains settings, subscriptions and local caches."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(loc("Open")) {
+                    NSWorkspace.shared.open(store.dataDirectoryURL)
+                }
+                .buttonBorderShape(.capsule)
+                .glassButton()
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("Reset settings"))
+                    Text(loc("Restores default preferences without deleting subscriptions or servers."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(loc("Reset…")) {
+                    confirmResetSettings = true
+                }
+                .buttonBorderShape(.capsule)
+                .glassButton()
+                .tint(.red)
+            }
+        } header: {
+            Text(loc("Maintenance"))
+        }
     }
 
     // MARK: - Helper plumbing
+
+    private static func isValidPort(_ port: Int) -> Bool {
+        (1024...65535).contains(port)
+    }
+
+    private var portError: String? {
+        let s = store.settings.socksPort
+        let h = store.settings.httpPort
+        if !Self.isValidPort(s) || !Self.isValidPort(h) {
+            return loc("Ports must be between 1024 and 65535.")
+        }
+        if s == h {
+            return loc("SOCKS and HTTP ports must be different.")
+        }
+        return nil
+    }
+
+    private func resetSettings() {
+        WindowCrossfade.run(duration: 0.25) {
+            store.resetSettings()
+            loc.language = store.settings.language
+        }
+        DockIcon.setHidden(store.settings.hideDockIcon)
+        pinger.mode = store.settings.pingMode
+        pinger.probeURL = store.settings.effectivePingURL
+        connection.applyStore(store)
+        control.sync(settings: store.settings, store: store, connection: connection)
+    }
 
     /// Adopts whatever is in the manual field, then clears it. A blank field
     /// is not an identifier, so the button is disabled and this does nothing.

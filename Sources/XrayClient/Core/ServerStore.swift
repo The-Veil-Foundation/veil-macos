@@ -87,6 +87,21 @@ final class ServerStore {
 
     // MARK: - Derived
 
+    /// Directory holding `store.json` and related app state.
+    var dataDirectoryURL: URL { fileURL.deletingLastPathComponent() }
+
+    /// Resets preferences to defaults while keeping subscriptions, servers,
+    /// node annotations and the currently selected server intact.
+    func resetSettings() {
+        let keptSelection = settings.lastSelectedServerID
+        let keptAnnotations = settings.nodeAnnotations
+        var fresh = AppSettings()
+        fresh.lastSelectedServerID = keptSelection
+        fresh.nodeAnnotations = keptAnnotations
+        settings = fresh
+        save()
+    }
+
     /// All servers across every subscription, flattened.
     var allServers: [ProxyConfig] {
         subscriptions.flatMap(\.servers)

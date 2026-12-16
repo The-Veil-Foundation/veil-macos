@@ -119,4 +119,33 @@ final class StorePersistenceTests: XCTestCase {
         XCTAssertFalse(reopened.settings.closeToTray)
         XCTAssertEqual(writes.withLock { $0 }, 2)
     }
+
+    @MainActor
+    func testResetSettingsKeepsServersSelectionAndAnnotations() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("veil-reset-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let url = directory.appendingPathComponent("store.json")
+        let store = ServerStore(fileURL: url)
+        let server = ProxyConfig(name: "Kept", proto: .trojan, address: "127.0.0.1", port: 443)
+        store.addManualServer(server)
+        store.select(server.id)
+        store.settings.nodeAnnotations[server.id] = NodeAnnotation(nameOverride: "My Node")
+        store.settings.socksPort = 12345
+        store.settings.notifyOnConnect = true
+        store.settings.userAgentOverride = "Custom/1.0"
+        store.save()
+
+        store.resetSettings()
+        store.flushPendingSave()
+
+        let reopened = ServerStore(fileURL: url)
+        XCTAssertEqual(reopened.allServers, [server])
+        XCTAssertEqual(reopened.selectedServerID, server.id)
+        XCTAssertEqual(reopened.settings.nodeAnnotations[server.id]?.nameOverride, "My Node")
+        XCTAssertEqual(reopened.settings.socksPort, 10808)
+        XCTAssertFalse(reopened.settings.notifyOnConnect)
+        XCTAssertEqual(reopened.settings.userAgentOverride, "")
+    }
 }

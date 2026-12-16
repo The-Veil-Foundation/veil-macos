@@ -164,4 +164,67 @@ final class VeilCoreProfileTests: XCTestCase {
                        [peer, socks, https, b].map { ProfileTags.server($0.id) })
         XCTAssertEqual(rules.compactMap { $0["balancerTag"] as? String }, [fastest.tag])
     }
+
+    func testManualSelectorGroupRoutesToSelectedMember() async throws {
+        let a = reality()
+        var b = reality()
+        b.id = UUID()
+        b.name = "US"
+        let manual = ServerGroup(name: "Manual", kind: .selector, memberIDs: [a.id, b.id], selectedID: b.id)
+        var settings = AppSettings()
+        settings.serverGroups = [manual]
+        settings.customRules = [
+            RoutingRule(target: .group(manual.id), domains: ["manual.example"])
+        ]
+        let config = try await checkedVeilProfile(a, [a, b], settings)
+        let rules = try XCTUnwrap(try options(config)["routingRules"] as? [[String: Any]])
+        XCTAssertTrue(rules.contains { $0["outboundTag"] as? String == ProfileTags.server(b.id) })
+        XCTAssertTrue(rules.compactMap { $0["balancerTag"] as? String }.isEmpty)
+    }
+
+    func testIPv4OnlyAndClampedMTUReachTunConfig() async throws {
+        let node = reality()
+        var settings = AppSettings()
+        settings.dns.strategy = "ipv4_only"
+        settings.tunnelMTU = 1380
+        let config = try await checkedVeilProfile(node, [node], settings, tun: true)
+        XCTAssertEqual(try options(config)["ipv4Only"] as? Bool, true)
+        let tun = try XCTUnwrap(config["tun"] as? [String: Any])
+        XCTAssertEqual(tun["ipv4_only"] as? Bool, true)
+        XCTAssertEqual(tun["mtu"] as? Int, 1380)
+
+        settings.tunnelMTU = 500
+        let clamped = VeilCoreProfileBuilder.buildRunConfig(
+            active: node, allServers: [node], settings: settings,
+            ports: InboundPorts(), includeTun: true, controlPort: 0, controlSecret: "")
+        XCTAssertEqual((clamped["tun"] as? [String: Any])?["mtu"] as? Int, 1280)
+    }
+
+    func testActiveBalancerPreservedAlongsideNamedRoutingRules() {
+        let n1 = reality()
+        var n2 = reality()
+        n2.id = UUID()
+        var target = reality()
+        target.id = UUID()
+        var balancer = n1
+        balancer.id = UUID()
+        balancer.name = "Auto"
+        balancer.alternates = [n2]
+
+        var settings = AppSettings()
+        settings.balancerStrategy = .roundRobin
+        settings.customRules = [
+            RoutingRule(target: .server(target.id), domains: ["special.example"])
+        ]
+        let config = VeilCoreProfileBuilder.buildRunConfig(
+            active: balancer, allServers: [balancer, target], settings: settings,
+            ports: InboundPorts(), includeTun: false, controlPort: 0, controlSecret: "")
+        let profiles = config["profiles"] as? [String: [String: Any]]
+        let activeProfile = profiles?[ProfileTags.server(balancer.id)]
+        let routing = activeProfile?["routing"] as? [String: Any]
+        let balancers = routing?["balancers"] as? [[String: Any]]
+        XCTAssertFalse(balancers?.isEmpty ?? true)
+        let outbounds = activeProfile?["outbounds"] as? [[String: Any]]
+        XCTAssertTrue(outbounds?.contains { $0["tag"] as? String == ProfileTags.server(target.id) } ?? false)
+    }
 }

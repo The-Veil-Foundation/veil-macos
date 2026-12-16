@@ -85,7 +85,9 @@ struct XrayClientApp: App {
         guard !appDelegate.didStartUp else { return }
         appDelegate.didStartUp = true
         loc.language = store.settings.language
+        connection.loc = loc
         connection.bind(store)
+        NotificationManager.installDelegate()
         control.onLog = { [weak connection] line in
             connection?.appendLog(line)
         }

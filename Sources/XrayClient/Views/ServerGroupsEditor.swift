@@ -137,15 +137,6 @@ struct ServerGroupsEditor: View {
             }
             .onChange(of: group.wrappedValue.selectedID) { _, _ in onChange() }
         }
-
-        if group.wrappedValue.kind == .urltest {
-            TextField(loc("Test URL"), text: group.testURL)
-                .onChange(of: group.wrappedValue.testURL) { _, _ in onChange() }
-            TextField(loc("Every"), text: group.interval, prompt: Text(verbatim: "3m"))
-                .onChange(of: group.wrappedValue.interval) { _, _ in onChange() }
-            TextField(loc("Tolerance, ms"), value: group.tolerance, format: .number)
-                .onChange(of: group.wrappedValue.tolerance) { _, _ in onChange() }
-        }
     }
 
     // MARK: - An automatic group

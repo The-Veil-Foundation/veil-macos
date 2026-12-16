@@ -16,6 +16,7 @@ struct XrayProfile {
     var logLevel = "warning"
     var logFile: String?
     var stats = true
+    var balancerStrategy: BalancerStrategy = .leastPing
     /// With IPv6 off inside the tunnel, asking the resolver for AAAA records
     /// only produces addresses nothing can reach.
     var ipv6 = true
@@ -328,7 +329,7 @@ enum XrayProfileBuilder {
                         balancers.append([
                             "tag": tag,
                             "selector": memberTags,
-                            "strategy": ["type": "leastPing"],
+                            "strategy": ["type": profile.balancerStrategy.rawValue],
                             // Until the observatory has measured anything the
                             // balancer has no answer, and traffic would stall.
                             "fallbackTag": memberTags[0]

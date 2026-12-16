@@ -102,6 +102,7 @@ final class ConnectionManager {
 
     /// Post a macOS notification on connect / disconnect / reconnect events.
     var notifyOnConnect: Bool = false
+    weak var loc: Loc?
 
     struct NativeCore: Sendable {
         let start: @Sendable (Data, Bool) throws -> Void
@@ -693,8 +694,9 @@ final class ConnectionManager {
         startWatchdog()
         scheduleNativeDNSRefresh()
         if notifyOnConnect {
+            let titleKey = wasReconnecting ? "Reconnected" : "Connected"
             NotificationManager.notify(
-                title: wasReconnecting ? "Reconnected" : "Connected",
+                title: loc?(titleKey) ?? titleKey,
                 body: activeServerName)
         }
     }
@@ -723,7 +725,9 @@ final class ConnectionManager {
         appendLog("[info] disconnected\n")
         holdActivity(false)
         if notifyOnConnect && wasConnected {
-            NotificationManager.notify(title: "Disconnected", body: name)
+            NotificationManager.notify(
+                title: loc?("Disconnected") ?? "Disconnected",
+                body: name)
         }
     }
 

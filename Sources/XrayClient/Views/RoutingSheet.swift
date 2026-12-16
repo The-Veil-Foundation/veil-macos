@@ -906,27 +906,22 @@ private struct RuleEditorSheet: View {
                                 .fixedSize()
                             }
                             HStack {
-                                Picker(loc("Addresses are"), selection: $rule.direction) {
+                                Picker(loc("Port direction"), selection: $rule.direction) {
                                     ForEach(RuleDirection.allCases) { d in
                                         Text(loc(d.title)).tag(d)
                                     }
                                 }
                                 .fixedSize()
                                 Spacer()
-                                Toggle(loc("Invert"), isOn: $rule.invert)
-                                    .toggleStyle(.checkbox)
+                            }
+                            if rule.direction == .source && !rule.ips.isEmpty {
+                                Text(loc("Source direction only applies to ports, not IP addresses."))
+                                    .font(.caption2).foregroundStyle(.orange)
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(loc("Protocols (sniffed)")).font(.caption).foregroundStyle(.secondary)
                                 TokenChips(values: $rule.protocols,
                                            placeholder: "tls, quic, bittorrent, dns",
-                                           monospaced: true,
-                                           onChange: {})
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(loc("Executable paths")).font(.caption).foregroundStyle(.secondary)
-                                TokenChips(values: $rule.processPaths,
-                                           placeholder: "/Applications/Foo.app/Contents/MacOS/Foo",
                                            monospaced: true,
                                            onChange: {})
                             }
