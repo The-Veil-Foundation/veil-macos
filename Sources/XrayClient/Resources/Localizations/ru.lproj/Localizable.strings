@@ -584,3 +584,9 @@
 "Port direction" = "Направление порта";
 "Source direction only applies to ports, not IP addresses." = "Направление «Источник» применяется только к портам, но не к IP-адресам.";
 "Reconnected" = "Переподключено";
+"Interface" = "Интерфейс";
+"Simple" = "Обычный";
+"Clean server list without auto-tags or the Sources tab." = "Чистый список серверов без автотегов и вкладки «Источники».";
+"Shows auto-tags, country chips and the Sources tab." = "Показывает автотеги, фильтры по странам и вкладку «Источники».";
+"Russian sites (Direct)" = "РФ-сайты (напрямую)";
+"Torrents (Direct)" = "Торренты (напрямую)";

@@ -675,6 +675,29 @@ struct ContentView: View {
                 .frame(maxWidth: 340)
                 .padding(.top, 8)
 
+            VStack(spacing: 6) {
+                Picker("", selection: Binding(
+                    get: { store.settings.experienceMode },
+                    set: { mode in
+                        store.settings.applyExperienceMode(mode)
+                        store.save()
+                    }
+                )) {
+                    ForEach(ExperienceMode.allCases) { mode in
+                        Text(loc(mode.title)).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 240)
+
+                Text(loc(store.settings.experienceMode.subtitle))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 320)
+            }
+            .padding(.top, 18)
+
             Button { showAddSheet = true } label: {
                 Label(loc("Add Server"), systemImage: "plus")
                     .font(.headline)

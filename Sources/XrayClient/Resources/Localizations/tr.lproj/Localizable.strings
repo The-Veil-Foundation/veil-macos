@@ -584,3 +584,9 @@
 "Port direction" = "Port yönü";
 "Source direction only applies to ports, not IP addresses." = "Kaynak yönü yalnızca portlar için geçerlidir, IP adresleri için değil.";
 "Reconnected" = "Yeniden bağlandı";
+"Interface" = "Arayüz";
+"Simple" = "Basit";
+"Clean server list without auto-tags or the Sources tab." = "Otomatik etiketler ve Kaynaklar sekmesi olmadan sade sunucu listesi.";
+"Shows auto-tags, country chips and the Sources tab." = "Otomatik etiketleri, ülke filtrelerini ve Kaynaklar sekmesini gösterir.";
+"Russian sites (Direct)" = "Rus siteleri (Doğrudan)";
+"Torrents (Direct)" = "Torrentler (Doğrudan)";

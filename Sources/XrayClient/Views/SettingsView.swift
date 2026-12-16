@@ -227,6 +227,21 @@ struct SettingsView: View {
         }
 
         Section(loc("Server list")) {
+            Picker(loc("Interface"), selection: Binding(
+                get: { store.settings.experienceMode },
+                set: { mode in
+                    store.settings.applyExperienceMode(mode)
+                    store.save()
+                }
+            )) {
+                ForEach(ExperienceMode.allCases) { mode in
+                    Text(loc(mode.title)).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(loc(store.settings.experienceMode.subtitle))
+                .font(.caption).foregroundStyle(.secondary)
+
             Toggle(isOn: $store.settings.autoTags) {
                 HintLabel(loc("Tag servers from their names"), loc("Reads the country, the protocol and words a provider uses — Premium, Trial, Game — out of each node's name and shows them as tags beside the ones you attach yourself. They also filter and group. Off by default, because they are guesses about someone else's naming."))
             }

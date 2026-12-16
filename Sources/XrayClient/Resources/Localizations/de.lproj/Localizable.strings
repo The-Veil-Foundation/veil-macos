@@ -584,3 +584,9 @@
 "Port direction" = "Portrichtung";
 "Source direction only applies to ports, not IP addresses." = "Die Quellrichtung gilt nur für Ports, nicht für IP-Adressen.";
 "Reconnected" = "Neu verbunden";
+"Interface" = "Oberfläche";
+"Simple" = "Einfach";
+"Clean server list without auto-tags or the Sources tab." = "Aufgeräumte Serverliste ohne Auto-Tags und Quellen-Tab.";
+"Shows auto-tags, country chips and the Sources tab." = "Zeigt Auto-Tags, Länderfilter und den Quellen-Tab.";
+"Russian sites (Direct)" = "Russische Websites (Direkt)";
+"Torrents (Direct)" = "Torrents (Direkt)";

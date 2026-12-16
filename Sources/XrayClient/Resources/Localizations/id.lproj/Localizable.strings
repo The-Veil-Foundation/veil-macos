@@ -584,3 +584,9 @@
 "Port direction" = "Arah port";
 "Source direction only applies to ports, not IP addresses." = "Arah sumber hanya berlaku untuk port, bukan alamat IP.";
 "Reconnected" = "Terhubung kembali";
+"Interface" = "Antarmuka";
+"Simple" = "Sederhana";
+"Clean server list without auto-tags or the Sources tab." = "Daftar server bersih tanpa tag otomatis atau tab Sumber.";
+"Shows auto-tags, country chips and the Sources tab." = "Menampilkan tag otomatis, filter negara, dan tab Sumber.";
+"Russian sites (Direct)" = "Situs Rusia (Langsung)";
+"Torrents (Direct)" = "Torrent (Langsung)";

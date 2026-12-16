@@ -133,8 +133,9 @@ final class StorePersistenceTests: XCTestCase {
         store.select(server.id)
         store.settings.nodeAnnotations[server.id] = NodeAnnotation(nameOverride: "My Node")
         store.settings.socksPort = 12345
-        store.settings.notifyOnConnect = true
+        store.settings.notifyOnConnect = false
         store.settings.userAgentOverride = "Custom/1.0"
+        store.settings.applyExperienceMode(.advanced)
         store.save()
 
         store.resetSettings()
@@ -145,7 +146,9 @@ final class StorePersistenceTests: XCTestCase {
         XCTAssertEqual(reopened.selectedServerID, server.id)
         XCTAssertEqual(reopened.settings.nodeAnnotations[server.id]?.nameOverride, "My Node")
         XCTAssertEqual(reopened.settings.socksPort, 10808)
-        XCTAssertFalse(reopened.settings.notifyOnConnect)
+        XCTAssertTrue(reopened.settings.notifyOnConnect)
+        XCTAssertEqual(reopened.settings.experienceMode, .simple)
+        XCTAssertFalse(reopened.settings.showSourcesTab)
         XCTAssertEqual(reopened.settings.userAgentOverride, "")
     }
 }

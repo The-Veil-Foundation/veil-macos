@@ -6,7 +6,6 @@ enum WindowID {
     static let main = "main"
     static let about = "about"
     static let update = "update"
-    static let routing = "routing"
     static let settings = "settings"
 }
 

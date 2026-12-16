@@ -584,3 +584,9 @@
 "Port direction" = "पोर्ट दिशा";
 "Source direction only applies to ports, not IP addresses." = "स्रोत दिशा केवल पोर्ट पर लागू होती है, IP पतों पर नहीं।";
 "Reconnected" = "पुनः कनेक्ट हो गया";
+"Interface" = "इंटरफ़ेस";
+"Simple" = "सरल";
+"Clean server list without auto-tags or the Sources tab." = "ऑटो-टैग और स्रोतों टैब के बिना साफ़ सर्वर सूची।";
+"Shows auto-tags, country chips and the Sources tab." = "ऑटो-टैग, देश फ़िल्टर और स्रोत टैब दिखाता है।";
+"Russian sites (Direct)" = "रूसी साइटें (डायरेक्ट)";
+"Torrents (Direct)" = "टोरेंट (डायरेक्ट)";

@@ -584,3 +584,9 @@
 "Port direction" = "端口方向";
 "Source direction only applies to ports, not IP addresses." = "源方向仅适用于端口，不适用于 IP 地址。";
 "Reconnected" = "已重新连接";
+"Interface" = "界面";
+"Simple" = "简洁";
+"Clean server list without auto-tags or the Sources tab." = "简洁的服务器列表，不显示自动标签和“来源”标签页。";
+"Shows auto-tags, country chips and the Sources tab." = "显示自动标签、国家筛选和“来源”标签页。";
+"Russian sites (Direct)" = "俄罗斯网站（直连）";
+"Torrents (Direct)" = "BT 下载（直连）";

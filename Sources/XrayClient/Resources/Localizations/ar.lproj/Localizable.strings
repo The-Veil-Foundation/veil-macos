@@ -584,3 +584,9 @@
 "Port direction" = "اتجاه المنفذ";
 "Source direction only applies to ports, not IP addresses." = "ينطبق اتجاه المصدر على المنافذ فقط، وليس على عناوين IP.";
 "Reconnected" = "تمت إعادة الاتصال";
+"Interface" = "الواجهة";
+"Simple" = "بسيط";
+"Clean server list without auto-tags or the Sources tab." = "قائمة خوادم نظيفة بدون وسوم تلقائية أو تبويب المصادر.";
+"Shows auto-tags, country chips and the Sources tab." = "يعرض الوسوم التلقائية وفلاتر الدول وتبويب المصادر.";
+"Russian sites (Direct)" = "المواقع الروسية (مباشر)";
+"Torrents (Direct)" = "التورنت (مباشر)";

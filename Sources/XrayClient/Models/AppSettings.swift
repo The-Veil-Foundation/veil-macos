@@ -20,6 +20,29 @@ enum TunnelMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum ExperienceMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case simple
+    case advanced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .simple:   return "Simple"
+        case .advanced: return "Advanced"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .simple:
+            return "Clean server list without auto-tags or the Sources tab."
+        case .advanced:
+            return "Shows auto-tags, country chips and the Sources tab."
+        }
+    }
+}
+
 enum AppAppearance: String, Codable, CaseIterable, Identifiable {
     case system, light, dark, amoled
     var id: String { rawValue }
@@ -117,9 +140,13 @@ struct AppSettings: Codable, Equatable {
     var autoTags: Bool = false
     /// Show parsed country chips in the filter bar when auto-tags are on.
     var showCountryChips: Bool = true
-    /// Show the Sources tab at the top of the main window. Someone who set
-    /// their subscriptions up once does not need the page every day.
-    var showSourcesTab: Bool = true
+    /// Show the Sources tab at the top of the main window. Off by default in
+    /// Simple mode so everyday users get a clean server list; enabled in
+    /// Advanced mode.
+    var showSourcesTab: Bool = false
+    /// Interface preset: Simple keeps the UI focused for everyday users;
+    /// Advanced enables auto-tags, country chips and the Sources tab.
+    var experienceMode: ExperienceMode = .simple
     /// How tall the log pane is, in points, dragged by its top edge.
     var logPaneHeight: Double = 168
 
@@ -165,7 +192,7 @@ struct AppSettings: Codable, Equatable {
     var launchAtLogin: Bool = false
 
     // Notifications
-    var notifyOnConnect: Bool = false
+    var notifyOnConnect: Bool = true
 
     // Subscription
     var sendHwid: Bool = true
@@ -179,6 +206,21 @@ struct AppSettings: Codable, Equatable {
     var tunnelMTU: Int = 1500
     var ipv6Enabled: Bool = true
     var dnsServers: [String] = ["1.1.1.1", "8.8.8.8"]
+
+    /// Applies the chosen Simple / Advanced profile defaults.
+    mutating func applyExperienceMode(_ mode: ExperienceMode) {
+        experienceMode = mode
+        switch mode {
+        case .simple:
+            autoTags = false
+            showCountryChips = false
+            showSourcesTab = false
+        case .advanced:
+            autoTags = true
+            showCountryChips = true
+            showSourcesTab = true
+        }
+    }
 
     /// The test URL, or the default one when the field holds nothing usable.
     var effectivePingURL: URL {
@@ -233,7 +275,8 @@ struct AppSettings: Codable, Equatable {
         showHiddenNodes = get(.showHiddenNodes, false)
         autoTags = get(.autoTags, false)
         showCountryChips = get(.showCountryChips, true)
-        showSourcesTab = get(.showSourcesTab, true)
+        showSourcesTab = get(.showSourcesTab, false)
+        experienceMode = get(.experienceMode, .simple)
         // A file written by hand, or by a build that clamped differently,
         // must not be able to hide the server list behind the log.
         logPaneHeight = AppSettings.clampedLogHeight(get(.logPaneHeight, 168))
@@ -250,7 +293,7 @@ struct AppSettings: Codable, Equatable {
         noAI = get(.noAI, true)
         autoConnectOnLaunch = get(.autoConnectOnLaunch, false)
         launchAtLogin = get(.launchAtLogin, false)
-        notifyOnConnect = get(.notifyOnConnect, false)
+        notifyOnConnect = get(.notifyOnConnect, true)
         sendHwid = get(.sendHwid, true)
         userAgentOverride = get(.userAgentOverride, "")
         tunnelMTU = get(.tunnelMTU, 1500)
