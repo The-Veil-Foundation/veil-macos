@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/The-Veil-Foundation/veil-macos/security/advisories/new
+    about: Report vulnerabilities privately through GitHub Security Advisories. Do not open a public issue.
+  - name: Veil website
+    url: https://veil.faustyu.xyz
+    about: Feature overview, screenshots and download information.
+  - name: Latest release and changelog
+    url: https://github.com/The-Veil-Foundation/veil-macos/releases
+    about: Check whether the problem is already fixed in a newer version.
