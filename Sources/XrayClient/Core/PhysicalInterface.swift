@@ -61,15 +61,6 @@ enum PhysicalInterface {
         return nil
     }
 
-    /// The DNS servers macOS resolves through, as configured for the network.
-    static func systemResolvers() -> [String] {
-        guard let store = SCDynamicStoreCreate(nil, "Veil" as CFString, nil, nil),
-              let value = SCDynamicStoreCopyValue(store, "State:/Network/Global/DNS" as CFString)
-                as? [String: Any],
-              let servers = value["ServerAddresses"] as? [String] else { return [] }
-        return servers
-    }
-
     struct DNSConfiguration: Equatable, Sendable {
         var services: [String]
         var resolvers: [String]
@@ -99,7 +90,8 @@ enum PhysicalInterface {
             services.append(id)
             for source in ["Setup", "State"] {
                 let dns = values["\(source):/Network/Service/\(id)/DNS"] as? [String: Any]
-                for address in dns?["ServerAddresses"] as? [String] ?? [] where !resolvers.contains(address) {
+                for address in dns?["ServerAddresses"] as? [String] ?? []
+                    where address != "172.19.0.2" && !resolvers.contains(address) {
                     resolvers.append(address)
                 }
             }
@@ -150,15 +142,14 @@ enum PhysicalInterface {
         name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")
     }
 
-    /// Pins `fd` to the interface, for the address family it was opened with.
-    @discardableResult
-    static func bind(_ fd: Int32, family: Int32, to index: UInt32) -> Bool {
-        var value = index
-        let size = socklen_t(MemoryLayout<UInt32>.size)
-        if family == AF_INET6 {
-            return setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &value, size) == 0
-        }
-        return setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &value, size) == 0
+    struct Snapshot: Equatable {
+        var device: String?
+        var gateways: [String]
+        var dns: DNSConfiguration
+    }
+
+    static func snapshot() -> Snapshot {
+        Snapshot(device: current()?.name, gateways: systemGateways(), dns: physicalDNS())
     }
 }
 #endif

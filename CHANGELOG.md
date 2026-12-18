@@ -5,6 +5,24 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.21.0] — 2026-12-18
+
+### Before connecting
+
+If you use TUN, reinstall the privileged helper from **Settings → Tunnel** after updating. This release requires helper protocol v12. System Proxy works without the helper.
+
+### Network diagnostics
+
+- Veil Core 0.2.3 measures TCP, ICMP and HTTP HEAD/GET latency and streams results as nodes respond. Under TUN, checks use the physical network interface.
+- Hardened DNS caching in Veil Core after full libFuzzer runs across all 10 targets (truncated `SERVFAIL` responses are no longer cached) and cleaned up unused Swift code and 63 unused localization keys across all 12 languages.
+- Check a node’s exit country or run a speed test from its context menu. Country filters and grouping use the measured result for the current session.
+- Select **First available** to use the first healthy node in a group.
+
+### Connection reliability
+
+- Validate profiles before connecting and read traffic counters and connection health from Veil Core.
+- Refresh the physical network after a change and restore DNS and routes after an interrupted tunnel.
+
 ## [1.20.1] — 2026-12-16
 
 ### Settings and usability

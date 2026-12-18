@@ -85,7 +85,7 @@ final class NodeRepresentationTests: XCTestCase {
                                   with: "AllowedIPs = 172.16.4.0/24")
 
         let parsed = try NodeRepresentation.parse(.wireguard, text: text, keeping: node)
-        let endpoint = SingBoxOutbound.endpoint(parsed, tag: "wg")
+        let endpoint = NodeJSON.endpoint(parsed, tag: "wg")
         let peer = (endpoint["peers"] as! [[String: Any]])[0]
         XCTAssertEqual(peer["allowed_ips"] as? [String], ["172.16.4.0/24"])
     }

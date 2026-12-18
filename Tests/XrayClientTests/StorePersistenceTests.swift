@@ -35,12 +35,14 @@ final class StorePersistenceTests: XCTestCase {
 
     @MainActor
     func testStaleRefreshCannotReviveOrReplaceSubscription() throws {
+        let previousVault = Keychain.swapVaultForTesting(Keychain.inMemoryVaultForTesting())
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
         let url = "https://panel.example/test"
         defer {
             for sub in store.subscriptions { store.removeSubscription(id: sub.id) }
             store.flushPendingSave()
+            _ = Keychain.swapVaultForTesting(previousVault)
             try? FileManager.default.removeItem(at: directory)
         }
         func add(_ name: String, updating id: UUID? = nil) -> UUID? {

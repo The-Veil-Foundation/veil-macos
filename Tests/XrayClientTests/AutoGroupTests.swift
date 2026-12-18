@@ -241,24 +241,14 @@ final class AutoGroupTests: XCTestCase {
         var group = ServerGroup(name: "Nothing", kind: .urltest)
         group.query = GroupQuery(countries: ["ZZ"])
 
-        var profile = SingBoxProfile()
-        profile.servers = [node]
-        profile.groups = [group]
-        profile.defaultTarget = .server(node.id)
-        var rule = RoutingRule()
-        rule.domains = ["example.com"]
-        rule.target = .group(group.id)
-        profile.rules = [rule]
-
-        let built = SingBoxProfileBuilder.build(profile)
-        let tags = Set(((built["outbounds"] as? [[String: Any]]) ?? []).compactMap { $0["tag"] as? String })
-        let rules = ((built["route"] as? [String: Any])?["rules"] as? [[String: Any]]) ?? []
-
-        for entry in rules {
-            guard let outbound = entry["outbound"] as? String else { continue }
-            XCTAssertTrue(tags.contains(outbound),
-                          "rule sends traffic to \(outbound), which no outbound declares")
-        }
+        var settings = AppSettings()
+        settings.serverGroups = [group]
+        settings.customRules = [RoutingRule(target: .group(group.id), domains: ["example.com"])]
+        let built = VeilCoreProfileBuilder.buildRunConfig(active: node, allServers: [node], settings: settings,
+            ports: InboundPorts(), includeTun: true, controlPort: 0, controlSecret: "")
+        let options = try XCTUnwrap(built["options"] as? [String: Any])
+        let rules = try XCTUnwrap(options["routingRules"] as? [[String: Any]])
+        XCTAssertFalse(rules.contains { $0["balancerTag"] as? String == group.tag })
     }
 
     // MARK: - Helpers

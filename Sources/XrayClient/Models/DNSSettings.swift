@@ -77,33 +77,6 @@ struct DNSServerEntry: Codable, Equatable, Identifiable, Hashable {
         self.strategy = strategy
     }
 
-    /// sing-box `dns.servers[]` entry, or nil when it is not usable.
-    func json(fakeIPv4: String, fakeIPv6: String) -> [String: Any]? {
-        var dict: [String: Any] = ["type": kind.rawValue, "tag": tag]
-        switch kind {
-        case .local:
-            break
-        case .fakeip:
-            dict["inet4_range"] = fakeIPv4
-            dict["inet6_range"] = fakeIPv6
-        default:
-            let host = server.trimmingCharacters(in: .whitespaces)
-            guard !host.isEmpty else { return nil }
-            dict["server"] = host
-            if let port { dict["server_port"] = port }
-            if kind.needsPath, !path.isEmpty { dict["path"] = path }
-        }
-        // An empty direct outbound is sing-box's default dialer, so naming it
-        // as a detour is redundant and, since 1.12, fatal. Drop it and let the
-        // server fall back to the (equivalent) empty direct dialer.
-        if !detour.isEmpty && kind != .fakeip && kind != .local
-            && detour != ProfileTags.direct {
-            dict["detour"] = detour
-        }
-        if !strategy.isEmpty { dict["strategy"] = strategy }
-        return dict
-    }
-
     private enum CodingKeys: String, CodingKey {
         case id, tag, kind, server, port, path, detour, strategy
     }

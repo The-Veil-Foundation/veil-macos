@@ -7,7 +7,7 @@ import Observation
 @Observable
 final class ServerStore {
     private(set) var subscriptions: [Subscription] = [] {
-        didSet { cachedFilters = nil }
+        didSet { cachedFilters = nil; exitCountries.removeAll() }
     }
     var settings = AppSettings() {
         didSet {
@@ -377,12 +377,6 @@ final class ServerStore {
         save()
     }
 
-    func setNote(_ note: String, id: UUID) {
-        guard let idx = subscriptions.firstIndex(where: { $0.id == id }) else { return }
-        subscriptions[idx].note = note.isEmpty ? nil : note
-        save()
-    }
-
     func select(_ serverID: UUID) {
         selectedServerID = serverID
         settings.lastSelectedServerID = serverID
@@ -464,25 +458,34 @@ final class ServerStore {
     }
 
     /// Choices shared by the chip bar and the filter menu across selections.
+    private(set) var exitCountries: [UUID: String] = [:]
+
+    func recordExitCountry(_ country: String, for server: ProxyConfig) {
+        guard allServers.contains(where: { $0.id == server.id && $0.address == server.address && $0.port == server.port })
+        else { return }
+        exitCountries[server.id] = country
+        cachedFilters = nil
+    }
+
     private struct FilterOptions {
         let tags: [String]
         let countries: [String]
     }
 
-    var allTags: [String] { filterOptions(subscriptions, settings).tags }
-    var filterCountries: [String] { filterOptions(subscriptions, settings).countries }
+    var allTags: [String] { filterOptions(subscriptions, settings, exitCountries).tags }
+    var filterCountries: [String] { filterOptions(subscriptions, settings, exitCountries).countries }
 
     /// Pass both observable inputs so SwiftUI tracks their changes even on a cache hit.
-    private func filterOptions(_ sources: [Subscription], _ settings: AppSettings) -> FilterOptions {
+    private func filterOptions(_ sources: [Subscription], _ settings: AppSettings, _ measured: [UUID: String]) -> FilterOptions {
         if let cachedFilters { return cachedFilters }
         var tags = Set(settings.nodeAnnotations.values.flatMap(\.tags))
-        var countries = Set<String>()
+        var countries = Set(measured.values)
         if settings.autoTags {
             for source in sources {
                 for server in source.servers {
                     let annotation = settings.nodeAnnotations[server.id] ?? NodeAnnotation()
                     tags.formUnion(AutoTags.all(for: server, annotation: annotation, derived: true))
-                    if let code = NodeFacets.country(in: server.name, proto: server.proto) {
+                    if let code = measured[server.id] ?? NodeFacets.country(in: server.name, proto: server.proto) {
                         countries.insert(code)
                     }
                 }
@@ -534,6 +537,8 @@ final class ServerStore {
     static let ownGroupsSourceID = UUID(uuidString: "00000000-0000-0000-0000-00000000C0DE")!
 
     func listSections(filter: ListFilter) -> [ListSection] {
+        var filter = filter
+        filter.exitCountries = exitCountries
         var sections = ServerListBuilder.sections(sources: listSources,
                                                   annotations: settings.nodeAnnotations,
                                                   grouping: settings.listGrouping,

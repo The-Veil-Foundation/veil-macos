@@ -27,14 +27,6 @@ struct GroupQuery: Codable, Equatable {
     /// still routing through it is not what hiding means.
     var excludeHidden: Bool = true
 
-    /// Whether this asks for anything at all. An empty query is "every node",
-    /// which is a legitimate and useful group — the `proxy-out` of a
-    /// sing-box-launcher profile — so this is for wording, not for validity.
-    var isEverything: Bool {
-        sourceIDs.isEmpty && tags.isEmpty && countries.isEmpty && protocols.isEmpty
-            && nameContains.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
     private enum CodingKeys: String, CodingKey {
         case sourceIDs, tags, countries, protocols, nameContains, excludeHidden
     }

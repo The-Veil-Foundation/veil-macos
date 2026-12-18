@@ -74,7 +74,7 @@ and **HTTP/HTTPS**.
 - **TUN (all apps)** — routes *everything* (Telegram, terminal, games, UDP) through `veil-core`'s
   native macOS `utun` and custom Rust userspace TCP/UDP/DNS stack, with Darwin `libproc`
   per-process routing. One privileged-helper install, then server switches hot-swap with zero
-  password prompts.
+  password prompts. After upgrading, reinstall the helper from Settings to use protocol v12.
 
 ### Routing
 
@@ -97,8 +97,7 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
   Settings → Subscriptions and keeps URLs in the local `0600` store and IDs in user defaults.
 - **Diagnostics you can actually send.** *Settings → Privacy → Export diagnostics* produces a
   report with URLs, tokens and IDs already removed.
-- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads the pinned `veil-core` release and
-  verifies its SHA-256 against `SHA256SUMS`; it aborts on any mismatch.
+- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads Veil Core 0.2.3 for your Mac and verifies its SHA-256 checksum. The core must support `check`, `/health` and network refresh.
 
 ### Everything else
 
@@ -108,8 +107,9 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
   camera or decoding an image file.
 - **Fast switching** — switching servers in the same mode keeps the transport up and only
   restarts the core. Sub-second, no password prompt.
-- **Latency testing** — TCP-connect ping per server or per group, with host-route bypass while
-  TUN is active. Sort by ping, filter to alive-only, search.
+- **Latency testing** — Veil Core streams TCP, ICMP and HTTP HEAD/GET results for nodes and
+  groups. In TUN mode probes use the physical interface. Use the node menu to check the exit
+  country or run a speed test on demand. Measured countries apply to filters and groups for this session.
 - **Menu-bar control** — connect, disconnect and quick-switch without opening the window.
 - **System integration** — launch at login via `SMAppService`, notifications on connect /
   disconnect / reconnect.
@@ -142,10 +142,12 @@ SwiftUI app (Veil)
 
 ## Build from source
 
+Install Xcode. Building the optional local copy of Veil Core also requires Rust and Cargo.
+
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-macos.git && cd veil-macos
 
-Scripts/fetch-veil-core.sh   # downloads pinned veil-core binary (arch detected automatically)
+Scripts/fetch-veil-core.sh   # downloads pinned veil-core (architecture detected automatically)
 # or build locally from ../veil-core:
 # Scripts/build-veil-core.sh
 

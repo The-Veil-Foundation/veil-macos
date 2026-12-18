@@ -19,6 +19,7 @@ struct ListFilter {
     var tags: [String] = []
     /// ISO codes, OR-ed among themselves and AND-ed with the other kinds.
     var countries: [String] = []
+    var exitCountries: [UUID: String] = [:]
     var protocols: [ProxyProtocol] = []
     var showHidden: Bool = false
     /// Injected so the builder stays a pure function of its arguments; the app
@@ -96,7 +97,7 @@ enum ServerListBuilder {
         case .country:
             return facetSections(sources: sources, annotations: annotations,
                                  filter: filter, autoTags: autoTags) { server in
-                NodeFacets(for: server).country.map {
+                (filter.exitCountries[server.id] ?? NodeFacets(for: server).country).map {
                     [Facet(key: $0, title: NodeFacets.countryName(for: $0, locale: locale))]
                 } ?? []
             }
@@ -215,7 +216,7 @@ enum ServerListBuilder {
                Set(AutoTags.all(for: row, annotation: annotation, derived: autoTags))
                    .isDisjoint(with: filter.tags) { continue }
             if !filter.countries.isEmpty {
-                guard let country = NodeFacets.country(in: row.name, proto: row.proto),
+                guard let country = filter.exitCountries[row.id] ?? NodeFacets.country(in: row.name, proto: row.proto),
                       filter.countries.contains(country) else { continue }
             }
             if !filter.protocols.isEmpty, !filter.protocols.contains(row.proto) { continue }

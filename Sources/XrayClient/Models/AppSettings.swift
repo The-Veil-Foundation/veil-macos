@@ -3,7 +3,7 @@ import Foundation
 /// How traffic is captured.
 enum TunnelMode: String, Codable, CaseIterable, Identifiable {
     case systemProxy   // SOCKS/HTTP system proxy (no admin, browsers only)
-    case tun           // full-traffic TUN via tun2socks (needs admin)
+    case tun           // full-traffic TUN via Veil Core (needs admin)
 
     var id: String { rawValue }
     var title: String {
@@ -166,18 +166,11 @@ struct AppSettings: Codable, Equatable {
     // Resolver
     var dns = DNSSettings()
 
-    // sing-box TUN. Process-aware rules only work when sing-box owns the
-    // interface, so the native inbound is the default and tun2socks is the
-    // fallback for anyone who hits a problem with it.
-    var useNativeTun: Bool = true
-    var tunStrictRoute: Bool = false
-    var tunStack: String = ""
-
     /// How a balancer entry — a panel profile such as "Europe | Auto" — picks
     /// the node it uses when Xray runs it.
     var balancerStrategy: BalancerStrategy = .leastPing
 
-    // Local control API (Clash-compatible, served by sing-box). Off unless
+    // Local control API (Clash-compatible, served by Veil Core). Off unless
     // asked for: it is one more listening port, and its secret is random per
     // launch, so nothing outside Veil could use it anyway. Stored under a new
     // key so the old default-on value is not carried forward.
@@ -284,9 +277,6 @@ struct AppSettings: Codable, Equatable {
         communityLists = get(.communityLists, [])
         communityListTarget = get(.communityListTarget, .proxy)
         dns = get(.dns, DNSSettings())
-        useNativeTun = get(.useNativeTun, true)
-        tunStrictRoute = get(.tunStrictRoute, false)
-        tunStack = get(.tunStack, "")
         balancerStrategy = get(.balancerStrategy, .leastPing)
         clashAPIEnabled = get(.clashAPIEnabled, false)
         controlAPIPort = get(.controlAPIPort, 9090)
@@ -374,6 +364,9 @@ enum BalancerStrategy: String, Codable, CaseIterable, Identifiable, Sendable {
     case leastLoad
     /// Each new connection to the next node in turn.
     case roundRobin
+    #if os(macOS)
+    case fallback
+    #endif
     /// Each new connection to a random node.
     case random
 
@@ -385,6 +378,9 @@ enum BalancerStrategy: String, Codable, CaseIterable, Identifiable, Sendable {
         case .leastPing:  return "Fastest"
         case .leastLoad:  return "Most stable"
         case .roundRobin: return "Round robin"
+        #if os(macOS)
+        case .fallback: return "First available"
+        #endif
         case .random:     return "Random"
         }
     }

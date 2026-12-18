@@ -12,7 +12,7 @@ func checkedVeilProfile(_ active: ProxyConfig, _ servers: [ProxyConfig],
         active: active, allServers: servers, settings: settings,
         ports: InboundPorts(), includeTun: tun, controlPort: 0, controlSecret: "")
     if tun {
-        data = try CoreConfigGuard.sanitize(data, cachePath: "/tmp/unused", workingDirectory: "/tmp/unused")
+        data = try CoreConfigGuard.sanitize(data)
     }
     let config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     XCTAssertEqual((config["tun"] as? [String: Any])?["enabled"] as? Bool, tun, file: file, line: line)
@@ -22,6 +22,15 @@ func checkedVeilProfile(_ active: ProxyConfig, _ servers: [ProxyConfig],
 }
 
 final class VeilCoreProfileTests: XCTestCase {
+    func testPlaceholderWithOneValidMemberUsesItsEndpoint() throws {
+        var group = ProxyConfig(name: "group", proto: .http, address: "", port: 0)
+        let member = ProxyConfig(name: "member", proto: .http, address: "node.test", port: 443)
+        group.alternates = [member]
+        let actual = VeilCoreProfileBuilder.singleProfileObject(for: group)
+        let expected = VeilCoreProfileBuilder.singleProfileObject(for: member)
+        XCTAssertEqual(actual as NSDictionary, expected as NSDictionary)
+    }
+
     private func reality() -> ProxyConfig {
         var node = ProxyConfig(name: "DE", proto: .vless, address: "127.0.0.1", port: 443)
         node.uuid = "11111111-2222-3333-4444-555555555555"

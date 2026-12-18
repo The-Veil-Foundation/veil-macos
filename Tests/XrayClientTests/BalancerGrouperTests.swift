@@ -60,14 +60,14 @@ final class BalancerGrouperTests: XCTestCase {
         XCTAssertFalse(grouped[0].isBalancer)
     }
 
-    func testXrayBalancerConfigHasMultipleProxyOutbounds() {
+    func testVeilBalancerConfigHasMultipleProxyOutbounds() {
         var main = ProxyConfig(name: "NL", proto: .vless, address: "nl-1.example.com", port: 443)
         main.uuid = "u"
         var alt = ProxyConfig(name: "NL-02", proto: .vless, address: "nl-2.example.com", port: 443)
         alt.uuid = "u"
         main.alternates = [alt]
 
-        let dict = XrayConfigBuilder.build(for: main)
+        let dict = VeilCoreProfileBuilder.singleProfileObject(for: main)
         let outbounds = dict["outbounds"] as! [[String: Any]]
         let proxyTags = outbounds.compactMap { $0["tag"] as? String }
         XCTAssertTrue(proxyTags.contains("proxy-0"))
@@ -77,43 +77,10 @@ final class BalancerGrouperTests: XCTestCase {
         let routing = dict["routing"] as! [String: Any]
         let rules = routing["rules"] as! [[String: Any]]
         let finalRule = rules.last!
-        XCTAssertEqual(finalRule["balancerTag"] as? String, "proxy")
-
+        XCTAssertEqual(finalRule["balancerTag"] as? String, "balancer")
         let balancers = routing["balancers"] as! [[String: Any]]
-        XCTAssertEqual(balancers[0]["tag"] as? String, "proxy")
-        let selector = balancers[0]["selector"] as! [String]
-        XCTAssertTrue(selector.contains("proxy-0"))
-        XCTAssertTrue(selector.contains("proxy-1"))
-    }
-
-    func testSingBoxBalancerConfigHasUrltestOutbound() {
-        var main = ProxyConfig(name: "NL", proto: .hysteria2, address: "nl-1.example.com", port: 443)
-        main.password = "p"
-        var alt = ProxyConfig(name: "NL-02", proto: .hysteria2, address: "nl-2.example.com", port: 443)
-        alt.password = "p"
-        main.alternates = [alt]
-
-        let dict = SingBoxConfigBuilder.build(for: main)
-        let outbounds = dict["outbounds"] as! [[String: Any]]
-        let tags = outbounds.compactMap { $0["tag"] as? String }
-        // Nodes now carry stable per-server tags, and the balancer is a group
-        // over them; `proxy` is the selector that fronts the whole graph.
-        let mainTag = ProfileTags.server(main.id)
-        let altTag = ProfileTags.server(alt.id)
-        let groupTag = ProfileTags.group(main.id)
-        XCTAssertTrue(tags.contains(mainTag))
-        XCTAssertTrue(tags.contains(altTag))
-        XCTAssertTrue(tags.contains(groupTag))
-        XCTAssertTrue(tags.contains(ProfileTags.defaultSelector))
-
-        let urltest = outbounds.first { $0["tag"] as? String == groupTag }
-        XCTAssertEqual(urltest?["type"] as? String, "urltest")
-        let members = urltest?["outbounds"] as! [String]
-        XCTAssertTrue(members.contains(mainTag))
-        XCTAssertTrue(members.contains(altTag))
-
-        let selector = outbounds.first { $0["tag"] as? String == ProfileTags.defaultSelector }
-        XCTAssertEqual(selector?["default"] as? String, groupTag)
+        XCTAssertEqual(balancers[0]["tag"] as? String, "balancer")
+        XCTAssertEqual(balancers[0]["selector"] as? [String], ["proxy-"])
     }
 }
 
@@ -164,21 +131,16 @@ final class BalancerHeuristicScopeTests: XCTestCase {
         let payload = BalancerGrouper.applied(to: SubscriptionPayloadParser.parse(body))
         let group = payload.groups[0]
 
-        var input = ProfileAssembler.Input()
-        input.servers = payload.servers
-        input.subscriptionGroups = payload.groups
-        input.activeServerID = group.id
-
-        let outbounds = SingBoxProfileBuilder
-            .build(ProfileAssembler.profile(input))["outbounds"] as! [[String: Any]]
-        let urltest = outbounds.first { $0["tag"] as? String == ProfileTags.group(group.id) }
-        XCTAssertEqual(urltest?["type"] as? String, "urltest")
-        XCTAssertEqual(urltest?["outbounds"] as? [String],
-                       payload.servers.map { ProfileTags.server($0.id) })
-
-        let selector = outbounds.first { $0["tag"] as? String == ProfileTags.defaultSelector }
-        XCTAssertEqual(selector?["default"] as? String, ProfileTags.group(group.id),
-                       "connecting to the group is connecting to the whole balancer")
+        var settings = AppSettings()
+        settings.serverGroups = payload.groups
+        settings.customRules = [RoutingRule(target: .group(group.id), domains: ["example.org"])]
+        let active = payload.servers[0]
+        let config = VeilCoreProfileBuilder.buildRunConfig(active: active, allServers: payload.servers,
+            settings: settings, ports: InboundPorts(), includeTun: true, controlPort: 0, controlSecret: "")
+        let profiles = config["profiles"] as! [String: [String: Any]]
+        let routing = profiles[ProfileTags.server(active.id)]?["routing"] as! [String: Any]
+        let balancers = routing["balancers"] as! [[String: Any]]
+        XCTAssertEqual(balancers.first?["selector"] as? [String], payload.servers.map { ProfileTags.server($0.id) })
     }
 
     func testConfigWithoutGroupsIsAlsoLeftAlone() {

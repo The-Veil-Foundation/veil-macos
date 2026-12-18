@@ -9,6 +9,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}"
+if [ ! -x Sources/XrayClient/Resources/veil-core ]; then
+  echo "Missing veil-core. Run Scripts/fetch-veil-core.sh first." >&2
+  exit 1
+fi
 
 VERSION="${1:-$(cat "${ROOT}/VERSION")}"
 ARCH="${2:-}"
@@ -62,7 +66,7 @@ mkdir -p "${APP_DIR}/Contents/Resources"
 cp "${BIN_PATH}/${BUILD_NAME}" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 stamp_sdk_version "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 
-# Bundled resources (the xray and sing-box binaries live in the SPM resource bundle).
+# SwiftPM bundles Veil Core and the localizations.
 BUNDLE="${BIN_PATH}/${BUILD_NAME}_${BUILD_NAME}.bundle"
 if [ -d "${BUNDLE}" ]; then
   cp -R "${BUNDLE}" "${APP_DIR}/Contents/Resources/"
@@ -77,9 +81,7 @@ stamp_sdk_version "${HELPER_DIR}/VeilHelper"
 # The routing core runs as root when the native TUN inbound is used, so the
 # helper gets its own copy: root must not execute a binary inside a bundle the
 # user can write to.
-if [ -f "${ROOT}/Sources/XrayClient/Resources/veil-core" ]; then
-  cp "${ROOT}/Sources/XrayClient/Resources/veil-core" "${HELPER_DIR}/veil-core"
-fi
+cp "${ROOT}/Sources/XrayClient/Resources/veil-core" "${HELPER_DIR}/veil-core"
 cp "${ROOT}/Scripts/install-daemon.sh" "${HELPER_DIR}/install-daemon.sh"
 cp "${ROOT}/Scripts/uninstall-daemon.sh" "${HELPER_DIR}/uninstall-daemon.sh"
 chmod +x "${HELPER_DIR}"/* 2>/dev/null || true

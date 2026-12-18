@@ -1,7 +1,7 @@
 # Security Policy
 
 Veil is a macOS VPN client. It runs a privileged launchd helper for TUN mode
-and launches the bundled Xray-core, sing-box and tun2socks binaries.
+and launches the bundled Veil Core executable.
 
 ## Supported versions
 
@@ -39,17 +39,17 @@ guaranteed fix date.
 ## Scope
 
 In scope: the app, its privileged helper and installer, the local control and
-MCP socket, the update flow, and the bundled core binaries as shipped.
+MCP socket, the update flow, and the bundled core as shipped.
 
 Out of scope: vulnerabilities in the upstream projects themselves — report
-those to Xray-core, sing-box or tun2socks — and anything that already requires
+those to the relevant upstream maintainers — and anything that already requires
 the user's account, their admin password, or root.
 
 ## What Veil already does
 
 - No third-party Swift dependencies.
-- Bundled cores are pinned by version and SHA-256 in `Scripts/cores.lock` and
-  verified before packaging.
+- The default build downloads a pinned Veil Core release and verifies the
+  architecture-specific binary against the release SHA-256 manifest.
 - A downloaded update is checked against the SHA-256 GitHub publishes for the
   release asset before it is unpacked. This does not replace signing, which
   needs a paid Apple Developer membership the project does not have.

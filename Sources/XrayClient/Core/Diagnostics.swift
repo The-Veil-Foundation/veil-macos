@@ -43,7 +43,7 @@ enum Diagnostics {
                 helperVeilCoreVersion: helperCoreVer,
                 helperInstalled: PrivilegedHelper.isInstalled,
                 helperProtocol: PrivilegedHelper.installedVersion,
-                tunnelUp: PrivilegedHelper.tunnelIsUp,
+                tunnelUp: coreStatus.running,
                 nativeCoreRunning: coreStatus.running,
                 nativeCoreLog: coreStatus.log,
                 physicalInterface: PhysicalInterface.current()?.name,
@@ -119,9 +119,7 @@ enum Diagnostics {
 
         lines.append("## Settings")
         lines.append("mode: \(store.settings.mode.rawValue)")
-        lines.append("native tun: \(store.settings.useNativeTun)")
-        lines.append("tun stack: \(store.settings.tunStack.isEmpty ? "auto (gvisor)" : store.settings.tunStack)")
-        lines.append("strict route: \(store.settings.tunStrictRoute)")
+        lines.append("native tun: true")
         lines.append("ipv6: \(store.settings.ipv6Enabled)")
         lines.append("dns in tunnel: \(store.settings.dns.enabled) (fake-ip: \(store.settings.dns.fakeIPEnabled))")
         lines.append("socks port: \(store.settings.socksPort)")

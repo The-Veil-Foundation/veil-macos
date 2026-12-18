@@ -636,7 +636,7 @@ struct RoutingSheet: View {
                     Text(err).font(.caption2).foregroundStyle(.red)
                 }
 
-                Text(loc("Used by the Xray core. The sing-box core downloads the matching rule-sets on its own."))
+                Text(loc("geosite:/geoip: rules need these files."))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)

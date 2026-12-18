@@ -22,17 +22,11 @@ enum ConfigValidator {
         return await checkProfile(profile)
     }
 
-    /// Veil Core has no check command. Load the profile without a TUN
-    /// or proxy listeners. Its authenticated loopback API only starts after
-    /// the engine has successfully built the active profile.
+    /// Validates a `veil-core` run config using `veil-core check -c`, without
+    /// opening TUN devices or binding local sockets.
     static func checkProfile(_ profile: [String: Any]) async -> Outcome {
-        guard let active = profile["active"] as? String else { return .unavailable }
-        guard let binary = CoreBinary.locate("veil-core"),
-              let port = PortAllocator.free(count: 1, from: Int.random(in: 30_000...49_000)).first
-        else { return .unavailable }
+        guard let binary = CoreBinary.locate("veil-core") else { return .unavailable }
 
-        let secret = UUID().uuidString
-        let client = ControlAPIClient(port: port, secret: secret)
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("veil-check-\(UUID())", isDirectory: true)
         do {
@@ -40,48 +34,43 @@ enum ConfigValidator {
                                                     attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: directory) }
             let file = directory.appendingPathComponent("config.json")
-            let log = directory.appendingPathComponent("stderr")
-            var config = profile.filter { ["active", "profiles", "options"].contains($0.key) }
-            config["control"] = ["listen": "127.0.0.1:\(port)", "secret": secret]
-            let data = try JSONSerialization.data(withJSONObject: config)
-            guard SecureFile.write(data, to: file), SecureFile.write(Data(), to: log) else {
-                return .unavailable
-            }
-            let errors = try FileHandle(forWritingTo: log)
-            defer { try? errors.close() }
-            let process = Process()
-            process.executableURL = binary
-            process.arguments = ["run", "-c", file.path]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = errors
-            try process.run()
-            defer {
-                if process.isRunning {
-                    process.terminate()
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
-                        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            let data = try JSONSerialization.data(withJSONObject: profile)
+            guard SecureFile.write(data, to: file) else { return .unavailable }
+
+            let checkResult: (status: Int32, stderr: String) = await withCheckedContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let process = Process()
+                    let errPipe = Pipe()
+                    process.executableURL = binary
+                    process.arguments = ["check", "-c", file.path]
+                    process.standardOutput = FileHandle.nullDevice
+                    process.standardError = errPipe
+                    do {
+                        try process.run()
+                        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                        process.waitUntilExit()
+                        let errText = String(data: errData, encoding: .utf8)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        cont.resume(returning: (process.terminationStatus, errText))
+                    } catch {
+                        cont.resume(returning: (-1, error.localizedDescription))
                     }
                 }
             }
 
-            let deadline = ContinuousClock.now.advanced(by: .seconds(4))
-            while process.isRunning, ContinuousClock.now < deadline {
-                try Task.checkCancellation()
-                if let tag = try? await client.selected(in: ProfileTags.defaultSelector) {
-                    return tag == active ? .ok : .unavailable
-                }
-                try await Task.sleep(for: .milliseconds(40))
+            try Task.checkCancellation()
+
+            if checkResult.status == 0 {
+                return .ok
             }
-            guard !process.isRunning else { return .unavailable }
-            let message = try String(contentsOf: log, encoding: .utf8)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return message.isEmpty ? .unavailable : .failed(message)
+            return checkResult.stderr.isEmpty ? .unavailable : .failed(checkResult.stderr)
         } catch is CancellationError {
             return .unavailable
         } catch {
             return .failed(error.localizedDescription)
         }
     }
+
     #endif
 
     /// The credential this protocol cannot connect without, when it is absent.

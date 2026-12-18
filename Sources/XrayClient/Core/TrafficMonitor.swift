@@ -2,102 +2,54 @@
 import Foundation
 import Observation
 
-/// Tracks live RX/TX throughput on the primary physical interface.
-///
-/// Kept outside `DockStatusPill` so structural view changes — toggling the log
-/// pane, switching tabs, entering selection mode, or resizing across the
-/// compact threshold — can pause sampling without resetting the display to `0 KB/s`.
+/// Rates and session totals from the active core.
 @MainActor
 @Observable
 final class TrafficMonitor {
-    /// Counters and the interfaces that contributed to this reading.
-    struct ByteSample: Equatable, Sendable {
-        var rx: UInt32
-        var tx: UInt32
-        var interface: String = ""
-    }
-
     private(set) var rxPerSec: Double = 0
     private(set) var txPerSec: Double = 0
+    private(set) var upTotal: UInt64 = 0
+    private(set) var downTotal: UInt64 = 0
+    private(set) var vpnUpTotal: UInt64 = 0
+    private(set) var vpnDownTotal: UInt64 = 0
+    private(set) var tcpActive: UInt64 = 0
+    private(set) var udpActive: UInt64 = 0
 
-    @ObservationIgnored private let sampleProvider: @Sendable () -> ByteSample?
-    @ObservationIgnored private let interval: Duration
+    private(set) var directUpTotal: UInt64 = 0
+    private(set) var directDownTotal: UInt64 = 0
 
-    init(
-        interval: Duration = .seconds(1),
-        sampleProvider: @escaping @Sendable () -> ByteSample? = TrafficMonitor.readInterfaceBytes
-    ) {
-        self.interval = interval
-        self.sampleProvider = sampleProvider
-    }
-
-    /// SwiftUI cancels sampling when the window or the rate display hides.
-    func run() async {
-        guard !Task.isCancelled else { return }
-        var prev = sampleProvider()
-        var prevTime = ContinuousClock.now
+    func run(control: ControlAPIClient?) async {
+        guard let control else { return }
         while !Task.isCancelled {
             do {
-                try await Task.sleep(for: interval)
+                for try await tick in control.trafficStream() {
+                    guard !Task.isCancelled else { return }
+                    apply(tick)
+                }
             } catch {
-                break
+                if Task.isCancelled { return }
             }
-            guard !Task.isCancelled else { break }
-            let now = sampleProvider()
-            let nowTime = ContinuousClock.now
-            let elapsed = prevTime.duration(to: nowTime)
-            let seconds = Double(elapsed.components.seconds)
-                + Double(elapsed.components.attoseconds) / 1e18
-            record(previous: prev, current: now, elapsedSeconds: seconds)
-            prev = now
-            prevTime = nowTime
+            rxPerSec = 0
+            txPerSec = 0
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }
+    }
+
+    func apply(_ tick: ControlAPIClient.TrafficTick) {
+        rxPerSec = Double(tick.down)
+        txPerSec = Double(tick.up)
+        upTotal = tick.upTotal
+        downTotal = tick.downTotal
+        directUpTotal = tick.directUp
+        directDownTotal = tick.directDown
+        vpnUpTotal = tick.vpnUp
+        vpnDownTotal = tick.vpnDown
+        tcpActive = tick.tcpActive
+        udpActive = tick.udpActive
     }
 
     func reset() {
-        rxPerSec = 0
-        txPerSec = 0
-    }
-
-    func record(previous: ByteSample?, current: ByteSample?, elapsedSeconds seconds: Double) {
-        guard let previous, let current, seconds > 0.1 else { return }
-        // The next sample becomes the baseline. A smaller counter on another
-        // interface is not a UInt32 wrap on the old one.
-        guard previous.interface == current.interface else { return }
-        // The interface counters wrap at UInt32.max.
-        rxPerSec = Double(current.rx &- previous.rx) / seconds
-        txPerSec = Double(current.tx &- previous.tx) / seconds
-    }
-
-    /// Reads cumulative RX/TX bytes on the primary physical interface via
-    /// `getifaddrs` (zero subprocesses, works in both System Proxy and TUN).
-    private nonisolated static func readInterfaceBytes() -> ByteSample? {
-        let targetName = PhysicalInterface.current()?.name
-        var addresses: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&addresses) == 0, let first = addresses else { return nil }
-        defer { freeifaddrs(addresses) }
-
-        var rx: UInt32 = 0
-        var tx: UInt32 = 0
-        var interfaces: [String] = []
-        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
-            guard let addr = entry.pointee.ifa_addr,
-                  addr.pointee.sa_family == UInt8(AF_LINK),
-                  let data = entry.pointee.ifa_data else { continue }
-            let name = String(cString: entry.pointee.ifa_name)
-            if let targetName {
-                guard name == targetName else { continue }
-            } else {
-                guard name.hasPrefix("en") else { continue }
-            }
-            let ifData = data.assumingMemoryBound(to: if_data.self).pointee
-            rx &+= ifData.ifi_ibytes
-            tx &+= ifData.ifi_obytes
-            interfaces.append("\(name):\(if_nametoindex(name))")
-            if targetName != nil { break }
-        }
-        guard !interfaces.isEmpty else { return nil }
-        return ByteSample(rx: rx, tx: tx, interface: interfaces.sorted().joined(separator: ","))
+        apply(.init(up: 0, down: 0))
     }
 }
 #endif

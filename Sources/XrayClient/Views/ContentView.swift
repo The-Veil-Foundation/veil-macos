@@ -171,9 +171,9 @@ struct ContentView: View {
             pingAllIfUntested()
         }
         .task { await refreshHelperStaleness() }
-        .task(id: shouldMonitorTraffic) {
+        .task(id: "\(shouldMonitorTraffic)-\(connection.controlClient?.port ?? 0)") {
             guard shouldMonitorTraffic else { return }
-            await traffic.run()
+            await traffic.run(control: connection.controlClient)
         }
         .onChange(of: connection.isConnected) { _, connected in
             if !connected {
@@ -970,33 +970,12 @@ struct ContentView: View {
 
 // MARK: - Compact window
 
-/// A label that drops its title in the narrow window, where a row of five
-/// titled buttons no longer fits. The title stays for VoiceOver.
-private struct VeilLabelStyle: LabelStyle {
-    var iconOnly: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        if iconOnly {
-            Label(configuration)
-                .labelStyle(.iconOnly)
-                .font(.system(size: 13, weight: .medium))
-                .imageScale(.medium)
-                .frame(width: CompactLayout.toolbarIconWidth,
-                       height: CompactLayout.toolbarIconHeight)
-        } else {
-            Label(configuration).labelStyle(.titleAndIcon)
-        }
-    }
-}
-
 /// Where the window turns narrow.
 enum CompactLayout {
     /// Narrower than this and the header stacks, the toolbar drops its titles
     /// and the filter chips move into the view menu.
     static let threshold: CGFloat = 560
     static let minimumWidth: CGFloat = 360
-    static let toolbarIconWidth: CGFloat = 18
-    static let toolbarIconHeight: CGFloat = 16
 }
 
 extension EnvironmentValues {
@@ -1782,17 +1761,6 @@ extension View {
             self.buttonStyle(.glassProminent)
         } else {
             self.buttonStyle(.borderedProminent)
-        }
-    }
-
-    /// Liquid Glass toggle (a button-style toggle that picks up the glass
-    /// material when selected on macOS 26+), with a bordered-button fallback.
-    @ViewBuilder
-    func glassToggle() -> some View {
-        if #available(macOS 26.0, *) {
-            self.toggleStyle(.button).buttonStyle(.glass)
-        } else {
-            self.toggleStyle(.button)
         }
     }
 

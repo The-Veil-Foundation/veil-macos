@@ -41,6 +41,17 @@ final class ServerListBuilderTests: XCTestCase {
         XCTAssertTrue(store.filterCountries.isEmpty)
     }
 
+    func testMeasuredCountryOverridesTheLabelForGroupingAndFiltering() {
+        let server = node(named: "NL Premium")
+        let source = ListSource(id: UUID(), name: "Panel", servers: [server])
+        var filter = ListFilter()
+        filter.exitCountries = [server.id: "DE"]
+        filter.countries = ["DE"]
+        let sections = ServerListBuilder.sections(sources: [source], annotations: [:], grouping: .country, filter: filter)
+        XCTAssertEqual(sections.first?.servers.first?.id, server.id)
+        XCTAssertEqual(sections.first?.title, NodeFacets.countryName(for: "DE"))
+    }
+
     func testNoticesKeepManualLabelsWithoutAdvertisingAProtocol() {
         var notice = node(named: "Traffic remaining")
         notice.address = "0.0.0.0"

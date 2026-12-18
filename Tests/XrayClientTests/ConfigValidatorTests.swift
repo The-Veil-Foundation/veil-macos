@@ -22,7 +22,7 @@ final class ConfigValidatorTests: XCTestCase {
         guard case .failed(let message) = outcome else {
             return XCTFail("expected the core to refuse this, got \(outcome)")
         }
-        XCTAssertTrue(message.contains("veil-core error:"), message)
+        XCTAssertTrue(message.contains("veil-core"), message)
         XCTAssertTrue(message.contains("missing"), message)
     }
 

@@ -5,11 +5,13 @@ import XCTest
 final class DiagnosticsTests: XCTestCase {
 
     func testReportIncludesCoreVersionsSettingsHelperAndNativeCoreLogRedacted() {
+        let previousVault = Keychain.swapVaultForTesting(Keychain.inMemoryVaultForTesting())
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("veil-diag-\(UUID())", isDirectory: true)
         let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
         defer {
             store.flushPendingSave()
+            _ = Keychain.swapVaultForTesting(previousVault)
             try? FileManager.default.removeItem(at: directory)
         }
         var server = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)
@@ -24,8 +26,6 @@ final class DiagnosticsTests: XCTestCase {
             skipped: [SubscriptionPayload.SkipNote(label: "ssh", count: 2)]
         )
         store.settings.mode = .tun
-        store.settings.useNativeTun = true
-        store.settings.tunStack = ""
         store.settings.dns.fakeIPEnabled = true
 
         let connection = ConnectionManager()
@@ -56,7 +56,6 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(report.contains("xray:"))
         XCTAssertTrue(report.contains("## Connection"))
         XCTAssertTrue(report.contains("physical interface: en0"))
-        XCTAssertTrue(report.contains("tun stack: auto (gvisor)"))
         XCTAssertTrue(report.contains("fake-ip: true"))
         XCTAssertTrue(report.contains("native core running: true"))
         XCTAssertTrue(report.contains("skipped: ssh×2"))
