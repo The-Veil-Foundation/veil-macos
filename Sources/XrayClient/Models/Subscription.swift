@@ -89,9 +89,6 @@ struct Subscription: Codable, Identifiable, Equatable {
         return total <= 0
     }
 
-    /// True when there is any traffic figure worth putting on screen.
-    var hasTrafficInfo: Bool { usedBytes != nil }
-
     /// The manual/local group is the one that never had a URL. A subscription
     /// whose URL is in the Keychain is not manual even while `url` is nil.
     var isManual: Bool { url == nil && hasStoredURL != true }

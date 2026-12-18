@@ -43,7 +43,6 @@ struct ListSectionView: View {
     @State private var qrServer: ProxyConfig?
     @State private var pendingDeletion: ProxyConfig?
     @State private var editing: ProxyConfig?
-    @State private var showHiddenHere = false
     @State private var dropTargetServerID: UUID?
 
     /// The subscription this section stands for, when it stands for one.

@@ -33,13 +33,6 @@ enum VeilCoreProfileBuilder {
         }
     }
 
-    /// Whether `veil-core` should handle this connection. Since `veil-core` now
-    /// supports every protocol and per-server/per-group routing rules, this is
-    /// true whenever the bundled `veil-core` binary is present.
-    static func canHandle(server: ProxyConfig, rules: [RoutingRule]) -> Bool {
-        CoreBinary.locate("veil-core") != nil && supports(server)
-    }
-
     /// Builds a single-node or balancer profile for rv-config.
     static func singleProfileObject(for server: ProxyConfig,
                                             balancerStrategy: BalancerStrategy = .leastPing) -> [String: Any] {

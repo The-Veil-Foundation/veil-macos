@@ -97,7 +97,7 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
   Settings → Subscriptions and keeps URLs in the local `0600` store and IDs in user defaults.
 - **Diagnostics you can actually send.** *Settings → Privacy → Export diagnostics* produces a
   report with URLs, tokens and IDs already removed.
-- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads Veil Core 0.2.2 for your Mac and verifies its SHA-256 checksum. The core must support `check`, `/health` and network refresh.
+- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads Veil Core 0.2.3 for your Mac and verifies its SHA-256 checksum. The core must support `check`, `/health` and network refresh.
 
 ### Everything else
 

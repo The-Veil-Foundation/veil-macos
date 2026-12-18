@@ -49,7 +49,10 @@ final class InstanceLockTests: XCTestCase {
     func testSecondaryControlServerDoesNotStartOrUnlinkSocket() {
         let server = ControlServer()
         server.ownsSocket = false
-        let store = ServerStore()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("veil-lock-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
         let connection = ConnectionManager()
 
         var settings = AppSettings()

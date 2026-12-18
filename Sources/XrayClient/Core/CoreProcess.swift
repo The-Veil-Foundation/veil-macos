@@ -105,7 +105,6 @@ final class CoreProcess {
     /// termination handler, and that handler used to be the only thing that
     /// removed it, so every server switch left one behind in the temp folder.
     private var configURL: URL?
-    private let queue = DispatchQueue(label: "veil.process")
 
     /// Called on the main queue with each new log line.
     var onLog: (@Sendable (String) -> Void)?

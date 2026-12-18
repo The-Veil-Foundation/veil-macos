@@ -22,15 +22,53 @@ enum Keychain {
     private static let vaultAccount = "vault.v1"
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var vault = Vault(
-        read: readVault,
-        readLegacy: readLegacyItems,
-        write: writeVault,
-        deleteLegacy: { account in
-            let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
-            return status == errSecSuccess || status == errSecItemNotFound
+    nonisolated(unsafe) private static var vault = makeDefaultVault()
+
+    private static func makeDefaultVault() -> Vault {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return inMemoryVaultForTesting()
         }
-    )
+        #endif
+        return Vault(
+            read: readVault,
+            readLegacy: readLegacyItems,
+            write: writeVault,
+            deleteLegacy: { account in
+                let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
+                return status == errSecSuccess || status == errSecItemNotFound
+            }
+        )
+    }
+
+    #if DEBUG
+    /// Replaces the backing vault during tests so `swift test` never touches or
+    /// prompts on the user's real login Keychain.
+    @discardableResult
+    static func swapVaultForTesting(_ replacement: Vault) -> Vault {
+        lock.lock()
+        defer { lock.unlock() }
+        let previous = vault
+        vault = replacement
+        return previous
+    }
+
+    static func inMemoryVaultForTesting() -> Vault {
+        final class MemoryBox: @unchecked Sendable {
+            var data: [String: String] = [:]
+        }
+        let box = MemoryBox()
+        return Vault(
+            read: { box.data },
+            readLegacy: { [:] },
+            write: { next in
+                box.data = next
+                return true
+            },
+            deleteLegacy: { _ in true }
+        )
+    }
+    #endif
 
     @discardableResult
     static func set(_ value: String, account: String) -> Bool {

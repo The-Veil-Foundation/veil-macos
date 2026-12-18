@@ -377,12 +377,6 @@ final class ServerStore {
         save()
     }
 
-    func setNote(_ note: String, id: UUID) {
-        guard let idx = subscriptions.firstIndex(where: { $0.id == id }) else { return }
-        subscriptions[idx].note = note.isEmpty ? nil : note
-        save()
-    }
-
     func select(_ serverID: UUID) {
         selectedServerID = serverID
         settings.lastSelectedServerID = serverID

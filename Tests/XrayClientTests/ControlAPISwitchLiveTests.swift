@@ -34,8 +34,7 @@ final class ControlAPISwitchLiveTests: XCTestCase {
         process.standardError = FileHandle.nullDevice
         try process.run()
         defer {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            Self.stop(process)
         }
 
         let client = ControlAPIClient(port: api, secret: "test-secret")
@@ -81,8 +80,7 @@ final class ControlAPISwitchLiveTests: XCTestCase {
         process.standardError = FileHandle.nullDevice
         try process.run()
         defer {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            Self.stop(process)
         }
         _ = try await waitForSelection(ControlAPIClient(port: ports[1], secret: "test-secret"))
         for (client, expected) in [(matching, named), (other, active)] {
@@ -142,6 +140,22 @@ final class ControlAPISwitchLiveTests: XCTestCase {
             guard status == 0 else { throw POSIXError(.ECONNREFUSED) }
             let request = "GET http://192.0.2.1:8080/a HTTP/1.1\r\nHost: 192.0.2.1:8080\r\n\r\n"
             try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: Data(request.utf8))
+        }
+    }
+
+    private static func stop(_ process: Process, timeout: TimeInterval = 2.0) {
+        guard process.isRunning else { return }
+        process.terminate()
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if process.isRunning {
+            kill(process.processIdentifier, SIGKILL)
+            let killDeadline = Date().addingTimeInterval(1.0)
+            while process.isRunning && Date() < killDeadline {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
         }
     }
 

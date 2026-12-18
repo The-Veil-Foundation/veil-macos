@@ -5,11 +5,13 @@ import XCTest
 final class DiagnosticsTests: XCTestCase {
 
     func testReportIncludesCoreVersionsSettingsHelperAndNativeCoreLogRedacted() {
+        let previousVault = Keychain.swapVaultForTesting(Keychain.inMemoryVaultForTesting())
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("veil-diag-\(UUID())", isDirectory: true)
         let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
         defer {
             store.flushPendingSave()
+            _ = Keychain.swapVaultForTesting(previousVault)
             try? FileManager.default.removeItem(at: directory)
         }
         var server = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)

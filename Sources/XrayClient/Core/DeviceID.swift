@@ -115,11 +115,6 @@ enum DeviceID {
         cache.set(nil, for: account)
     }
 
-    /// True when this subscription has an identifier of its own.
-    static func hasOverride(for subscriptionID: UUID) -> Bool {
-        read(account: account(for: subscriptionID)) != nil
-    }
-
     // MARK: - Storage
 
     private static func account(for subscriptionID: UUID?) -> String {
