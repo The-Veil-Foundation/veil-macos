@@ -2,8 +2,8 @@
 
 ## Setup
 
-Install Xcode with a Swift 6 toolchain and stable Rust with Cargo. Veil targets macOS 14+.
-Fork the repo, then build the pinned Veil Core revision before running tests.
+Install Xcode with a Swift 6 toolchain. Veil targets macOS 14+.
+Fork the repo, then download the pinned Veil Core release before running tests.
 
 ```bash
 git clone https://github.com/<your-fork>/veil-macos.git && cd veil-macos
@@ -11,7 +11,7 @@ Scripts/fetch-veil-core.sh
 ```
 
 Swift Package Manager includes the resulting executable as a resource. To test local core
-changes, run `Scripts/build-veil-core.sh` with a checkout at `../veil-core`.
+changes, install Rust with Cargo and run `Scripts/build-veil-core.sh` with a checkout at `../veil-core`.
 
 Build and run:
 
@@ -41,7 +41,7 @@ Scripts/test-main-window.sh
 
 ### Updating Veil Core
 
-Set `REVISION` in `Scripts/fetch-veil-core.sh` to a full commit ID and rerun the script.
+Update the default version in `Scripts/fetch-veil-core.sh` and rerun the script for both architectures.
 Verify profile validation, live probes, System Proxy and TUN before shipping.
 
 ### Working on TUN mode

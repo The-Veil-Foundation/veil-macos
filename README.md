@@ -97,7 +97,7 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
   Settings → Subscriptions and keeps URLs in the local `0600` store and IDs in user defaults.
 - **Diagnostics you can actually send.** *Settings → Privacy → Export diagnostics* produces a
   report with URLs, tokens and IDs already removed.
-- **Pinned core.** `Scripts/fetch-veil-core.sh` builds the pinned `veil-core` commit with Cargo and its lockfile. Install Rust with rustup first. Setting `VEIL_CORE_VERSION` selects a published release with SHA-256 verification. The core must support `check`, `/health` and network refresh.
+- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads Veil Core 0.2.2 for your Mac and verifies its SHA-256 checksum. The core must support `check`, `/health` and network refresh.
 
 ### Everything else
 
@@ -142,12 +142,12 @@ SwiftUI app (Veil)
 
 ## Build from source
 
-Install Xcode and stable Rust with Cargo. The default build pins the Veil Core source revision.
+Install Xcode. Building the optional local copy of Veil Core also requires Rust and Cargo.
 
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-macos.git && cd veil-macos
 
-Scripts/fetch-veil-core.sh   # builds pinned veil-core (architecture detected automatically)
+Scripts/fetch-veil-core.sh   # downloads pinned veil-core (architecture detected automatically)
 # or build locally from ../veil-core:
 # Scripts/build-veil-core.sh
 

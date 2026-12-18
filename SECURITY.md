@@ -48,8 +48,8 @@ the user's account, their admin password, or root.
 ## What Veil already does
 
 - No third-party Swift dependencies.
-- The default build checks out an exact Veil Core commit and uses Cargo with
-  `--locked`. Explicit release downloads are checked against the release SHA-256 manifest.
+- The default build downloads a pinned Veil Core release and verifies the
+  architecture-specific binary against the release SHA-256 manifest.
 - A downloaded update is checked against the SHA-256 GitHub publishes for the
   release asset before it is unpacked. This does not replace signing, which
   needs a paid Apple Developer membership the project does not have.

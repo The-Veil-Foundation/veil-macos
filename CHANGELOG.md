@@ -5,9 +5,22 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
-- Veil Core now handles latency probes, profile checks, traffic counters and connection health.
-- Check a node’s exit country or measure its speed from the context menu. Groups can use the first available node.
-- Native TUN recovers network state through Veil Core. Reinstall the helper from Settings for protocol v12.
+## [1.21.0] — 2026-12-18
+
+### Before connecting
+
+If you use TUN, reinstall the privileged helper from **Settings → Tunnel** after updating. This release requires helper protocol v12. System Proxy works without the helper.
+
+### Network diagnostics
+
+- Veil Core 0.2.2 measures TCP, ICMP and HTTP HEAD/GET latency and streams results as nodes respond. Under TUN, checks use the physical network interface.
+- Check a node’s exit country or run a speed test from its context menu. Country filters and grouping use the measured result for the current session.
+- Select **First available** to use the first healthy node in a group.
+
+### Connection reliability
+
+- Validate profiles before connecting and read traffic counters and connection health from Veil Core.
+- Refresh the physical network after a change and restore DNS and routes after an interrupted tunnel.
 
 ## [1.20.1] — 2026-12-16
 

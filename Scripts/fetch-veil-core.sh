@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Build the pinned source until a release includes the native macOS commands.
-# VEIL_CORE_VERSION explicitly selects a checksum-verified release instead.
+# Download the pinned Veil Core release and verify the selected macOS asset.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VEIL_CORE_VERSION:-}"
-REVISION="c49463db3aee3bf496ae57bf0e93ae7e752a4aea"
+VERSION="${VEIL_CORE_VERSION:-0.2.2}"
 REPO="${VEIL_CORE_REPO:-The-Veil-Foundation/veil-core}"
 ARCH="${TARGET_ARCH:-$(uname -m)}"
 
@@ -23,19 +21,9 @@ DEST="${ROOT}/Sources/XrayClient/Resources/veil-core"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-if [ -z "${VERSION}" ]; then
-  echo "Building veil-core from ${REPO} at ${REVISION}"
-  git init -q "${TMP_DIR}"
-  git -C "${TMP_DIR}" fetch --no-tags --depth=1 "https://github.com/${REPO}.git" "${REVISION}"
-  git -C "${TMP_DIR}" checkout --quiet --detach "${REVISION}"
-  test "$(git -C "${TMP_DIR}" rev-parse HEAD)" = "${REVISION}"
-  VEIL_CORE_DIR="${TMP_DIR}" "${ROOT}/Scripts/build-veil-core.sh"
-  exit 0
-fi
-
 echo "Fetching ${ASSET} (v${VERSION}) from ${REPO}..."
-curl -fsSL "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
-curl -fsSL "${BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
+curl -fsSL --retry 3 "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
+curl -fsSL --retry 3 "${BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
 
 EXPECTED="$(awk -v f="${ASSET}" '$2 == f { print $1; exit }' "${TMP_DIR}/SHA256SUMS")"
 if [ -z "${EXPECTED}" ]; then
