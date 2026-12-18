@@ -171,9 +171,9 @@ struct ContentView: View {
             pingAllIfUntested()
         }
         .task { await refreshHelperStaleness() }
-        .task(id: shouldMonitorTraffic) {
+        .task(id: "\(shouldMonitorTraffic)-\(connection.controlClient?.port ?? 0)") {
             guard shouldMonitorTraffic else { return }
-            await traffic.run()
+            await traffic.run(control: connection.controlClient)
         }
         .onChange(of: connection.isConnected) { _, connected in
             if !connected {

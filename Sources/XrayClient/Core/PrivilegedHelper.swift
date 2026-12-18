@@ -68,39 +68,6 @@ enum PrivilegedHelper {
 
     // MARK: - Commands
 
-    static func startTunnel(socksHost: String, socksPort: Int,
-                            serverIPs: [String], dnsServers: [String]) throws {
-        try perform(timeout: 30) { proxy, finish in
-            proxy.startTunnel(socksHost: socksHost, socksPort: socksPort,
-                              serverIPs: serverIPs, dnsServers: dnsServers,
-                              reply: finish)
-        }
-    }
-
-    static func stopTunnel() throws {
-        try perform(timeout: 20) { proxy, finish in
-            proxy.stopTunnel(reply: finish)
-        }
-    }
-
-    static func pinServerIPs(_ ips: [String]) throws {
-        try perform(timeout: 15) { proxy, finish in
-            proxy.pinServerIPs(ips, reply: finish)
-        }
-    }
-
-    static func addProbeRoutes(_ ips: [String]) throws {
-        try perform(timeout: 15) { proxy, finish in
-            proxy.addProbeRoutes(ips, reply: finish)
-        }
-    }
-
-    static func removeProbeRoutes() throws {
-        try perform(timeout: 15) { proxy, finish in
-            proxy.removeProbeRoutes(reply: finish)
-        }
-    }
-
     /// Starts the routing core as root against `config`.
     ///
     /// The bytes cross the boundary, not a filename: the helper validates the
@@ -150,20 +117,6 @@ enum PrivilegedHelper {
             }
         }
         return (running.value ?? false, tail.value)
-    }
-
-    /// Whether a tunnel is currently up according to the helper itself, rather
-    /// than according to a file someone could have left behind.
-    static var tunnelIsUp: Bool {
-        guard isInstalled else { return false }
-        let box = Box<Bool>()
-        try? perform(timeout: 5) { proxy, finish in
-            proxy.tunnelStatus { isUp, _ in
-                box.value = isUp
-                finish(nil)
-            }
-        }
-        return box.value ?? false
     }
 
     // MARK: - Plumbing

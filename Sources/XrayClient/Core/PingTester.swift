@@ -1,15 +1,15 @@
 import Foundation
-import Network
 import Observation
+#if os(iOS)
+import Network
 import os
+#endif
 
 /// Latency tester for the server list.
 ///
-/// The direct modes time a connection to the server itself; the proxy modes
-/// time a request sent through the node (see `PingMode`). While the tunnel is
-/// up, every direct probe is pinned to the physical interface: one that
-/// followed the default route into utun was answered by the tunnel's own TCP
-/// stack on this machine and read 1–2 ms for every server.
+/// On macOS all four `PingMode`s (`tcp`, `icmp`, `proxyHead`, `proxyGet`) are
+/// executed by `veil-core ping -c` (`rv-core::ping`), streaming NDJSON results
+/// live and pinning probes to the physical interface when TUN is active.
 @MainActor
 @Observable
 final class PingTester {
@@ -27,7 +27,7 @@ final class PingTester {
 
     /// Test a batch of servers concurrently (bounded), updating results live.
     /// `tunActive` pins the probes to the physical interface so they measure
-    /// the real path rather than the tunnel.
+    /// the real path rather than looping through `utun`.
     func test(_ servers: [ProxyConfig], tunActive: Bool = false, timeout: TimeInterval = 3.0) {
         let candidates: [(parentID: UUID, node: ProxyConfig)] = servers.flatMap { server in
             PingTester.probeCandidates(for: server).map { (server.id, $0) }
@@ -36,27 +36,33 @@ final class PingTester {
         testing.formUnion(candidates.map(\.parentID))
         let mode = self.mode
         let generation = resultGeneration
+        #if os(macOS)
         let url = probeURL
 
-        #if os(macOS)
         let physical = tunActive ? PhysicalInterface.current() : nil
-        if mode.usesProxy {
-            let request = ProxyProbe.Request(url: url, method: mode.httpMethod,
-                                             timeout: max(timeout, 5),
-                                             interface: physical?.name)
-            let taskID = UUID()
-            activeTasks[taskID] = Task.detached(priority: .userInitiated) {
-                await ProxyProbe.measure(candidates, request: request) { batch in
-                    await self.applyResults(batch, mode: mode, generation: generation)
-                }
-                _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
-            }
+        if tunActive && physical == nil {
+            for id in candidates.map(\.parentID) { results[id] = .some(nil); testing.remove(id) }
             return
         }
-        let boundIndex = physical?.index
+        let dns = tunActive ? PhysicalInterface.physicalDNS().resolvers : nil
+        let effectiveTimeout = mode.usesProxy ? max(timeout, 5) : timeout
+        let request = ProxyProbe.Request(
+            mode: mode,
+            url: url,
+            method: mode.httpMethod,
+            timeout: effectiveTimeout,
+            interface: physical?.name,
+            dns: dns?.isEmpty == false ? dns : nil
+        )
+        let taskID = UUID()
+        activeTasks[taskID] = Task.detached(priority: .userInitiated) {
+            await ProxyProbe.measure(candidates, request: request) { batch in
+                await self.applyResults(batch, mode: mode, generation: generation)
+            }
+            _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
+        }
         #else
         let boundIndex: UInt32? = nil
-        #endif
 
         let targets = candidates.map {
             ($0.parentID, $0.node.address, $0.node.port, $0.node.pingStrategy, $0.node.sni, $0.node.alpn)
@@ -73,18 +79,7 @@ final class PingTester {
                     guard !Task.isCancelled else { return }
                     guard let (id, name, port, strategy, sni, alpn) = iterator.next() else { return }
                     group.addTask {
-                        // Off the tunnel the name has to resolve off it too:
-                        // with fake-IP DNS the system answer is an address
-                        // that exists only inside the core.
-                        var host = name
-                        #if os(macOS)
-                        if let boundIndex {
-                            guard let ip = DirectResolver.resolve(name, interface: boundIndex).first else {
-                                return (id, nil)
-                            }
-                            host = ip
-                        }
-                        #endif
+                        let host = name
                         let ms: Int?
                         switch mode == .icmp ? .icmp : strategy {
                         case .tcp:
@@ -134,6 +129,7 @@ final class PingTester {
             }
             _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
         }
+        #endif
     }
 
     private func applyResults(_ batch: [UUID: Int?], mode: PingMode, generation: UUID) {
@@ -188,6 +184,7 @@ final class PingTester {
         return picked
     }
 
+    #if os(iOS)
     // MARK: - Low-level TCP connect timing
 
     /// Returns latency in ms, or nil on failure/timeout. Runs off the main actor.
@@ -218,11 +215,6 @@ final class PingTester {
         let fd = socket(addr.pointee.ai_family, addr.pointee.ai_socktype, addr.pointee.ai_protocol)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
-        #if os(macOS)
-        if let interface {
-            PhysicalInterface.bind(fd, family: addr.pointee.ai_family, to: interface)
-        }
-        #endif
 
         // Non-blocking connect with select() for a precise timeout.
         let flags = fcntl(fd, F_GETFL, 0)
@@ -381,9 +373,6 @@ final class PingTester {
         let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
-        #if os(macOS)
-        if let interface { PhysicalInterface.bind(fd, family: AF_INET, to: interface) }
-        #endif
 
         // ICMP echo request header: type(8) code(0) checksum id seq.
         // In datagram mode the kernel overwrites id and the checksum, but a
@@ -422,6 +411,7 @@ final class PingTester {
 
         return elapsedMs(from: start)
     }
+    #endif
 }
 
 /// Aggregates probe results when a balancer entry fans out into multiple

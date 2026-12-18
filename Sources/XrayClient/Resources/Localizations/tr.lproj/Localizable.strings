@@ -591,3 +591,8 @@
 "Regenerate…" = "Yeniden oluştur…";
 "Generate a new device ID?" = "Yeni bir cihaz kimliği oluşturulsun mu?";
 "Enter Device ID" = "Cihaz kimliğini gir";
+
+"Check exit country" = "Çıkış ülkesini kontrol et";
+"Speed test" = "Hız testi";
+"Upload" = "Yükleme";
+"First available" = "İlk kullanılabilir sunucu";

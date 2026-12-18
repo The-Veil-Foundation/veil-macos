@@ -1,44 +1,8 @@
-// macOS-only: sing-box is the routing core on the desktop. The iOS build ships
-// Xray-core alone (see ProxyConfig.xraySupported).
 #if os(macOS)
 import Foundation
 
-/// Turns one `ProxyConfig` into one sing-box outbound (or endpoint).
-///
-/// This used to live inside `SingBoxConfigBuilder` and cover only the QUIC
-/// protocols, because sing-box was the *second* core and Xray handled
-/// everything else. Per-process routing changes that: only sing-box can match a
-/// process, so it has to be the core that owns the TUN, which means it has to
-/// be able to speak every protocol that can be routed. The handful it genuinely
-/// cannot speak go through a child Xray process instead — see `needsXrayBridge`.
-enum SingBoxOutbound {
-
-    // MARK: - Capability
-
-    /// Transports and features sing-box has no equivalent for, and which
-    /// therefore have to be fronted by a local Xray process.
-    ///
-    /// - XHTTP is an Xray-only transport (upstream sing-box has no `xhttp`).
-    /// - mKCP likewise.
-    /// - VLESS post-quantum encryption (`mlkem768x25519plus…`) is an Xray
-    ///   extension to the VLESS handshake.
-    static func needsXrayBridge(_ cfg: ProxyConfig) -> Bool {
-        if cfg.proto == .socks && cfg.security != .none {
-            return true
-        }
-        switch cfg.network {
-        case .xhttp, .kcp:
-            return true
-        default:
-            break
-        }
-        if cfg.proto == .vless, let encryption = cfg.encryption {
-            let value = encryption.trimmingCharacters(in: .whitespaces).lowercased()
-            if !value.isEmpty && value != "none" { return true }
-        }
-        return false
-    }
-
+/// The editable JSON format understood by SubscriptionPayloadParser.
+enum NodeJSON {
     /// True when sing-box models this node as a top-level `endpoint` rather
     /// than an outbound (WireGuard, since 1.11).
     static func isEndpoint(_ cfg: ProxyConfig) -> Bool {
@@ -47,23 +11,7 @@ enum SingBoxOutbound {
 
     // MARK: - Construction
 
-    /// The outbound for `cfg`, tagged `tag`.
-    ///
-    /// When `bridgePort` is non-nil the node is fronted by a child Xray process
-    /// listening on that local SOCKS port, and the outbound is a plain SOCKS
-    /// hop into it.
-    static func outbound(_ cfg: ProxyConfig, tag: String,
-                         bridgePort: Int? = nil,
-                         listen: String = "127.0.0.1") -> [String: Any] {
-        if let bridgePort {
-            return [
-                "type": "socks",
-                "tag": tag,
-                "server": listen,
-                "server_port": bridgePort,
-                "version": "5"
-            ]
-        }
+    static func outbound(_ cfg: ProxyConfig, tag: String) -> [String: Any] {
         var out: [String: Any]
         switch cfg.proto {
         case .vless:       out = vless(cfg)

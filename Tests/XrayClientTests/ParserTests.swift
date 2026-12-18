@@ -309,7 +309,7 @@ final class LinkParserTests: XCTestCase {
     }
 }
 
-final class XrayConfigBuilderTests: XCTestCase {
+final class VeilOutboundTests: XCTestCase {
 
     func testVLESSConfigStructure() throws {
         var cfg = ProxyConfig(name: "t", proto: .vless, address: "h.com", port: 443)
@@ -318,7 +318,7 @@ final class XrayConfigBuilderTests: XCTestCase {
         cfg.publicKey = "pbk"
         cfg.flow = "xtls-rprx-vision"
 
-        let dict = XrayConfigBuilder.build(for: cfg)
+        let dict = VeilCoreProfileBuilder.singleProfileObject(for: cfg)
         let outbounds = dict["outbounds"] as! [[String: Any]]
         let proxy = outbounds.first { ($0["tag"] as? String) == "proxy" }!
         XCTAssertEqual(proxy["protocol"] as? String, "vless")
@@ -336,21 +336,6 @@ final class XrayConfigBuilderTests: XCTestCase {
         XCTAssertEqual(reality["publicKey"] as? String, "pbk")
     }
 
-    func testInboundsPresent() throws {
-        let cfg = ProxyConfig(name: "t", proto: .trojan, address: "h", port: 1)
-        let dict = XrayConfigBuilder.build(for: cfg)
-        let inbounds = dict["inbounds"] as! [[String: Any]]
-        let protocols = inbounds.compactMap { $0["protocol"] as? String }
-        XCTAssertTrue(protocols.contains("socks"))
-        XCTAssertTrue(protocols.contains("http"))
-    }
-
-    func testProducesValidJSON() throws {
-        let cfg = ProxyConfig(name: "t", proto: .shadowsocks, address: "h", port: 1)
-        let data = try XrayConfigBuilder.jsonData(for: cfg)
-        XCTAssertNoThrow(try JSONSerialization.jsonObject(with: data))
-    }
-
     func testXHTTPStreamSettings() throws {
         var cfg = ProxyConfig(name: "t", proto: .vless, address: "1.2.3.4", port: 443)
         cfg.uuid = "uuid-1"
@@ -364,7 +349,7 @@ final class XrayConfigBuilderTests: XCTestCase {
         cfg.xhttpMode = "stream-up"
         cfg.xPaddingBytes = "100-1000"
 
-        let dict = XrayConfigBuilder.build(for: cfg)
+        let dict = VeilCoreProfileBuilder.singleProfileObject(for: cfg)
         let outbounds = dict["outbounds"] as! [[String: Any]]
         let proxy = outbounds.first { ($0["tag"] as? String) == "proxy" }!
         let user = (((proxy["settings"] as! [String: Any])["vnext"] as! [[String: Any]])[0]["users"] as! [[String: Any]])[0]
@@ -391,7 +376,7 @@ final class XrayConfigBuilderTests: XCTestCase {
         cfg.xhttpMode = "auto"
         cfg.xhttpExtra = #"{"xmux":{"cMaxReuseTimes":"0","maxConcurrency":"8-16"},"xPaddingBytes":"100-200"}"#
 
-        let dict = XrayConfigBuilder.build(for: cfg)
+        let dict = VeilCoreProfileBuilder.singleProfileObject(for: cfg)
         let outbounds = dict["outbounds"] as! [[String: Any]]
         let proxy = outbounds.first { ($0["tag"] as? String) == "proxy" }!
         let stream = proxy["streamSettings"] as! [String: Any]
@@ -406,7 +391,7 @@ final class XrayConfigBuilderTests: XCTestCase {
         var socks = ProxyConfig(name: "s", proto: .socks, address: "1.2.3.4", port: 1080)
         socks.username = "u"
         socks.password = "p"
-        let socksDict = XrayConfigBuilder.outbound(socks, tag: "proxy")
+        let socksDict = VeilCoreProfileBuilder.outboundObject(for: socks, tag: "proxy")
         XCTAssertEqual(socksDict["protocol"] as? String, "socks")
         let socksServer = ((socksDict["settings"] as! [String: Any])["servers"] as! [[String: Any]])[0]
         XCTAssertEqual(socksServer["address"] as? String, "1.2.3.4")
@@ -419,151 +404,12 @@ final class XrayConfigBuilderTests: XCTestCase {
         var http = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
         http.security = .tls
         http.sni = "proxy.example.com"
-        let httpDict = XrayConfigBuilder.outbound(http, tag: "proxy")
+        let httpDict = VeilCoreProfileBuilder.outboundObject(for: http, tag: "proxy")
         XCTAssertEqual(httpDict["protocol"] as? String, "http")
         let httpServer = ((httpDict["settings"] as! [String: Any])["servers"] as! [[String: Any]])[0]
         XCTAssertNil(httpServer["users"])
         let stream = httpDict["streamSettings"] as! [String: Any]
         XCTAssertEqual(stream["security"] as? String, "tls")
-    }
-}
-
-final class SingBoxConfigBuilderTests: XCTestCase {
-
-    /// The node's own outbound. Since the builder started emitting a graph,
-    /// `proxy` is the selector in front of the nodes rather than the node
-    /// itself, so tests look the node up by its stable per-server tag.
-    private func node(_ dict: [String: Any], _ cfg: ProxyConfig) -> [String: Any] {
-        let outbounds = dict["outbounds"] as! [[String: Any]]
-        return outbounds.first { ($0["tag"] as? String) == ProfileTags.server(cfg.id) }!
-    }
-
-    func testHysteria2Outbound() throws {
-        var cfg = ProxyConfig(name: "t", proto: .hysteria2, address: "h.com", port: 443)
-        cfg.password = "pw"
-        cfg.sni = "bing.com"
-        cfg.obfs = "salamander"
-        cfg.obfsPassword = "obfspw"
-        cfg.allowInsecure = true
-
-        let dict = SingBoxConfigBuilder.build(for: cfg)
-        let proxy = node(dict, cfg)
-        XCTAssertEqual(proxy["type"] as? String, "hysteria2")
-        XCTAssertEqual(proxy["server"] as? String, "h.com")
-        XCTAssertEqual(proxy["server_port"] as? Int, 443)
-        XCTAssertEqual(proxy["password"] as? String, "pw")
-        let obfs = proxy["obfs"] as! [String: Any]
-        XCTAssertEqual(obfs["type"] as? String, "salamander")
-        XCTAssertEqual(obfs["password"] as? String, "obfspw")
-        let tls = proxy["tls"] as! [String: Any]
-        XCTAssertEqual(tls["server_name"] as? String, "bing.com")
-        XCTAssertEqual(tls["insecure"] as? Bool, true)
-        XCTAssertEqual(tls["alpn"] as? [String], ["h3"])
-    }
-
-    func testTUICOutbound() throws {
-        var cfg = ProxyConfig(name: "t", proto: .tuic, address: "h.com", port: 443)
-        cfg.uuid = "uuid-1"
-        cfg.password = "pw"
-        cfg.sni = "cf.com"
-        cfg.congestionControl = "bbr"
-        cfg.udpRelayMode = "native"
-
-        let dict = SingBoxConfigBuilder.build(for: cfg)
-        let proxy = node(dict, cfg)
-        XCTAssertEqual(proxy["type"] as? String, "tuic")
-        XCTAssertEqual(proxy["uuid"] as? String, "uuid-1")
-        XCTAssertEqual(proxy["password"] as? String, "pw")
-        XCTAssertEqual(proxy["congestion_control"] as? String, "bbr")
-        XCTAssertEqual(proxy["udp_relay_mode"] as? String, "native")
-    }
-
-    func testInboundsAndDefaults() throws {
-        var cfg = ProxyConfig(name: "t", proto: .tuic, address: "h.com", port: 443)
-        cfg.uuid = "u"; cfg.password = "p"
-        let dict = SingBoxConfigBuilder.build(for: cfg)
-        let inbounds = dict["inbounds"] as! [[String: Any]]
-        let types = inbounds.compactMap { $0["type"] as? String }
-        XCTAssertTrue(types.contains("socks"))
-        XCTAssertTrue(types.contains("http"))
-        // TUIC defaults applied when link omits them.
-        let proxy = node(dict, cfg)
-        XCTAssertEqual(proxy["congestion_control"] as? String, "bbr")
-        XCTAssertEqual(proxy["udp_relay_mode"] as? String, "native")
-    }
-
-    func testProducesValidJSON() throws {
-        var cfg = ProxyConfig(name: "t", proto: .hysteria2, address: "h", port: 1)
-        cfg.password = "p"
-        let data = try SingBoxConfigBuilder.jsonData(for: cfg)
-        XCTAssertNoThrow(try JSONSerialization.jsonObject(with: data))
-    }
-
-    func testAnyTLSOutbound() throws {
-        var cfg = ProxyConfig(name: "t", proto: .anytls, address: "h.com", port: 8443)
-        cfg.password = "pw"; cfg.sni = "e.com"
-        let dict = SingBoxConfigBuilder.build(for: cfg)
-        let proxy = node(dict, cfg)
-        XCTAssertEqual(proxy["type"] as? String, "anytls")
-        XCTAssertEqual(proxy["password"] as? String, "pw")
-        let tls = proxy["tls"] as! [String: Any]
-        XCTAssertEqual(tls["server_name"] as? String, "e.com")
-    }
-
-    func testWireGuardEndpoint() throws {
-        var cfg = ProxyConfig(name: "t", proto: .wireguard, address: "h.com", port: 51820)
-        cfg.privateKey = "priv"; cfg.peerPublicKey = "pub"
-        cfg.localAddresses = ["10.0.0.2/32"]; cfg.mtu = 1408
-        let dict = SingBoxConfigBuilder.build(for: cfg)
-        // WireGuard goes in the top-level `endpoints` array, not `outbounds`.
-        let endpoints = dict["endpoints"] as! [[String: Any]]
-        let ep = endpoints[0]
-        XCTAssertEqual(ep["type"] as? String, "wireguard")
-        XCTAssertEqual(ep["private_key"] as? String, "priv")
-        XCTAssertEqual(ep["mtu"] as? Int, 1408)
-        let peer = (ep["peers"] as! [[String: Any]])[0]
-        // Nothing said otherwise, so the peer carries everything.
-        XCTAssertEqual(peer["allowed_ips"] as? [String], ["0.0.0.0/0", "::/0"])
-        XCTAssertEqual(peer["public_key"] as? String, "pub")
-        XCTAssertEqual(peer["address"] as? String, "h.com")
-        XCTAssertEqual(peer["port"] as? Int, 51820)
-        XCTAssertEqual(ep["tag"] as? String, ProfileTags.server(cfg.id))
-        // The endpoint is not duplicated as an outbound; the selector in front
-        // of it points straight at the endpoint's tag.
-        let outTags = (dict["outbounds"] as! [[String: Any]]).compactMap { $0["tag"] as? String }
-        XCTAssertFalse(outTags.contains(ProfileTags.server(cfg.id)))
-        let selector = (dict["outbounds"] as! [[String: Any]])
-            .first { ($0["tag"] as? String) == ProfileTags.defaultSelector }!
-        XCTAssertEqual(selector["default"] as? String, ProfileTags.server(cfg.id))
-    }
-
-    func testSocksAndHTTPOutbounds() {
-        var s5 = ProxyConfig(name: "s5", proto: .socks, address: "1.2.3.4", port: 1080)
-        s5.username = "u"; s5.password = "p"
-        let s5Dict = SingBoxConfigBuilder.build(for: s5)
-        let s5Out = node(s5Dict, s5)
-        XCTAssertEqual(s5Out["type"] as? String, "socks")
-        XCTAssertEqual(s5Out["version"] as? String, "5")
-        XCTAssertEqual(s5Out["username"] as? String, "u")
-        XCTAssertEqual(s5Out["password"] as? String, "p")
-
-        var s4 = ProxyConfig(name: "s4", proto: .socks, address: "1.2.3.4", port: 1080)
-        s4.socksVersion = "4a"
-        let s4Out = node(SingBoxConfigBuilder.build(for: s4), s4)
-        XCTAssertEqual(s4Out["version"] as? String, "4a")
-        XCTAssertNil(s4Out["username"])
-
-        var https = ProxyConfig(name: "h", proto: .http, address: "proxy.example.com", port: 443)
-        https.username = "u"; https.password = "p"
-        https.security = .tls; https.sni = "cdn.example.com"; https.allowInsecure = true
-        https.path = "/tunnel"
-        let hOut = node(SingBoxConfigBuilder.build(for: https), https)
-        XCTAssertEqual(hOut["type"] as? String, "http")
-        XCTAssertEqual(hOut["path"] as? String, "/tunnel")
-        let tls = hOut["tls"] as! [String: Any]
-        XCTAssertEqual(tls["enabled"] as? Bool, true)
-        XCTAssertEqual(tls["server_name"] as? String, "cdn.example.com")
-        XCTAssertEqual(tls["insecure"] as? Bool, true)
     }
 }
 

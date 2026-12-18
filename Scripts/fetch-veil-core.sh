@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Downloads the pinned veil-core binary for macOS from GitHub Releases and
-# verifies its SHA-256 checksum against SHA256SUMS.
+# Build the pinned source until a release includes the native macOS commands.
+# VEIL_CORE_VERSION explicitly selects a checksum-verified release instead.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VEIL_CORE_VERSION:-0.2.0}"
+VERSION="${VEIL_CORE_VERSION:-}"
+REVISION="c49463db3aee3bf496ae57bf0e93ae7e752a4aea"
 REPO="${VEIL_CORE_REPO:-The-Veil-Foundation/veil-core}"
 ARCH="${TARGET_ARCH:-$(uname -m)}"
 
@@ -21,6 +22,16 @@ BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
 DEST="${ROOT}/Sources/XrayClient/Resources/veil-core"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
+
+if [ -z "${VERSION}" ]; then
+  echo "Building veil-core from ${REPO} at ${REVISION}"
+  git init -q "${TMP_DIR}"
+  git -C "${TMP_DIR}" fetch --no-tags --depth=1 "https://github.com/${REPO}.git" "${REVISION}"
+  git -C "${TMP_DIR}" checkout --quiet --detach "${REVISION}"
+  test "$(git -C "${TMP_DIR}" rev-parse HEAD)" = "${REVISION}"
+  VEIL_CORE_DIR="${TMP_DIR}" "${ROOT}/Scripts/build-veil-core.sh"
+  exit 0
+fi
 
 echo "Fetching ${ASSET} (v${VERSION}) from ${REPO}..."
 curl -fsSL "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"

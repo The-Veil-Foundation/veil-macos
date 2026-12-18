@@ -39,6 +39,7 @@ struct ListSectionView: View {
     var selectionMode: Bool = false
     var selectedForDeletion: Binding<Set<UUID>> = .constant([])
 
+    @State private var diagnostic: NodeDiagnosticSheet.Request?
     @State private var qrServer: ProxyConfig?
     @State private var pendingDeletion: ProxyConfig?
     @State private var editing: ProxyConfig?
@@ -107,6 +108,9 @@ struct ListSectionView: View {
             Button(loc("Cancel"), role: .cancel) {}
         } message: { server in
             Text(verbatim: server.name)
+        }
+        .sheet(item: $diagnostic) { request in
+            NodeDiagnosticSheet(request: request).amoledSurface()
         }
         .sheet(item: $qrServer) { server in QRDisplaySheet(server: server).amoledSurface() }
         .sheet(item: $editing) { server in
@@ -297,6 +301,12 @@ struct ListSectionView: View {
         }
         if server.hasProbeTarget {
             Button(loc("Test ping")) { pinger.test([server], tunActive: tunActive) }
+            Button(loc("Check exit country"), systemImage: "globe") {
+                diagnostic = .init(server: server, speed: false)
+            }
+            Button(loc("Speed test"), systemImage: "speedometer") {
+                diagnostic = .init(server: server, speed: true)
+            }
         }
         Divider()
         Button(annotation.pinned ? loc("Unpin") : loc("Pin"),

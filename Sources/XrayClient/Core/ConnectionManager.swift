@@ -2,10 +2,6 @@ import Foundation
 import Observation
 import Network
 
-// The macOS coordinator drives an out-of-process core plus the system proxy or
-// tun2socks. iOS has neither: there the tunnel lives in a NetworkExtension and
-// is driven by `TunnelController` (ios/App), which speaks to the provider over
-// NETunnelProviderSession. `ConnectionState` is shared by both.
 enum ConnectionState: Equatable {
     case disconnected
     case connecting
@@ -27,7 +23,7 @@ import AppKit
 import SystemConfiguration
 import VeilHelperKit
 
-/// Top-level coordinator: owns the xray process, the active transport mode
+/// Top-level coordinator: owns the Veil Core process, the active transport mode
 /// (system proxy or TUN), uptime tracking, and logs.
 @MainActor
 @Observable
@@ -43,25 +39,16 @@ final class ConnectionManager {
 
     var runningCores: [RunningCore] {
         guard isConnected else { return [] }
-        if activeUsedVeilCore {
-            let binary = activeMode == .tun
-                ? URL(fileURLWithPath: VeilHelperInfo.veilCorePath)
-                : CoreBinary.locate("veil-core")
-            return [RunningCore(name: "veil-core", binary: binary)]
-        }
-        if activeUsedProfile {
-            let router = activeMode == .tun
-                ? URL(fileURLWithPath: VeilHelperInfo.singBoxPath)
-                : CoreBinary.locate(for: .singbox)
-            let core = RunningCore(name: "sing-box", binary: router)
-            if hasXrayBridges {
-                return [core, RunningCore(name: "Xray-core", binary: CoreBinary.locate(for: .xray))]
-            }
-            return [core]
-        }
-        guard let engine = activeServer?.engine else { return [] }
-        return [RunningCore(name: engine == .singbox ? "sing-box" : "Xray-core",
-                            binary: CoreBinary.locate(for: engine))]
+        let binary = activeMode == .tun
+            ? URL(fileURLWithPath: VeilHelperInfo.veilCorePath)
+            : CoreBinary.locate("veil-core")
+        return [RunningCore(name: "veil-core", binary: binary)]
+    }
+
+    /// Loopback Control API client for the running `veil-core`, or nil when disconnected.
+    var controlClient: ControlAPIClient? {
+        guard isConnected, let port = activeControlPort else { return nil }
+        return ControlAPIClient(port: port, secret: controlSecret)
     }
 
     /// When the current connection came up. Views render the running clock
@@ -81,7 +68,7 @@ final class ConnectionManager {
     /// showing it merely because a connection exists tells the user a change
     /// is pending every time they open the routing panes.
     private(set) var appliedRouting: RoutingFingerprint?
-    /// Xray core log verbosity.
+    /// Veil Core log verbosity.
     var logLevel: LogLevel = .warning
 
     /// Auto-reconnect when the link silently dies (NAT/firewall idle timeout).
@@ -128,16 +115,12 @@ final class ConnectionManager {
     }
 
     private let nativeCore: NativeCore
-    private let xray = XrayProcess()
-    private let bridges = BridgeManager()
-    private var hasXrayBridges = false
+    private let localCore = CoreProcess()
     private var activeMode: TunnelMode = .systemProxy
-    /// True when the active connection is a full profile rather than the
-    /// single-server + tun2socks path, so teardown knows what to undo.
-    private var activeUsedProfile = false
-    private var activeUsedVeilCore = false
     private var transportStarted = false
     private var connectionAttempt = UUID()
+    // A selector change starts a new connection attempt but keeps the process.
+    private var localProcessAttempt: UUID?
     /// Token the local control API is protected with. Random per launch: it is
     /// never persisted, and nothing outside this process needs it to survive a
     /// restart.
@@ -151,8 +134,7 @@ final class ConnectionManager {
     /// Network path monitoring and recovery after sleep / network changes.
     private var networkMonitor: NWPathMonitor?
     private var dnsMonitor: SCDynamicStore?
-    private var nativeDNSRefreshTask: Task<Void, Never>?
-    private var activePhysicalDNS: PhysicalInterface.DNSConfiguration?
+    private var lastNetwork: PhysicalInterface.Snapshot?
     private var networkRecoveryTask: Task<Void, Never>?
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
@@ -194,16 +176,17 @@ final class ConnectionManager {
 
     init(nativeCore: NativeCore = .live) {
         self.nativeCore = nativeCore
-        xray.onLog = { [weak self] line in
+        localCore.onLog = { [weak self] line in
             Task { @MainActor in self?.appendLog(line) }
         }
         setupNetworkMonitoring()
     }
 
     private func monitorLocalCoreExit(attempt: UUID) {
-        xray.onExit = { [weak self] code in
+        localProcessAttempt = attempt
+        localCore.onExit = { [weak self] code in
             Task { @MainActor in
-                guard let self, self.connectionAttempt == attempt,
+                guard let self, self.localProcessAttempt == attempt,
                       self.state == .connected || self.state == .connecting else { return }
                 if self.autoReconnect, self.activeServer != nil {
                     self.appendLog("[warn] core exited (code \(code)) — reconnecting\n")
@@ -226,20 +209,13 @@ final class ConnectionManager {
         return appliedRouting != settings.routingFingerprint
     }
 
-    /// Connect to a server. If already connected, switches by restarting only
-    /// xray and re-pinning the route — the transport (TUN/proxy) stays up, so a
-    /// switch is sub-second and never re-prompts for a password.
-    ///
-    /// When the target is already a member of the running configuration, the
-    /// switch is a selector move instead: no restart, no route flap, no
-    /// dropped connection. Everything else — a mode change, an edited rule, a
-    /// node the profile does not carry — still restarts the core.
+    /// Reuse the running selector when the target and routing are unchanged.
     func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
         connectionAttempt = UUID()
         if let store { applyStore(store) }
         let routingUnchanged = appliedRouting == settings.routingFingerprint
         appliedRouting = settings.routingFingerprint
-        if !forceTransportRefresh, routingUnchanged, canSelectInsteadOfRestart(server) {
+        if !isReconnecting, !forceTransportRefresh, routingUnchanged, canSelectInsteadOfRestart(server) {
             selectInsteadOfRestart(server)
             return
         }
@@ -247,12 +223,7 @@ final class ConnectionManager {
     }
 
     private func restartConnect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
-        if VeilCoreProfileBuilder.canHandle(server: server, rules: settings.effectiveRoutingRules)
-            || ConnectionManager.usesProfile(mode: mode, useNativeTun: settings.useNativeTun) {
-            connectWithProfile(to: server, forceTransportRefresh: forceTransportRefresh)
-        } else {
-            connectLegacy(to: server, forceTransportRefresh: forceTransportRefresh)
-        }
+        connectWithProfile(to: server, forceTransportRefresh: forceTransportRefresh)
     }
 
     // MARK: - Switching by selection
@@ -260,7 +231,7 @@ final class ConnectionManager {
     /// True when the running core already carries `server` as a selector
     /// member, so the switch is a `PUT /proxies/proxy`.
     private func canSelectInsteadOfRestart(_ server: ProxyConfig) -> Bool {
-        guard isConnected, activeUsedProfile, activeMode == mode,
+        guard isConnected, activeMode == mode,
               activeControlPort != nil else { return false }
         return activeSelectableTargets[server.id] != nil
     }
@@ -298,18 +269,6 @@ final class ConnectionManager {
         }
     }
 
-    /// Whether this setup is built from the full profile.
-    ///
-    /// `useNativeTun` governs one thing: who owns the tunnel interface. In
-    /// system-proxy mode there is no interface to own, so turning the native
-    /// inbound off there used to cost the whole outbound graph — every rule
-    /// naming a node or a group silently collapsed onto the single proxy
-    /// outbound, which is the "send this domain through the WireGuard peer"
-    /// that quietly did nothing.
-    nonisolated static func usesProfile(mode: TunnelMode, useNativeTun: Bool) -> Bool {
-        mode == .systemProxy || useNativeTun
-    }
-
     /// Re-reads the routing out of the store and relaunches the core with it.
     ///
     /// Edited rules otherwise reach the connection on the next connect, which
@@ -341,88 +300,30 @@ final class ConnectionManager {
         notifyOnConnect = store.settings.notifyOnConnect
     }
 
-    /// The single-server path: one core, one outbound, tun2socks in front when
-    /// the mode is TUN. Kept for anyone who turns the native inbound off.
-    private func connectLegacy(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
-        let keepTransport = isConnected && activeMode == mode
-            && !activeUsedProfile && !forceTransportRefresh
+    // MARK: - Profile path (veil-core owns routing and TUN)
 
-        activeServer = server
-        if !keepTransport { teardownTransport() }
-        // Not on the main thread: waiting for the old core to release its port
-        // is the transport queue's job, and it does exactly that before the
-        // replacement starts.
-        xray.stop(wait: false)
-
-        guard let binary = CoreBinary.locate(for: server.engine) else {
-            let missing = server.engine == .singbox ? "sing-box" : "xray"
-            let script = server.engine == .singbox ? "fetch-singbox.sh" : "fetch-xray.sh"
-            fail("\(missing) binary not found. Run Scripts/\(script)")
-            return
-        }
-        connectStarted = Date()
-        state = .connecting
-        if !isReconnecting { logs = ""; pendingLog = "" }
-        activeServerName = server.name
-        let coreName = server.engine == .singbox ? "sing-box" : "xray"
-        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), \(coreName))\n")
-
-        let data: Data
-        do {
-            switch server.engine {
-            case .xray:
-                data = try XrayConfigBuilder.jsonData(for: server, ports: ports,
-                                                      rules: routingRules,
-                                                      logLevel: logLevel.rawValue,
-                                                      balancerStrategy: settings.balancerStrategy)
-            case .singbox:
-                data = try SingBoxConfigBuilder.jsonData(for: server, ports: ports,
-                                                         rules: routingRules,
-                                                         logLevel: logLevel.rawValue)
-            }
-        } catch {
-            fail(error.localizedDescription)
-            return
-        }
-
-        let needsGeo = server.engine == .xray && routingRules.contains { rule in
-            rule.domains.contains { $0.hasPrefix("geosite:") }
-                || rule.ips.contains { $0.hasPrefix("geoip:") }
-        }
-        let assetDir = needsGeo ? GeoAssetManager.shared.directory : nil
-        startLocalCore(data, binary: binary, assetDir: assetDir, server: server,
-                       mode: mode, usingProfile: false, reusing: keepTransport)
-    }
-
-    // MARK: - Profile path (sing-box owns the routing)
-
-    /// Builds the whole profile and runs it.
+    /// Builds the unified `veil-core` configuration and runs it.
     ///
-    /// In TUN mode the helper runs the core as root so it can own the
-    /// interface — that is the only arrangement in which a `process_name` rule
-    /// can match, because tun2socks would have thrown the PID away before the
-    /// core ever saw the connection. In system-proxy mode the same profile runs
-    /// as the user behind the local SOCKS/HTTP inbounds.
+    /// In TUN mode `VeilHelper` runs `veil-core` as root so it can open `utun`
+    /// and match process names via Darwin `libproc`. In system-proxy mode the
+    /// same `veil-core` binary runs as the user behind local SOCKS/HTTP inbounds.
     private func connectWithProfile(to server: ProxyConfig, forceTransportRefresh: Bool) {
-        let useVeilCore = VeilCoreProfileBuilder.canHandle(server: server, rules: routingRules)
         let keepTransport = isConnected && activeMode == mode
-            && activeUsedProfile && activeUsedVeilCore == useVeilCore && !forceTransportRefresh
+            && !forceTransportRefresh
 
+        networkRecoveryTask?.cancel()
+        stopWatchdog()
         activeServer = server
         if !keepTransport { teardownTransport() }
         stopCoreLogPump()
-        // The port has to be free before the replacement binds, and the
-        // transport queue waits for that when it starts the new core. Blocking
-        // the main thread here for up to half a second is what made a switch
-        // feel like the app had stopped.
-        xray.stop(wait: false)
+        localProcessAttempt = nil
+        localCore.stop(wait: false)
 
         connectStarted = Date()
         state = .connecting
         if !isReconnecting { logs = ""; pendingLog = "" }
         activeServerName = server.name
-        let coreLabel = useVeilCore ? "veil-core" : "sing-box"
-        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), \(coreLabel))\n")
+        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), veil-core)\n")
         if !server.carriesEverything {
             appendLog("[warn] \(server.name) only carries \(server.effectiveAllowedIPs.joined(separator: ", ")) — it is a route to one network, not a way out. Point a rule at it and connect to a server that carries everything.\n")
         }
@@ -432,34 +333,27 @@ final class ConnectionManager {
 
         let data: Data
         do {
-            if useVeilCore {
-                let controlPort = settings.clashAPIEnabled
-                    ? settings.controlAPIPort
-                    : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
-                activeControlPort = controlPort
-                activePhysicalDNS = nil
-                hasXrayBridges = false
-                bridges.stopAll()
-                activeUsedVeilCore = true
-                var targets: [UUID: String] = [:]
-                for candidate in allServers where VeilCoreProfileBuilder.supports(candidate) {
-                    targets[candidate.id] = ProfileTags.server(candidate.id)
-                }
-                targets[server.id] = ProfileTags.server(server.id)
-                activeSelectableTargets = targets
-                data = try VeilCoreProfileBuilder.jsonData(
-                    active: server,
-                    allServers: allServers,
-                    settings: settings,
-                    ports: ports,
-                    includeTun: mode == .tun,
-                    controlPort: controlPort,
-                    controlSecret: controlSecret,
-                    geoDir: GeoAssetManager.shared.directory.path)
-            } else {
-                activeUsedVeilCore = false
-                data = try renderProfile(for: server)
+            let controlPort = settings.clashAPIEnabled
+                ? settings.controlAPIPort
+                : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
+            activeControlPort = controlPort
+            var targets: [UUID: String] = [:]
+            for candidate in allServers where VeilCoreProfileBuilder.supports(candidate) {
+                targets[candidate.id] = ProfileTags.server(candidate.id)
             }
+            targets[server.id] = ProfileTags.server(server.id)
+            activeSelectableTargets = targets
+            var profileSettings = settings
+            profileSettings.serverGroups.append(contentsOf: subscriptionGroups)
+            data = try VeilCoreProfileBuilder.jsonData(
+                active: server,
+                allServers: allServers,
+                settings: profileSettings,
+                ports: ports,
+                includeTun: mode == .tun,
+                controlPort: controlPort,
+                controlSecret: controlSecret,
+                geoDir: GeoAssetManager.shared.directory.path)
         } catch {
             fail(error.localizedDescription)
             return
@@ -469,79 +363,13 @@ final class ConnectionManager {
         case .tun:
             startProfileInHelper(data, serverID: server.id, reusing: keepTransport)
         case .systemProxy:
-            let binary: URL? = useVeilCore
-                ? CoreBinary.locate("veil-core")
-                : CoreBinary.locate(for: .singbox)
-            guard let binary else {
-                fail(useVeilCore
-                     ? "veil-core binary not found. Run Scripts/build-veil-core.sh"
-                     : "sing-box binary not found. Run Scripts/fetch-singbox.sh")
+            guard let binary = CoreBinary.locate("veil-core") else {
+                fail("veil-core binary not found. Run Scripts/build-veil-core.sh")
                 return
             }
             startLocalCore(data, binary: binary, server: server, mode: .systemProxy,
-                           usingProfile: true, reusing: keepTransport)
+                           reusing: keepTransport)
         }
-    }
-
-    /// Renders the configuration for `server`, starting whatever bridge
-    /// processes the profile turns out to need.
-    private func renderProfile(for server: ProxyConfig) throws -> Data {
-        var input = ProfileAssembler.Input()
-        // A group's representative is not a node: its id names the group, and
-        // appending it would emit a second outbound for the member it borrowed
-        // its address from.
-        let namesAGroup = subscriptionGroups.contains { $0.id == server.id }
-            || settings.serverGroups.contains { $0.id == server.id }
-        let known = namesAGroup || allServers.contains { $0.id == server.id }
-        input.servers = known ? allServers : allServers + [server]
-        input.settings = settings
-        input.activeServerID = server.id
-        input.ports = ports
-        input.includeTun = (mode == .tun)
-        if input.includeTun {
-            let physicalDNS = PhysicalInterface.physicalDNS()
-            input.physicalResolvers = physicalDNS.resolvers
-            input.systemResolvers = physicalDNS.resolvers.isEmpty ? PhysicalInterface.systemResolvers() : physicalDNS.resolvers
-            input.systemGateways = PhysicalInterface.systemGateways()
-            let dns = settings.dns.sanitized()
-            activePhysicalDNS = dns.enabled && dns.servers.contains { $0.kind == .local } ? physicalDNS : nil
-        } else {
-            activePhysicalDNS = nil
-        }
-        input.subscriptionGroups = subscriptionGroups
-        input.clashSecret = controlSecret
-        // The control API is not only for dashboards: the app moves the
-        // selector through it to switch servers without restarting the core.
-        // With the setting off it still listens, on a private port, so the
-        // switch is available either way.
-        let controlPort = settings.clashAPIEnabled
-            ? settings.controlAPIPort
-            : (PortAllocator.free(count: 1, from: 9091).first ?? settings.controlAPIPort)
-        input.settings.clashAPIEnabled = true
-        input.settings.controlAPIPort = controlPort
-        activeControlPort = controlPort
-        // In TUN mode the helper picks the cache path itself — it will not open
-        // a filename this side chose.
-        input.cacheFilePath = mode == .tun ? "" : ProfileAssembler.userCachePath
-
-        // Build the graph once. The bridge list falls out of the profile that
-        // is already in hand, and a switch that needs no bridge — the common
-        // case — goes straight to encoding instead of building it twice.
-        var profile = ProfileAssembler.profile(input)
-        let needBridges = SingBoxProfileBuilder.referencedServers(in: profile)
-            .filter { SingBoxOutbound.needsXrayBridge($0) }
-        if !needBridges.isEmpty {
-            appendLog("[info] \(needBridges.count) node(s) need the Xray bridge\n")
-            bridges.onLog = { [weak self] line in self?.appendLog(line) }
-            profile.bridgePorts = bridges.sync(servers: needBridges,
-                                               basePort: ports.socks + 1000,
-                                               logLevel: settings.logLevel.rawValue)
-        } else {
-            profile.bridgePorts = [:]
-        }
-        hasXrayBridges = !profile.bridgePorts.isEmpty
-        activeSelectableTargets = SingBoxProfileBuilder.selectableTargets(in: profile)
-        return try SingBoxProfileBuilder.jsonData(profile)
     }
 
     /// Queue the request before returning to the caller so a subsequent
@@ -550,7 +378,7 @@ final class ConnectionManager {
         let attempt = connectionAttempt
         let core = nativeCore
         let generation = logClearGeneration
-        registerTransport(mode: .tun, usingProfile: true)
+        registerTransport(mode: .tun)
         Self.enqueueTransport {
             do {
                 try core.start(data, reusing)
@@ -564,8 +392,7 @@ final class ConnectionManager {
             switch result {
             case .success:
                 self.finishConnect(serverID: serverID, mode: .tun)
-                let owner = self.activeUsedVeilCore ? "veil-core" : "sing-box"
-                self.appendLog("[info] tunnel up (\(owner) owns the interface)\n")
+                self.appendLog("[info] tunnel up (veil-core owns the interface)\n")
                 self.updateCoreLogPump()
             case .failure(let error):
                 guard self.logClearGeneration == generation else {
@@ -579,9 +406,9 @@ final class ConnectionManager {
         }
     }
 
-    private func startLocalCore(_ data: Data, binary: URL, assetDir: URL? = nil,
+    private func startLocalCore(_ data: Data, binary: URL,
                                 server: ProxyConfig, mode: TunnelMode,
-                                usingProfile: Bool, reusing: Bool) {
+                                reusing: Bool) {
         let attempt = connectionAttempt
         let ports = ports
         // A teardown may still hold the ports. Wait off the main actor and
@@ -590,53 +417,49 @@ final class ConnectionManager {
             guard let self, self.isConnecting(attempt) else { return }
             self.monitorLocalCoreExit(attempt: attempt)
             do {
-                try self.xray.start(configData: data, binary: binary, assetDir: assetDir)
+                try self.localCore.start(configData: data, binary: binary)
             } catch {
                 self.fail(error.localizedDescription)
                 return
             }
 
             Task {
-                let ready = await Self.waitForPort(host: ports.listen, port: ports.socks,
-                                                   timeout: usingProfile ? 3.0 : 2.0)
-                guard self.isConnecting(attempt), self.xray.isRunning else { return }
+                guard let port = self.activeControlPort else { return }
+                let client = ControlAPIClient(port: port, secret: self.controlSecret)
+                let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+                var ready = false
+                while self.isConnecting(attempt), self.localCore.isRunning, ContinuousClock.now < deadline {
+                    if let health = await client.health(), health.active == ProfileTags.server(server.id) {
+                        ready = true
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(40))
+                }
+                guard self.isConnecting(attempt), self.localCore.isRunning else { return }
                 guard ready else {
-                    self.xray.stop()
+                    self.localCore.stop()
                     self.fail("the core did not start listening")
                     return
                 }
                 self.bringUpTransport(mode: mode, ports: ports, server: server,
-                                      usingProfile: usingProfile, reusing: reusing)
+                                      reusing: reusing)
             }
         }
-    }
-
-    /// Polls a TCP port until connectable or the timeout elapses.
-    private nonisolated static func waitForPort(host: String, port: Int, timeout: TimeInterval) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
-        while ContinuousClock.now < deadline {
-            if await PingTester.tcpLatency(host: host, port: port, timeout: 0.25) != nil {
-                return true
-            }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return false
     }
 
     private func isConnecting(_ attempt: UUID) -> Bool {
         connectionAttempt == attempt && state == .connecting
     }
 
-    private func registerTransport(mode: TunnelMode, usingProfile: Bool) {
+    private func registerTransport(mode: TunnelMode) {
         activeMode = mode
-        activeUsedProfile = usingProfile
         transportStarted = true
     }
 
     private func bringUpTransport(mode: TunnelMode, ports: InboundPorts, server: ProxyConfig,
-                                  usingProfile: Bool, reusing: Bool) {
+                                  reusing: Bool) {
         let attempt = connectionAttempt
-        registerTransport(mode: mode, usingProfile: usingProfile)
+        registerTransport(mode: mode)
         switch mode {
         case .systemProxy:
             if reusing {
@@ -651,30 +474,12 @@ final class ConnectionManager {
                     self.finishConnect(serverID: server.id, mode: mode)
                     self.appendLog("[info] system proxy enabled\n")
                 } else {
-                    self.xray.stop()
+                    self.localCore.stop()
                     self.fail("could not set system proxy")
                 }
             }
         case .tun:
-            let socksAddr = "\(ports.listen):\(ports.socks)"
-            let hosts = server.allAddresses
-            // The helper re-pins the server routes when tun2socks is already up.
-            Self.enqueueTransport {
-                let ips = Set(hosts.flatMap { TunManager.resolveIPs(host: $0) })
-                let result = Result { try TunManager.up(socksAddr: socksAddr, serverIPs: Array(ips)) }
-                return (result, ips)
-            } completion: { [weak self] outcome in
-                guard let self, self.isConnecting(attempt) else { return }
-                let (result, ips) = outcome
-                switch result {
-                case .success:
-                    self.finishConnect(serverID: server.id, mode: mode)
-                    self.appendLog("[info] TUN \(reusing ? "re-pinned" : "up") (\(ips.joined(separator: ", ")))\n")
-                case .failure(let error):
-                    self.xray.stop()
-                    self.fail(error.localizedDescription)
-                }
-            }
+            break
         }
     }
 
@@ -692,7 +497,7 @@ final class ConnectionManager {
         if connectedSince == nil { connectedSince = Date() }
         holdActivity(ownsChildCore)
         startWatchdog()
-        scheduleNativeDNSRefresh()
+        lastNetwork = PhysicalInterface.snapshot()
         if notifyOnConnect {
             let titleKey = wasReconnecting ? "Reconnected" : "Connected"
             NotificationManager.notify(
@@ -705,17 +510,15 @@ final class ConnectionManager {
         connectionAttempt = UUID()
         networkRecoveryTask?.cancel()
         networkRecoveryTask = nil
-        nativeDNSRefreshTask?.cancel()
-        nativeDNSRefreshTask = nil
-        activePhysicalDNS = nil
+        lastNetwork = nil
         let wasConnected = (state == .connected)
         let name = activeServerName
         stopWatchdog()
         stopCoreLogPump()
         activeServer = nil
         teardownTransport()
-        xray.stop()
-        activeUsedProfile = false
+        localProcessAttempt = nil
+        localCore.stop()
         activeServerID = nil
         appliedRouting = nil
         activeSelectableTargets = [:]
@@ -732,22 +535,16 @@ final class ConnectionManager {
     }
 
     private func teardownTransport() {
-        bridges.stopAll()
         guard transportStarted else { return }
         transportStarted = false
         let mode = activeMode
-        let usedProfile = activeUsedProfile
         let core = nativeCore
         Self.transportQueue.async {
             switch mode {
             case .systemProxy:
                 SystemProxy.disable()
             case .tun:
-                if usedProfile {
-                    core.stop()
-                } else {
-                    TunManager.down()
-                }
+                core.stop()
             }
         }
     }
@@ -787,11 +584,10 @@ final class ConnectionManager {
 
     // MARK: - App Nap
 
-    /// True while this process directly owns a running core or bridge child.
-    /// In native TUN mode without Xray bridges the routing core lives inside
-    /// the root helper daemon, so the GUI process can safely enter App Nap.
+    /// True while this process directly owns a running child core process.
+    /// In TUN mode `veil-core` lives inside `VeilHelper`, so the GUI can safely App Nap.
     private var ownsChildCore: Bool {
-        !activeUsedProfile || activeMode != .tun || hasXrayBridges
+        activeMode != .tun
     }
 
     private func holdActivity(_ hold: Bool) {
@@ -819,60 +615,34 @@ final class ConnectionManager {
 
     /// Restarts the tunnel for the active server without tearing down the
     /// transport or resetting the uptime clock. Used by the watchdog and by the
-    /// xray.onExit handler when the link dies unexpectedly.
+    /// localCore.onExit handler when the link dies unexpectedly.
     private func reconnect(forceTransportRefresh: Bool = false) {
         guard let server = activeServer else { return }
         isReconnecting = true
-        // connect() keeps the transport up when the mode is unchanged, so this
-        // just relaunches xray and re-pins the route — sub-second, no prompts.
         connect(to: server, forceTransportRefresh: forceTransportRefresh)
     }
 
-    /// Periodically probes end-to-end connectivity through the SOCKS proxy and
-    /// silently reconnects if the link has gone dead (e.g. NAT idle timeout,
-    /// where xray stays alive but no traffic flows).
+    /// Read the active engine's failure window over loopback. A second
+    /// failure confirms the problem before we restart the core.
     private func startWatchdog() {
-        watchdogTask?.cancel()
-        guard autoReconnect else { return }
-        let host = ports.listen
-        let socksPort = ports.socks
+        stopWatchdog()
+        guard autoReconnect, isNetworkSatisfied, !isSleeping else { return }
         watchdogTask = Task { [weak self] in
-            // Number of consecutive failed probes before forcing a reconnect.
-            let maxFailures = 2
             var failures = 0
             while !Task.isCancelled {
-                // Each probe is a real connection through the tunnel, and on a
-                // laptop every one of them wakes the radio and resets sing-box
-                // urltest idle timers. A healthy link is checked every 3 minutes
-                // (5 minutes in Low Power Mode) with generous slack so macOS can
-                // coalesce wake-ups; after a miss the confirmation comes quickly.
-                let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-                let interval: Duration = failures == 0
-                    ? .seconds(lowPower ? 300 : 180)
-                    : .seconds(10)
-                let tolerance: Duration = failures == 0
-                    ? .seconds(lowPower ? 60 : 30)
-                    : .seconds(2)
-                try? await Task.sleep(for: interval, tolerance: tolerance)
-                if Task.isCancelled { return }
-                guard let self else { return }
-                // Only probe while we believe we're connected and idle.
-                let busy = await MainActor.run { self.state != .connected || self.isReconnecting }
-                if busy { failures = 0; continue }
-
-                let alive = await HealthProbe.throughSocks(host: host, port: socksPort)
-                if alive {
-                    failures = 0
-                    continue
-                }
+                let interval = failures > 0 ? 10 : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 300 : 180)
+                do { try await Task.sleep(for: .seconds(interval), tolerance: .seconds(2)) }
+                catch { return }
+                guard let self, let client = self.controlClient, !self.isReconnecting else { return }
+                let attempt = self.connectionAttempt
+                let health = await client.health()
+                guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { continue }
+                if health?.ok == true { failures = 0; continue }
                 failures += 1
-                if failures >= maxFailures {
-                    failures = 0
-                    await MainActor.run {
-                        guard self.state == .connected, !self.isReconnecting else { return }
-                        self.appendLog("[warn] health check failed — reconnecting\n")
-                        self.reconnect()
-                    }
+                if failures >= 2 {
+                    self.appendLog("[warn] core health check failed — reconnecting\n")
+                    self.reconnect()
+                    return
                 }
             }
         }
@@ -885,19 +655,9 @@ final class ConnectionManager {
 
     // MARK: - Core log (TUN mode)
 
-    /// Mirrors the routing core's log into the app's log window.
-    ///
-    /// In system-proxy mode the core is a child of this process and its output
-    /// is piped straight into the log. In TUN mode it is the helper's child and
-    /// writes to a root-owned file the app cannot open, so the only thing the
-    /// window ever showed was the Xray bridge — a core that came up and then
-    /// misbehaved left no trace at all, and "it just does not work" was the
-    /// whole of the available evidence. The helper hands out the tail over XPC;
-    /// this polls it and prints what is new.
-    /// Starts or stops the pump to match whether it is wanted: TUN mode with
-    /// the helper's core, and a log pane on screen.
+    /// Read the privileged core log only while the log pane is visible.
     private func updateCoreLogPump() {
-        let wanted = !awaitingLogBoundary && logViewers > 0 && activeUsedProfile && activeMode == .tun
+        let wanted = !awaitingLogBoundary && logViewers > 0 && activeMode == .tun
             && state == .connected
         if wanted {
             startCoreLogPump()
@@ -973,11 +733,11 @@ final class ConnectionManager {
                 self?.handleNetworkChange(satisfied: satisfied)
             }
         }
-        let queue = DispatchQueue(label: "xray.network")
+        let queue = DispatchQueue(label: "localCore.network")
         monitor.start(queue: queue)
         networkMonitor = monitor
         dnsMonitor = PhysicalInterface.observeDNSChanges { [weak self] in
-            Task { @MainActor in self?.scheduleNativeDNSRefresh() }
+            Task { @MainActor in self?.scheduleNetworkRefresh() }
         }
 
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -1002,150 +762,57 @@ final class ConnectionManager {
     }
 
     private func handleNetworkChange(satisfied: Bool) {
-        let wasSatisfied = isNetworkSatisfied
+        let restored = satisfied && !isNetworkSatisfied
         isNetworkSatisfied = satisfied
-        if satisfied {
-            scheduleNativeDNSRefresh()
-            if state == .connected { startWatchdog() }
-            if !wasSatisfied && activeServer != nil && !isSleeping {
-                appendLog("[info] network connectivity restored\n")
-                scheduleRecovery(forceTransportRefresh: true, reason: "network restored", delay: 1.0)
-            }
-        } else if !isSleeping {
+        guard satisfied else {
+            networkRecoveryTask?.cancel()
             stopWatchdog()
-            appendLog("[info] network connectivity lost\n")
+            return
         }
+        if restored { startWatchdog() }
+        scheduleNetworkRefresh(force: restored)
     }
 
     private func handleWillSleep() {
         isSleeping = true
+        networkRecoveryTask?.cancel()
         stopWatchdog()
-        appendLog("[info] system going to sleep\n")
     }
 
     private func handleDidWake() {
         isSleeping = false
-        appendLog("[info] system woke up\n")
-        scheduleNativeDNSRefresh()
-        scheduleRecovery(forceTransportRefresh: true, reason: "wake", delay: 2.0)
+        startWatchdog()
+        scheduleNetworkRefresh(force: true)
     }
 
-    private func scheduleNativeDNSRefresh() {
-        guard state == .connected, activeUsedProfile, activeMode == .tun,
-              activePhysicalDNS != nil, isNetworkSatisfied, !isSleeping else { return }
-        nativeDNSRefreshTask?.cancel()
-        nativeDNSRefreshTask = Task { [weak self] in
-            // A service switch updates the global and per-service keys separately.
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let self, self.state == .connected,
-                  self.isNetworkSatisfied, !self.isSleeping, let applied = self.activePhysicalDNS,
-                  PhysicalInterface.physicalDNS() != applied else { return }
-            self.appendLog("[info] physical System DNS changed — refreshing native TUN profile\n")
-            self.reconnect()
-        }
-    }
-
-    private func scheduleRecovery(forceTransportRefresh: Bool, reason: String, delay: TimeInterval) {
+    /// DNS and path notifications can describe the same transition. Coalesce
+    /// them so the core cuts stale pipes only once and ignores its own DNS writes.
+    private func scheduleNetworkRefresh(force: Bool = false) {
+        guard isConnected, isNetworkSatisfied, !isSleeping, let client = controlClient else { return }
+        if force { lastNetwork = nil }
         networkRecoveryTask?.cancel()
+        let attempt = connectionAttempt
         networkRecoveryTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self else { return }
-                self.performRecovery(forceTransportRefresh: forceTransportRefresh, reason: reason)
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard let self, self.connectionAttempt == attempt, self.isConnected else { return }
+            let network = PhysicalInterface.snapshot()
+            guard self.lastNetwork != network else { return }
+            self.lastNetwork = network
+            let refreshed = await client.notifyNetworkChanged()
+            guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { return }
+            guard refreshed else {
+                self.lastNetwork = nil
+                self.appendLog("[warn] core could not refresh the network\n")
+                if self.autoReconnect { self.reconnect(forceTransportRefresh: true) }
+                return
             }
-        }
-    }
-
-    private func performRecovery(forceTransportRefresh: Bool, reason: String) {
-        guard autoReconnect, activeServer != nil else { return }
-        guard state != .connecting else { return }
-
-        // Asking the helper is an XPC round trip; it is not made on the main
-        // thread, which is drawing the menu bar the user just woke up to.
-        let askHelper = activeUsedProfile && activeMode == .tun
-        Task { [weak self] in
-            let running = askHelper
-                ? await ConnectionManager.onTransport { TunManager.nativeCoreStatus.running }
-                : (self?.xray.isRunning ?? false)
-            self?.continueRecovery(coreRunning: running,
-                                   forceTransportRefresh: forceTransportRefresh,
-                                   reason: reason)
-        }
-    }
-
-    private func continueRecovery(coreRunning: Bool, forceTransportRefresh: Bool, reason: String) {
-        guard autoReconnect, activeServer != nil, state != .connecting else { return }
-
-        // Core died while we were asleep/offline: do a full reconnect. Which
-        // process to ask about depends on who is running the core — in TUN mode
-        // with the native inbound it belongs to the helper, and `xray` here is
-        // idle by design.
-        if !coreRunning {
-            appendLog("[warn] core not running after \(reason) — reconnecting\n")
-            reconnect(forceTransportRefresh: forceTransportRefresh)
-            return
-        }
-
-        // Core is alive. Re-apply transport in case the primary interface changed.
-        if forceTransportRefresh {
-            refreshTransport(reason: reason)
-        }
-
-        // Verify the tunnel actually works; if not, restart the core.
-        let host = ports.listen
-        let port = ports.socks
-        Task.detached(priority: .userInitiated) { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard let self else { return }
-            let alive = await HealthProbe.throughSocks(host: host, port: port, timeout: 5.0)
-            await MainActor.run {
-                guard self.state == .connected, !self.isReconnecting else { return }
-                if !alive {
-                    self.appendLog("[warn] health check failed after \(reason) — reconnecting\n")
-                    self.reconnect(forceTransportRefresh: forceTransportRefresh)
+            self.appendLog("[info] refreshed routes, DNS and connections\n")
+            if self.activeMode == .systemProxy {
+                let ports = self.ports
+                let ok = await Self.onTransport {
+                    SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
                 }
-            }
-        }
-    }
-
-    private func refreshTransport(reason: String) {
-        guard let server = activeServer else { return }
-        let listen = ports.listen
-        let socks = ports.socks
-        // The native core installs its own routes and re-detects the interface
-        // itself; re-pinning is a tun2socks concern and there is nothing to
-        // re-apply here.
-        if activeUsedProfile && activeMode == .tun {
-            appendLog("[info] core keeps its own routes after \(reason)\n")
-            return
-        }
-        switch activeMode {
-        case .systemProxy:
-            let http = ports.http
-            Task { [weak self] in
-                let ok = await ConnectionManager.onTransport {
-                    SystemProxy.enable(socksPort: socks, httpPort: http)
-                }
-                self?.appendLog(ok ? "[info] system proxy re-applied after \(reason)\n"
-                                   : "[error] could not re-apply system proxy after \(reason)\n")
-            }
-        case .tun:
-            let socksAddr = "\(listen):\(socks)"
-            let hosts = server.allAddresses
-            Task { [weak self] in
-                let result = await ConnectionManager.onTransport {
-                    Result {
-                        let ips = Set(hosts.flatMap { TunManager.resolveIPs(host: $0) })
-                        try TunManager.up(socksAddr: socksAddr, serverIPs: Array(ips))
-                    }
-                }
-                switch result {
-                case .success:
-                    self?.appendLog("[info] TUN re-pinned after \(reason)\n")
-                case .failure(let error):
-                    self?.appendLog("[error] TUN re-pin failed after \(reason): \(error.localizedDescription)\n")
-                }
+                if !ok { self.appendLog("[error] could not re-apply system proxy\n") }
             }
         }
     }

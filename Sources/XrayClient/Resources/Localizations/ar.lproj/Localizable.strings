@@ -591,3 +591,8 @@
 "Regenerate…" = "إعادة إنشاء…";
 "Generate a new device ID?" = "إنشاء معرّف جهاز جديد؟";
 "Enter Device ID" = "أدخل معرّف الجهاز";
+
+"Check exit country" = "التحقق من بلد الخروج";
+"Speed test" = "اختبار السرعة";
+"Upload" = "الرفع";
+"First available" = "أول خادم متاح";

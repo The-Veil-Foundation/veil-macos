@@ -3,6 +3,11 @@
 #if os(macOS)
 import Foundation
 
+struct InboundPorts {
+    var socks: Int = 10808
+    var http: Int = 10809
+}
+
 /// Builds `veil-core run -c` and `veil-core ping -c` JSON payloads.
 ///
 /// `veil-core` handles all Veil protocols — VLESS (REALITY, Vision, XHTTP,
@@ -35,22 +40,48 @@ enum VeilCoreProfileBuilder {
         CoreBinary.locate("veil-core") != nil && supports(server)
     }
 
-    /// Builds a single-node (or balancer) profile object that `rv-config` parses.
-    private static func singleProfileObject(for server: ProxyConfig,
+    /// Builds a single-node or balancer profile for rv-config.
+    static func singleProfileObject(for server: ProxyConfig,
                                             balancerStrategy: BalancerStrategy = .leastPing) -> [String: Any] {
-        switch server.proto {
-        case .vless, .vmess, .trojan, .shadowsocks:
-            return XrayConfigBuilder.build(for: server,
-                                           ports: InboundPorts(),
-                                           rules: [],
-                                           logLevel: "warning",
-                                           balancerStrategy: balancerStrategy)
-        case .hysteria2, .tuic, .anytls, .wireguard, .socks, .http:
-            return SingBoxConfigBuilder.build(for: server,
-                                              ports: InboundPorts(),
-                                              rules: [],
-                                              logLevel: "warning")
+        if server.isBalancer, let alts = server.alternates, !alts.isEmpty {
+            var own = server
+            own.alternates = nil
+            let members = ([own] + alts).filter(\.hasEndpoint)
+            if members.count == 1 {
+                var member = members[0]
+                member.alternates = nil
+                return singleProfileObject(for: member, balancerStrategy: balancerStrategy)
+            }
+            if members.count > 1 {
+                let memberOutbounds = members.enumerated().map { idx, member in
+                    outboundObject(for: member, tag: "proxy-\(idx)")
+                }
+                return [
+                    "outbounds": memberOutbounds
+                        + [["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]],
+                    "routing": [
+                        "balancers": [[
+                            "tag": "balancer",
+                            "selector": ["proxy-"],
+                            "strategy": ["type": balancerStrategy.rawValue]
+                        ]],
+                        "rules": [[
+                            "type": "field",
+                            "network": "tcp,udp",
+                            "balancerTag": "balancer"
+                        ]]
+                    ]
+                ]
+            }
         }
+        return [
+            "outbounds": [
+                outboundObject(for: server, tag: "proxy"),
+                ["tag": "direct", "protocol": "freedom"],
+                ["tag": "block", "protocol": "blackhole"]
+            ],
+            "routing": ["rules": []]
+        ]
     }
 
     /// Compile the ordered client rules once. Each switchable profile needs
@@ -141,14 +172,18 @@ enum VeilCoreProfileBuilder {
     }
 
     /// Converts a single `ProxyConfig` into an `rv-config` native outbound dict.
-    private static func outboundObject(for server: ProxyConfig, tag: String) -> [String: Any] {
+    static func outboundObject(for server: ProxyConfig, tag: String) -> [String: Any] {
         switch server.proto {
         case .vless, .vmess, .trojan, .shadowsocks:
-            let built = XrayConfigBuilder.build(for: server, ports: InboundPorts(), rules: [], logLevel: "warning")
-            if var first = (built["outbounds"] as? [[String: Any]])?.first {
-                first["tag"] = tag
-                return first
+            var outbound: [String: Any]
+            switch server.proto {
+            case .vless: outbound = vlessOutbound(server)
+            case .vmess: outbound = vmessOutbound(server)
+            case .trojan: outbound = trojanOutbound(server)
+            default: outbound = shadowsocksOutbound(server)
             }
+            outbound["tag"] = tag
+            return outbound
         case .tuic:
             return [
                 "tag": tag,
@@ -230,13 +265,176 @@ enum VeilCoreProfileBuilder {
             if let u = server.username, !u.isEmpty {
                 srv["users"] = [["user": u, "pass": server.password ?? ""]]
             }
-            return [
+            var out: [String: Any] = [
                 "tag": tag,
                 "protocol": server.proto == .socks ? "socks" : "http",
                 "settings": ["servers": [srv], "version": server.effectiveSocksVersion]
             ]
+            if server.proto == .http && server.security == .tls {
+                var tls: [String: Any] = [
+                    "serverName": (server.sni.flatMap { $0.isEmpty ? nil : $0 } ?? server.address),
+                    "allowInsecure": server.allowInsecure
+                ]
+                if let alpn = server.alpn, !alpn.isEmpty { tls["alpn"] = alpn }
+                out["streamSettings"] = ["network": "tcp", "security": "tls", "tlsSettings": tls]
+            }
+            return out
         }
-        return ["tag": tag, "protocol": "freedom"]
+    }
+
+    private static func vlessOutbound(_ cfg: ProxyConfig) -> [String: Any] {
+        var user: [String: Any] = [
+            "id": cfg.uuid ?? "",
+            "encryption": cfg.encryption ?? "none"
+        ]
+        if let flow = cfg.flow, !flow.isEmpty { user["flow"] = flow }
+        return [
+            "protocol": "vless",
+            "settings": [
+                "vnext": [[
+                    "address": cfg.address,
+                    "port": cfg.port,
+                    "users": [user]
+                ]]
+            ],
+            "streamSettings": streamSettings(cfg)
+        ]
+    }
+
+    private static func vmessOutbound(_ cfg: ProxyConfig) -> [String: Any] {
+        let user: [String: Any] = [
+            "id": cfg.uuid ?? "",
+            "alterId": cfg.alterId ?? 0,
+            "security": "auto"
+        ]
+        return [
+            "protocol": "vmess",
+            "settings": [
+                "vnext": [[
+                    "address": cfg.address,
+                    "port": cfg.port,
+                    "users": [user]
+                ]]
+            ],
+            "streamSettings": streamSettings(cfg)
+        ]
+    }
+
+    private static func trojanOutbound(_ cfg: ProxyConfig) -> [String: Any] {
+        [
+            "protocol": "trojan",
+            "settings": [
+                "servers": [[
+                    "address": cfg.address,
+                    "port": cfg.port,
+                    "password": cfg.password ?? ""
+                ]]
+            ],
+            "streamSettings": streamSettings(cfg)
+        ]
+    }
+
+    private static func shadowsocksOutbound(_ cfg: ProxyConfig) -> [String: Any] {
+        [
+            "protocol": "shadowsocks",
+            "settings": [
+                "servers": [[
+                    "address": cfg.address,
+                    "port": cfg.port,
+                    "method": cfg.method ?? "aes-256-gcm",
+                    "password": cfg.password ?? ""
+                ]]
+            ],
+            "streamSettings": streamSettings(cfg)
+        ]
+    }
+
+    // MARK: - Stream settings (transport + security)
+
+    private static func streamSettings(_ cfg: ProxyConfig) -> [String: Any] {
+        var settings: [String: Any] = [
+            "network": cfg.network.rawValue,
+            "sockopt": [
+                // Disable Nagle's algorithm — lower latency for interactive traffic.
+                "tcpNoDelay": true,
+                // Enable TCP keepalive on the link to the server so idle
+                // connections don't get silently dropped from NAT/firewall
+                // translation tables (the usual cause of long-idle disconnects).
+                "tcpKeepAliveIdle": 30,
+                "tcpKeepAliveInterval": 15
+            ]
+        ]
+
+        // Security layer
+        switch cfg.security {
+        case .tls:
+            settings["security"] = "tls"
+            settings["tlsSettings"] = tlsSettings(cfg)
+        case .reality:
+            settings["security"] = "reality"
+            settings["realitySettings"] = realitySettings(cfg)
+        case .none:
+            settings["security"] = "none"
+        }
+
+        // Transport layer
+        switch cfg.network {
+        case .ws:
+            var ws: [String: Any] = ["path": cfg.path ?? "/"]
+            if let host = cfg.host, !host.isEmpty {
+                ws["headers"] = ["Host": host]
+            }
+            settings["wsSettings"] = ws
+        case .grpc:
+            settings["grpcSettings"] = [
+                "serviceName": cfg.serviceName ?? cfg.path ?? ""
+            ]
+        case .http:
+            var h: [String: Any] = ["path": cfg.path ?? "/"]
+            if let host = cfg.host, !host.isEmpty {
+                h["host"] = [host]
+            }
+            settings["httpSettings"] = h
+        case .xhttp:
+            var x: [String: Any] = ["path": cfg.path ?? "/"]
+            if let host = cfg.host, !host.isEmpty { x["host"] = host }
+            if let mode = cfg.xhttpMode, !mode.isEmpty { x["mode"] = mode }
+            var extra: [String: Any] = [:]
+            if let pad = cfg.xPaddingBytes, !pad.isEmpty {
+                extra["xPaddingBytes"] = pad
+            }
+            if let extraRaw = cfg.xhttpExtra,
+               let data = extraRaw.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                for (k, v) in parsed { extra[k] = v }
+            }
+            if !extra.isEmpty { x["extra"] = extra }
+            settings["xhttpSettings"] = x
+        case .tcp, .kcp, .quic:
+            break
+        }
+
+        return settings
+    }
+
+    private static func tlsSettings(_ cfg: ProxyConfig) -> [String: Any] {
+        var tls: [String: Any] = [
+            "allowInsecure": cfg.allowInsecure
+        ]
+        if let sni = cfg.sni, !sni.isEmpty { tls["serverName"] = sni }
+        if let alpn = cfg.alpn, !alpn.isEmpty { tls["alpn"] = alpn }
+        if let fp = cfg.fingerprint, !fp.isEmpty { tls["fingerprint"] = fp }
+        return tls
+    }
+
+    private static func realitySettings(_ cfg: ProxyConfig) -> [String: Any] {
+        var reality: [String: Any] = [:]
+        if let sni = cfg.sni { reality["serverName"] = sni }
+        if let fp = cfg.fingerprint { reality["fingerprint"] = fp }
+        if let pbk = cfg.publicKey { reality["publicKey"] = pbk }
+        if let sid = cfg.shortId { reality["shortId"] = sid }
+        if let spx = cfg.spiderX { reality["spiderX"] = spx }
+        return reality
     }
 
     /// Builds the full `veil-core run -c` JSON object.
@@ -385,23 +583,37 @@ enum VeilCoreProfileBuilder {
         }
     }
 
-    /// Builds a `veil-core ping -c` JSON payload for parallel real-delay probing.
+    /// Builds a `veil-core ping -c` JSON payload for parallel latency probing
+    /// (supporting `tcp`, `icmp`, `proxy`, and `proxy_warm` modes).
     static func pingRequestData(items: [(id: String, node: ProxyConfig)],
                                 url: URL,
                                 timeout: TimeInterval,
-                                concurrency: Int) throws -> Data {
+                                concurrency: Int,
+                                mode: String = "proxy",
+                                method: String = "HEAD",
+                                interface: String? = nil,
+                                dns: [String]? = nil) throws -> Data {
         let encodedItems: [[String: Any]] = items.map { item in
             [
                 "id": item.id,
                 "profile": singleProfileObject(for: item.node)
             ]
         }
-        let payload: [String: Any] = [
-            "url": url.absoluteString,
+        let urlString = url.absoluteString
+        var payload: [String: Any] = [
+            "mode": mode,
+            "method": method.uppercased(),
+            "url": urlString,
             "timeout_ms": Int((timeout * 1000).rounded()),
             "concurrency": max(1, concurrency),
             "items": encodedItems
         ]
+        if let interface, !interface.isEmpty {
+            payload["interface"] = interface
+        }
+        if let dns, !dns.isEmpty {
+            payload["dns"] = dns
+        }
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 }

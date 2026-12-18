@@ -66,32 +66,6 @@ final class RedactionTests: XCTestCase {
 /// The helper runs as root, so everything crossing into it is checked twice.
 final class HelperValidationTests: XCTestCase {
 
-    func testAcceptsDottedQuadsOnly() {
-        XCTAssertTrue(HelperValidation.isIPv4("192.168.1.1"))
-        XCTAssertTrue(HelperValidation.isIPv4("8.8.8.8"))
-        XCTAssertFalse(HelperValidation.isIPv4("256.1.1.1"))
-        XCTAssertFalse(HelperValidation.isIPv4("1.2.3"))
-        XCTAssertFalse(HelperValidation.isIPv4("1.2.3.4.5"))
-        XCTAssertFalse(HelperValidation.isIPv4("example.com"))
-        XCTAssertFalse(HelperValidation.isIPv4(""))
-        XCTAssertFalse(HelperValidation.isIPv4("1.2.3.4; rm -rf /"))
-    }
-
-    func testRejectsOctalLookingOctets() {
-        // `010` is 8, not 10, to some resolvers — never pin a route on it.
-        XCTAssertFalse(HelperValidation.isIPv4("010.1.1.1"))
-        XCTAssertTrue(HelperValidation.isIPv4("10.1.1.1"))
-    }
-
-    func testSanitizeDropsJunkDeduplicatesAndCaps() {
-        let input = ["1.2.3.4", "1.2.3.4", "bad", "5.6.7.8", ""]
-        XCTAssertEqual(HelperValidation.sanitizeAddresses(input), ["1.2.3.4", "5.6.7.8"])
-
-        let many = (1...200).map { "10.0.0.\($0 % 255)" }
-        XCTAssertLessThanOrEqual(HelperValidation.sanitizeAddresses(many).count,
-                                 HelperValidation.maxAddresses)
-    }
-
     func testOnlyLoopbackMayHostTheSOCKSProxy() {
         XCTAssertTrue(HelperValidation.isLoopback("127.0.0.1"))
         XCTAssertFalse(HelperValidation.isLoopback("10.0.0.1"))
@@ -104,14 +78,6 @@ final class HelperValidationTests: XCTestCase {
         XCTAssertFalse(HelperValidation.isPort(70000))
     }
 
-    func testSplitAddress() {
-        let parsed = TunManager.splitAddress("127.0.0.1:10808")
-        XCTAssertEqual(parsed?.host, "127.0.0.1")
-        XCTAssertEqual(parsed?.port, 10808)
-        XCTAssertNil(TunManager.splitAddress("127.0.0.1"))
-        XCTAssertNil(TunManager.splitAddress("127.0.0.1:0"))
-        XCTAssertNil(TunManager.splitAddress(":10808"))
-    }
 }
 
 /// The HWID is the one identifier a panel sees, so where it comes from on a
@@ -173,32 +139,5 @@ final class DeviceIdentifierTests: XCTestCase {
         // Empty means "I changed my mind", not "register me as nobody".
         XCTAssertNil(DeviceID.normalizedManual(""))
         XCTAssertNil(DeviceID.normalizedManual("   \n "))
-    }
-}
-
-/// tun2socks answers a flag it cannot parse by printing its usage and exiting,
-/// so a wrong argument never looks like a wrong argument — it looks like a TUN
-/// interface that refused to appear. Pin the spelling.
-final class Tun2socksArgumentTests: XCTestCase {
-
-    func testLongFlagsUseTwoDashes() {
-        let args = Tun2socksArguments.build(device: "utun123",
-                                            socksHost: "127.0.0.1",
-                                            socksPort: 10808,
-                                            interface: "en0")
-        for flag in args where flag.hasPrefix("-") {
-            XCTAssertTrue(flag.hasPrefix("--"),
-                          "\(flag) is parsed as a shorthand cluster, not a long flag")
-        }
-    }
-
-    func testCarriesDeviceProxyAndInterface() {
-        let args = Tun2socksArguments.build(device: "utun123",
-                                            socksHost: "127.0.0.1",
-                                            socksPort: 10808,
-                                            interface: "en0")
-        XCTAssertEqual(args, ["--device", "utun123",
-                              "--proxy", "socks5://127.0.0.1:10808",
-                              "--interface", "en0"])
     }
 }

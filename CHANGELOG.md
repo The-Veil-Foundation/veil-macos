@@ -5,6 +5,10 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+- Veil Core now handles latency probes, profile checks, traffic counters and connection health.
+- Check a node’s exit country or measure its speed from the context menu. Groups can use the first available node.
+- Native TUN recovers network state through Veil Core. Reinstall the helper from Settings for protocol v12.
+
 ## [1.20.1] — 2026-12-16
 
 ### Settings and usability

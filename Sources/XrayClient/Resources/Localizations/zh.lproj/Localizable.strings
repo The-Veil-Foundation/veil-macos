@@ -591,3 +591,8 @@
 "Regenerate…" = "重新生成…";
 "Generate a new device ID?" = "生成新的设备 ID？";
 "Enter Device ID" = "输入设备 ID";
+
+"Check exit country" = "检查出口国家或地区";
+"Speed test" = "测速";
+"Upload" = "上传";
+"First available" = "首个可用节点";

@@ -591,3 +591,8 @@
 "Regenerate…" = "再生成…";
 "Generate a new device ID?" = "新しいデバイス ID を生成しますか？";
 "Enter Device ID" = "デバイス ID を入力";
+
+"Check exit country" = "出口の国を確認";
+"Speed test" = "速度テスト";
+"Upload" = "アップロード";
+"First available" = "最初に利用できるサーバー";

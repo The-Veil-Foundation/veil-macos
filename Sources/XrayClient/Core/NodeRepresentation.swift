@@ -63,12 +63,10 @@ enum NodeRepresentation {
             return LinkBuilder.link(for: server)
         case .json:
             #if os(macOS)
-            let object = SingBoxOutbound.isEndpoint(server)
-                ? SingBoxOutbound.endpoint(server, tag: server.name)
-                : SingBoxOutbound.outbound(server, tag: server.name)
+            let object = NodeJSON.isEndpoint(server)
+                ? NodeJSON.endpoint(server, tag: server.name)
+                : NodeJSON.outbound(server, tag: server.name)
             #else
-            // Xray is the only core on iOS, so the outbound shown is the one
-            // it will run.
             let object = XrayConfigBuilder.outbound(server, tag: server.name)
             #endif
             guard let data = try? JSONSerialization.data(

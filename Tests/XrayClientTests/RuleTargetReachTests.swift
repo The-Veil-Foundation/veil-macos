@@ -9,29 +9,6 @@ import XCTest
 /// was never built into the configuration.
 final class RuleTargetReachTests: XCTestCase {
 
-    func testARuleNamingAWireGuardPeerBuildsThatPeer() throws {
-        let active = vless("NL-01")
-        let peer = wireguard("Home")
-        var profile = SingBoxProfile()
-        profile.servers = [active, peer]
-        profile.defaultTarget = .server(active.id)
-        var rule = RoutingRule()
-        rule.domains = ["office.example"]
-        rule.target = .server(peer.id)
-        profile.rules = [rule]
-
-        let built = SingBoxProfileBuilder.build(profile)
-        let endpointTags = ((built["endpoints"] as? [[String: Any]]) ?? [])
-            .compactMap { $0["tag"] as? String }
-        let rules = ((built["route"] as? [String: Any])?["rules"] as? [[String: Any]]) ?? []
-        let targeted = rules.compactMap { $0["outbound"] as? String }
-
-        XCTAssertTrue(endpointTags.contains(ProfileTags.server(peer.id)),
-                      "the peer the rule names is not in the configuration")
-        XCTAssertTrue(targeted.contains(ProfileTags.server(peer.id)),
-                      "the rule does not send anything to the peer")
-    }
-
     func testVeilCoreLoadsTheRuleAndItsWireGuardTarget() async throws {
         let active = vless("NL-01")
         let peer = wireguard("Home")

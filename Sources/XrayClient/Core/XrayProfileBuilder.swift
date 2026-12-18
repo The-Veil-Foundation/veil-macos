@@ -1,3 +1,5 @@
+// Shared with the iOS app through its macOS submodule.
+#if os(iOS)
 import Foundation
 
 /// Everything the Xray profile is built from. The iOS app fills it from the
@@ -592,3 +594,4 @@ enum XrayProfileBuilder {
         }
     }
 }
+#endif

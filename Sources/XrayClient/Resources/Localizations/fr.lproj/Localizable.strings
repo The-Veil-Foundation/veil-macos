@@ -591,3 +591,8 @@
 "Regenerate…" = "Régénérer…";
 "Generate a new device ID?" = "Générer un nouvel identifiant d’appareil ?";
 "Enter Device ID" = "Saisir l’identifiant d’appareil";
+
+"Check exit country" = "Vérifier le pays de sortie";
+"Speed test" = "Test de débit";
+"Upload" = "Envoi";
+"First available" = "Premier disponible";

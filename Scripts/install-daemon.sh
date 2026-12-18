@@ -6,7 +6,7 @@
 # that the app invokes, and no state in /tmp.
 #
 # Args:
-#   $1 = payload directory inside the app bundle (VeilHelper, tun2socks, scripts)
+#   $1 = payload directory inside the app bundle (VeilHelper, veil-core, scripts)
 #   $2 = path to the Veil.app bundle, used to pin the client's code signature
 set -euo pipefail
 

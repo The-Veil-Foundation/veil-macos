@@ -59,17 +59,14 @@ final class VeilCoreTests: XCTestCase {
             controlPort: 9091,
             controlSecret: "test-secret")
 
-        let sanitized = try CoreConfigGuard.sanitize(
-            data,
-            cachePath: "/tmp/unused",
-            workingDirectory: "/tmp/unused")
+        let sanitized = try CoreConfigGuard.sanitize(data)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: sanitized) as? [String: Any])
         XCTAssertTrue(CoreConfigGuard.isVeilCoreConfig(obj))
 
         var bad = obj
         bad["control"] = ["listen": "0.0.0.0:9091", "secret": ""]
         let badData = try JSONSerialization.data(withJSONObject: bad)
-        XCTAssertThrowsError(try CoreConfigGuard.sanitize(badData, cachePath: "/tmp/u", workingDirectory: "/tmp/u")) { err in
+        XCTAssertThrowsError(try CoreConfigGuard.sanitize(badData)) { err in
             XCTAssertEqual(err as? CoreConfigGuard.GuardError, .remoteController("0.0.0.0:9091"))
         }
     }
@@ -78,7 +75,7 @@ final class VeilCoreTests: XCTestCase {
         guard let binary = CoreBinary.locate("veil-core") else {
             throw XCTSkip("veil-core binary not built; run Scripts/build-veil-core.sh")
         }
-        XCTAssertEqual(CoreBinary.version(at: binary), "0.2.0")
+        XCTAssertNotNil(CoreBinary.version(at: binary))
 
         let s1 = makeVless(name: "node-tcp", network: .tcp)
         let s2 = makeVless(name: "node-xhttp", network: .xhttp)
@@ -116,15 +113,12 @@ final class VeilCoreTests: XCTestCase {
         let proc = Process()
         proc.executableURL = binary
         proc.arguments = ["run", "-c", cfgURL.path]
-        proc.standardOutput = Pipe()
-        proc.standardError = Pipe()
+        let exited = expectation(description: "core exited")
+        proc.terminationHandler = { _ in exited.fulfill() }
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
         try proc.run()
-        defer {
-            if proc.isRunning {
-                proc.terminate()
-                proc.waitUntilExit()
-            }
-        }
+        defer { if proc.isRunning { kill(proc.processIdentifier, SIGKILL) } }
 
         // Wait until Control API responds.
         let versionURL = URL(string: "http://127.0.0.1:\(controlPort)/version")!
@@ -167,5 +161,28 @@ final class VeilCoreTests: XCTestCase {
         let proxiesMap = try XCTUnwrap(proxiesJSON["proxies"] as? [String: Any])
         let selector = try XCTUnwrap(proxiesMap["proxy"] as? [String: Any])
         XCTAssertEqual(selector["now"] as? String, ProfileTags.server(s5.id))
+
+        // Verify ControlAPIClient endpoints: connections & traffic stream (all versions),
+        // plus health & network-changed when supported by the bundled veil-core.
+        let client = ControlAPIClient(port: controlPort, secret: secret)
+        let totals = try await client.connections()
+        XCTAssertEqual(totals.uploadTotal, 0)
+        XCTAssertEqual(totals.downloadTotal, 0)
+        var gotTick = false
+        for try await tick in client.trafficStream() {
+            XCTAssertGreaterThanOrEqual(tick.up, 0)
+            gotTick = true
+            break
+        }
+        XCTAssertTrue(gotTick, "expected at least one tick from GET /traffic")
+        let health = await client.health()
+        if let health {
+            XCTAssertTrue(health.ok)
+            XCTAssertEqual(health.active, ProfileTags.server(s5.id))
+            let refreshed = await client.notifyNetworkChanged()
+            XCTAssertTrue(refreshed)
+        } else { XCTFail("Missing health response") }
+        proc.terminate()
+        await fulfillment(of: [exited], timeout: 4)
     }
 }

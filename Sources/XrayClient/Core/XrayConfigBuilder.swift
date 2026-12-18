@@ -1,3 +1,5 @@
+// Shared with the iOS app through its macOS submodule.
+#if os(iOS)
 import Foundation
 
 /// Local listening ports for the Xray inbounds. The system proxy points here.
@@ -521,3 +523,4 @@ enum XrayConfigBuilder {
         return routing
     }
 }
+#endif

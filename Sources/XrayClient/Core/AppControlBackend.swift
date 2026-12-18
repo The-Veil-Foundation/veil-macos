@@ -39,7 +39,6 @@ final class AppControlBackend: ControlBackend {
         case .failed(let message): connectionLabel = "failed: \(message)"
         }
         let uptime = connection.connectedSince.map { Int(Date().timeIntervalSince($0)) }
-        let native = store.settings.useNativeTun
         return ControlState(
             version: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "",
             connection: connectionLabel,
@@ -51,10 +50,10 @@ final class AppControlBackend: ControlBackend {
             ruleCount: store.settings.customRules.count,
             groupCount: store.settings.serverGroups.count,
             serverCount: store.allServers.count,
-            nativeCore: native,
+            nativeCore: true,
             // Matching an application means seeing the process that opened the
             // socket, which only happens when the core owns the interface.
-            processRoutingAvailable: native && store.settings.mode == .tun)
+            processRoutingAvailable: store.settings.mode == .tun)
     }
 
     func servers() -> [ControlServerInfo] {
@@ -65,7 +64,7 @@ final class AppControlBackend: ControlBackend {
                                   proto: server.proto.rawValue,
                                   address: server.address,
                                   port: server.port,
-                                  engine: server.engine == .singbox ? "sing-box" : "xray",
+                                  engine: "veil-core",
                                   group: subscription.name,
                                   tag: ProfileTags.server(server.id))
             }

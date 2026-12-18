@@ -81,36 +81,62 @@ final class PingProbeTests: XCTestCase {
         try await checkPingBatch([hy2, wg])
     }
 
-    func testEveryNodeGetsItsOwnInboundAndRoute() {
-        let config = ProxyProbe.xrayConfig([vless(), vless()], ports: [1, 2], interface: nil)
-        let inbounds = config["inbounds"] as! [[String: Any]]
-        let rules = (config["routing"] as! [String: Any])["rules"] as! [[String: Any]]
-        XCTAssertEqual(inbounds.map { $0["port"] as? Int }, [1, 2])
-        XCTAssertEqual(rules.map { $0["outboundTag"] as? String },
-                       [ProxyProbe.outboundTag(0), ProxyProbe.outboundTag(1)])
+    func testPingRequestEncodesModeMethodInterfaceAndDNS() throws {
+        let node = vless()
+        let data = try VeilCoreProfileBuilder.pingRequestData(
+            items: [(id: "0", node: node)],
+            url: URL(string: "https://cp.cloudflare.com/generate_204")!,
+            timeout: 4,
+            concurrency: 8,
+            mode: "tcp",
+            method: "GET",
+            interface: "en0",
+            dns: ["1.1.1.1", "8.8.8.8"]
+        )
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(payload["mode"] as? String, "tcp")
+        XCTAssertEqual(payload["method"] as? String, "GET")
+        XCTAssertEqual(payload["url"] as? String, "https://cp.cloudflare.com/generate_204")
+        XCTAssertEqual(payload["interface"] as? String, "en0")
+        XCTAssertEqual(payload["dns"] as? [String], ["1.1.1.1", "8.8.8.8"])
+        XCTAssertEqual(payload["timeout_ms"] as? Int, 4000)
+        XCTAssertEqual(payload["concurrency"] as? Int, 8)
     }
 
-    func testFreePortsAreDistinct() {
-        let ports = ProxyProbe.freePorts(32)
-        XCTAssertEqual(ports.count, 32)
-        XCTAssertEqual(Set(ports).count, 32)
-    }
+    func testTCPModeThroughVeilCoreTimesLoopbackListener() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "TCP listener ready")
+        let queue = DispatchQueue(label: "veil.test.tcp.ping")
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+        }
+        listener.newConnectionHandler = { conn in
+            conn.start(queue: queue)
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
 
-    func testFakeIPsAreRecognised() {
-        XCTAssertTrue(DirectResolver.isFakeIP("198.18.0.5"))
-        XCTAssertTrue(DirectResolver.isFakeIP("198.19.255.1"))
-        XCTAssertFalse(DirectResolver.isFakeIP("198.20.0.1"))
-        XCTAssertFalse(DirectResolver.isFakeIP("1.1.1.1"))
-    }
+        var node = vless()
+        node.address = "127.0.0.1"
+        node.port = Int(port.rawValue)
 
-    func testDNSAnswersAreParsed() {
-        // id 0x1234, 1 question (a.io A IN), 1 answer: pointer to the name,
-        // A IN, TTL 60, 4 bytes 9.8.7.6.
-        let message: [UInt8] = [0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
-                                1, 0x61, 2, 0x69, 0x6f, 0, 0, 1, 0, 1,
-                                0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 9, 8, 7, 6]
-        XCTAssertEqual(DirectResolver.parseAnswers(message, id: 0x1234), ["9.8.7.6"])
-        XCTAssertEqual(DirectResolver.parseAnswers(message, id: 0x9999), [])
+        let results = PingProbeLiveTests.Results()
+        let request = ProxyProbe.Request(
+            mode: .tcp,
+            url: URL(string: "http://127.0.0.1:1/unused")!,
+            method: "HEAD",
+            timeout: 2,
+            interface: nil
+        )
+        await ProxyProbe.measure([(node.id, node)], request: request) { batch in
+            await results.merge(batch)
+        }
+        let all = await results.all
+        XCTAssertNotNil(all[node.id] ?? nil, "veil-core tcp ping should time a live TCP port")
     }
 
     func testTheTestURLFallsBackWhenUnusable() {
@@ -185,6 +211,48 @@ final class PingProbeTests: XCTestCase {
 /// A loopback-only HTTP proxy answers CONNECT and the tunneled probe itself.
 /// No public test endpoint, DNS query or additional core binary is needed.
 final class PingProbeLiveTests: XCTestCase {
+    func testCancellingProbeClosesStalledTunnel() async throws {
+        _ = try XCTUnwrap(CoreBinary.locate("veil-core"))
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Loopback proxy listening")
+        let received = expectation(description: "Proxy received CONNECT")
+        let closed = expectation(description: "Core released its connection")
+        let queue = DispatchQueue(label: "veil.test.cancel")
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+        }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                guard let data, !data.isEmpty else { connection.cancel(); return }
+                received.fulfill()
+                // Leave CONNECT unanswered until the child exits.
+                connection.receive(minimumIncompleteLength: 8192, maximumLength: 8192) { _, _, done, error in
+                    if done || error != nil { closed.fulfill() }
+                    connection.cancel()
+                }
+            }
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
+        let node = ProxyConfig(name: "local", proto: .http, address: "127.0.0.1", port: Int(port.rawValue))
+        let request = ProxyProbe.Request(url: URL(string: "http://127.0.0.1:8888/probe")!,
+                                         method: "GET", timeout: 8, interface: nil)
+        let task = Task {
+            await ProxyProbe.measure([(node.id, node)], request: request) { _ in
+                XCTFail("Cancelled probes must not update latency")
+            }
+        }
+        await fulfillment(of: [received], timeout: 3)
+        task.cancel()
+        await fulfillment(of: [closed], timeout: 2)
+        await task.value
+    }
+
     func testARequestThroughALocalNodeIsTimed() async throws {
         _ = try XCTUnwrap(CoreBinary.locate("veil-core"))
         let parameters = NWParameters.tcp
@@ -236,7 +304,7 @@ final class PingProbeLiveTests: XCTestCase {
                 && head.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n")
             let reply: String
             if tunnel {
-                XCTAssertTrue(head.hasPrefix("GET /probe ") || head.hasPrefix("HEAD /probe "), head)
+                XCTAssertTrue(head.hasPrefix("GET /probe "), head)
                 reply = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"
             } else {
                 reply = authorized ? "HTTP/1.1 200 Connection Established\r\n\r\n"

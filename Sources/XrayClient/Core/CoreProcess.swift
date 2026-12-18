@@ -1,6 +1,4 @@
-// macOS-only: this file drives the system proxy / tun2socks / a bundled
-// core subprocess, none of which exist on iOS. The iOS build runs Xray
-// in-process inside the NetworkExtension instead (see ios/Tunnel).
+// The macOS system proxy runs the bundled core as the current user.
 #if os(macOS)
 import Foundation
 
@@ -42,7 +40,7 @@ enum ResourceBundle {
 
 /// Locates a bundled (or system) core executable by name.
 enum CoreBinary {
-    /// Finds an executable named `name` (e.g. "xray" or "sing-box").
+    /// Finds an executable named `name` in the application resources.
     static func locate(_ name: String) -> URL? {
         // 1. SPM resource bundle — where `.copy("Resources/…")` lands.
         if let resourceURL = ResourceBundle.module?.url(forResource: name, withExtension: nil) {
@@ -91,36 +89,23 @@ enum CoreBinary {
                   let line = String(data: data, encoding: .utf8)?.split(whereSeparator: \.isNewline).first
             else { return nil }
             let words = line.split(separator: " ")
-            let version = words.first == "sing-box" ? words.dropFirst(2).first : words.dropFirst().first
+            let version = words.dropFirst().first
             return version.map(String.init)
         } catch {
             return nil
         }
     }
 
-    /// Resolves the executable for a given core engine.
-    static func locate(for engine: CoreEngine) -> URL? {
-        switch engine {
-        case .xray:    return locate("xray")
-        case .singbox: return locate("sing-box")
-        }
-    }
 }
 
-/// Locates the bundled (or system) `xray` executable.
-enum XrayBinary {
-    static func locate() -> URL? { CoreBinary.locate("xray") }
-}
-
-/// Manages the lifecycle of the `xray` core subprocess and streams its logs.
-final class XrayProcess {
+final class CoreProcess {
     private var process: Process?
     /// The config the running process was started from. It holds the node's
     /// credentials, so it goes when the process does — `stop()` clears the
     /// termination handler, and that handler used to be the only thing that
     /// removed it, so every server switch left one behind in the temp folder.
     private var configURL: URL?
-    private let queue = DispatchQueue(label: "xray.process")
+    private let queue = DispatchQueue(label: "veil.process")
 
     /// Called on the main queue with each new log line.
     var onLog: (@Sendable (String) -> Void)?
@@ -129,14 +114,11 @@ final class XrayProcess {
 
     var isRunning: Bool { process?.isRunning ?? false }
 
-    /// Writes the config to a temp file and launches xray with `run -c`.
-    /// `assetDir` is exported as `XRAY_LOCATION_ASSET` so geosite:/geoip: rules
-    /// can find geoip.dat / geosite.dat.
-    func start(configData: Data, binary: URL, assetDir: URL? = nil) throws {
+    func start(configData: Data, binary: URL) throws {
         stop()
 
         let tmpDir = FileManager.default.temporaryDirectory
-        let configURL = tmpDir.appendingPathComponent("xray-config-\(UUID().uuidString).json")
+        let configURL = tmpDir.appendingPathComponent("veil-config-\(UUID().uuidString).json")
         // Owner-only: it carries the node's UUID or password.
         guard FileManager.default.createFile(atPath: configURL.path, contents: configData,
                                              attributes: [.posixPermissions: 0o600]) else {
@@ -146,12 +128,6 @@ final class XrayProcess {
         let proc = Process()
         proc.executableURL = binary
         proc.arguments = ["run", "-c", configURL.path]
-        if let assetDir {
-            var env = ProcessInfo.processInfo.environment
-            env["XRAY_LOCATION_ASSET"] = assetDir.path
-            proc.environment = env
-        }
-
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = pipe
