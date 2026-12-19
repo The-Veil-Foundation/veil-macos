@@ -13,199 +13,187 @@ import Foundation
 /// saved copy lets a later launch undo the leftovers of a crash.
 enum SystemProxy {
 
-    /// The last answer from `resolvePrimaryService`, with the time it was
-    /// taken. Resolving costs three subprocesses, and connecting asks for it
-    /// twice in a row (enable, then disable on the way out), so a short-lived
-    /// cache takes that off the connect path.
-    private static let cacheLock = NSLock()
-    nonisolated(unsafe) private static var cachedService: (name: String, at: Date)?
-    private static let cacheTTL: TimeInterval = 15
-
-    /// Forgets the cached service. Called when the network path changes, since
-    /// the default route may now run over a different interface.
-    static func invalidateServiceCache() {
-        cacheLock.lock(); defer { cacheLock.unlock() }
-        cachedService = nil
+    /// How the active network service was chosen, kept for failure snapshots.
+    struct ServiceResolution: Sendable, Equatable {
+        let service: String
+        let strategy: String
+        let routeInterface: String?
     }
 
-    /// Returns the name of the network service that currently carries the
-    /// default route (i.e. the interface actually used for internet access).
-    static func primaryService() -> String? {
-        cacheLock.lock()
-        if let cached = cachedService, Date().timeIntervalSince(cached.at) < cacheTTL {
-            cacheLock.unlock()
-            return cached.name
+    /// Describes why enabling, disabling, or restoring the system proxy failed,
+    /// including rollback outcome when a mutation had to be undone.
+    struct ProxyError: Error, Equatable, Sendable {
+        let stage: String
+        let message: String
+        let interface: String?
+        let service: String?
+        let strategy: String?
+        let rolledBack: Bool?
+        let rollbackError: String?
+
+        init(
+            stage: String = "system-proxy",
+            message: String,
+            interface: String? = nil,
+            service: String? = nil,
+            strategy: String? = nil,
+            rolledBack: Bool? = nil,
+            rollbackError: String? = nil
+        ) {
+            self.stage = stage
+            self.message = message
+            self.interface = interface
+            self.service = service
+            self.strategy = strategy
+            self.rolledBack = rolledBack
+            self.rollbackError = rollbackError
         }
-        cacheLock.unlock()
-
-        let resolved = resolvePrimaryService()
-        cacheLock.lock()
-        cachedService = resolved.map { ($0, Date()) }
-        cacheLock.unlock()
-        return resolved
     }
 
-    private static func resolvePrimaryService() -> String? {
-        // 1. Find the interface backing the default route, e.g. "en0".
-        guard let iface = defaultRouteInterface() else {
-            return firstActiveService()
-        }
-        // 2. Map that BSD device to a network service name via the service order
-        //    listing, whose blocks look like:
-        //      (1) Wi-Fi
-        //      (Hardware Port: Wi-Fi, Device: en0)
-        guard let output = run(["-listnetworkserviceorder"]) else { return nil }
-        let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        for (i, line) in lines.enumerated() {
-            guard line.contains("Device: \(iface))") else { continue }
-            // The service name is on the preceding "(N) Name" line.
-            if i > 0, let name = serviceName(from: lines[i - 1]) {
-                return name
-            }
-        }
-        return firstActiveService()
-    }
-
-    /// Parses the BSD interface name (e.g. en0) for the default route.
-    private static func defaultRouteInterface() -> String? {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/sbin/route")
-        proc.arguments = ["-n", "get", "default"]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = Pipe()
-        guard (try? proc.run()) != nil else { return nil }
-        proc.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let text = String(data: data, encoding: .utf8) else { return nil }
-        for line in text.split(whereSeparator: \.isNewline) {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("interface:") {
-                return t.replacingOccurrences(of: "interface:", with: "")
-                    .trimmingCharacters(in: .whitespaces)
-            }
-        }
-        return nil
-    }
-
-    /// Extracts "Name" from a "(N) Name" line, skipping disabled (*) services.
-    private static func serviceName(from line: String) -> String? {
-        guard line.hasPrefix("("), let close = line.firstIndex(of: ")") else { return nil }
-        let name = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
-        if name.isEmpty || name.hasPrefix("*") { return nil }
-        return name
-    }
-
-    /// Fallback: first enabled service whose underlying device has an IPv4
-    /// address (skips serial/USB gadgets and other dead services).
-    private static func firstActiveService() -> String? {
-        guard let output = run(["-listnetworkserviceorder"]) else { return nil }
-        let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        for (i, line) in lines.enumerated() {
-            guard let name = serviceName(from: line) else { continue }
-            // The next line carries "(Hardware Port: ..., Device: enX)".
-            guard i + 1 < lines.count,
-                  let device = deviceName(from: lines[i + 1]) else { continue }
-            if interfaceHasIPv4(device) { return name }
-        }
-        return nil
-    }
-
-    /// Extracts "enX" from a "(Hardware Port: ..., Device: enX)" line.
-    private static func deviceName(from line: String) -> String? {
-        guard let range = line.range(of: "Device: ") else { return nil }
-        let rest = line[range.upperBound...]
-        return rest.prefix { $0 != ")" && $0 != "," }.trimmingCharacters(in: .whitespaces)
-    }
-
-    /// True if the BSD interface currently has an IPv4 address assigned.
-    private static func interfaceHasIPv4(_ device: String) -> Bool {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/sbin/ifconfig")
-        proc.arguments = [device]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = Pipe()
-        guard (try? proc.run()) != nil else { return false }
-        proc.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let text = String(data: data, encoding: .utf8) else { return false }
-        return text.contains("inet ")
+    /// POSIX group check for whether this user belongs to `admin`.
+    /// Note: does not capture MDM locks or administrator-password requirements.
+    static func accountRole() -> String {
+        guard let adminGroup = getgrnam("admin") else { return "unknown" }
+        let adminGID = adminGroup.pointee.gr_gid
+        if getegid() == adminGID { return "admin-group" }
+        let count = Int(getgroups(0, nil))
+        guard count > 0 else { return "non-admin-group" }
+        var groups = [gid_t](repeating: 0, count: count)
+        let actual = Int(getgroups(Int32(count), &groups))
+        guard actual >= 0 else { return "unknown" }
+        return groups.prefix(actual).contains(adminGID) ? "admin-group" : "non-admin-group"
     }
 
     @discardableResult
-    static func enable(socksPort: Int, httpPort: Int, host: String = "127.0.0.1") -> Bool {
-        guard let service = primaryService() else { return false }
-
-        // Capture the service's own settings once. A second enable — after the
-        // default route moved to another interface, say — must not record the
-        // proxy this app installed last time as the user's.
-        var saved = loadSaved() ?? SavedState(services: [:])
-        let capturedFresh = saved.services[service] == nil
-        if capturedFresh, let previous = capture(service) {
-            saved.services[service] = previous
-            store(saved)
+    static func enable(socksPort: Int, httpPort: Int, host: String = "127.0.0.1") -> Result<Void, ProxyError> {
+        let resolution: ServiceResolution
+        switch resolvePrimaryServiceCached() {
+        case .success(let resolved):
+            resolution = resolved
+        case .failure(let error):
+            return .failure(error)
         }
 
         let wanted = ServiceProxies(
             socks: ProxyState(enabled: true, server: host, port: socksPort),
             web: ProxyState(enabled: true, server: host, port: httpPort),
             secureWeb: ProxyState(enabled: true, server: host, port: httpPort))
-        guard apply(wanted, service: service) else {
-            // Half-applied settings are the worst outcome: some traffic still
-            // points at a core that is about to be stopped. Undo this service.
-            if let previous = saved.services[service] {
-                _ = apply(previous, service: service)
-            } else {
-                _ = turnOff(service)
-            }
-            if capturedFresh {
-                saved.services.removeValue(forKey: service)
-                if saved.services.isEmpty { clearSaved() } else { store(saved) }
-            }
-            return false
-        }
-        return true
+        return enable(
+            resolution: resolution,
+            wanted: wanted,
+            loadSaved: loadSaved,
+            storeSaved: store,
+            clearSaved: clearSaved,
+            capture: captureDetailed,
+            apply: apply
+        )
     }
 
-    @discardableResult
-    static func disable() -> Bool {
-        guard let saved = loadSaved() else {
-            // No record — an older build, or the file was lost. Turning the
-            // proxies off is the only safe answer here: leaving them on points
-            // the system at a port that is about to close.
-            guard let service = primaryService() else { return false }
-            return turnOff(service)
+    /// Testable core of `enable` that never mutates macOS proxy settings if
+    /// capturing the previous state fails, and preserves the snapshot on disk
+    /// whenever rollback fails.
+    static func enable(
+        resolution: ServiceResolution,
+        wanted: ServiceProxies,
+        loadSaved: () -> SavedState?,
+        storeSaved: (SavedState) -> Void,
+        clearSaved: () -> Void,
+        capture: (String) -> Result<ServiceProxies, ProxyError>,
+        apply: (ServiceProxies, String) -> ProxyError?
+    ) -> Result<Void, ProxyError> {
+        let service = resolution.service
+        var saved = loadSaved() ?? SavedState(services: [:])
+        let capturedFresh = saved.services[service] == nil
+        if capturedFresh {
+            switch capture(service) {
+            case .success(let previous):
+                saved.services[service] = previous
+                storeSaved(saved)
+            case .failure(let captureError):
+                return .failure(ProxyError(
+                    stage: "proxy-capture",
+                    message: captureError.message,
+                    interface: resolution.routeInterface,
+                    service: service,
+                    strategy: resolution.strategy,
+                    rolledBack: true
+                ))
+            }
         }
 
-        var ok = true
-        for (service, proxies) in saved.services {
-            ok = apply(proxies, service: service) && ok
+        if let error = apply(wanted, service) {
+            // Half-applied settings are the worst outcome: undo this service.
+            // Only remove the snapshot if restoration actually succeeded.
+            let rollbackError: ProxyError?
+            if let previous = saved.services[service] {
+                rollbackError = apply(previous, service)
+            } else {
+                rollbackError = ProxyError(message: "missing saved proxy snapshot for rollback")
+            }
+            let didRollback = (rollbackError == nil)
+            if didRollback && capturedFresh {
+                saved.services.removeValue(forKey: service)
+                if saved.services.isEmpty { clearSaved() } else { storeSaved(saved) }
+            }
+            return .failure(ProxyError(
+                stage: "system-proxy",
+                message: error.message,
+                interface: resolution.routeInterface,
+                service: service,
+                strategy: resolution.strategy,
+                rolledBack: didRollback,
+                rollbackError: rollbackError?.message
+            ))
         }
-        // The default route may now run over a service Veil configured after
-        // the snapshot was taken; it has no user state to put back, so it is
-        // simply switched off.
-        if let current = primaryService(), saved.services[current] == nil {
-            ok = turnOff(current) && ok
+        return .success(())
+    }
+
+    /// Restores saved proxies (or turns off the active service if none were
+    /// saved) and returns every failure encountered instead of dropping them.
+    static func disableDetailed() -> [ProxyError] {
+        guard let saved = loadSaved() else {
+            guard let resolution = try? resolvePrimaryServiceCached().get() else {
+                return [ProxyError(stage: "proxy-disable", message: "no active network service found")]
+            }
+            return turnOffDetailed(resolution.service, stage: "proxy-disable",
+                                   interface: resolution.routeInterface, strategy: resolution.strategy)
         }
-        if ok { clearSaved() }
-        return ok
+        return restoreSaved(saved, stage: "proxy-disable")
     }
 
     /// Puts back the settings a previous run replaced and never restored —
     /// after a crash or a force-quit. Runs before auto-connect, so a tunnel
     /// brought up immediately after launch captures the user's state again
     /// rather than its own leftovers.
-    static func restoreAfterCrash() {
-        guard let saved = loadSaved() else { return }
-        var ok = true
+    static func restoreAfterCrashDetailed() -> [ProxyError] {
+        guard let saved = loadSaved() else { return [] }
+        return restoreSaved(saved, stage: "crash-restore")
+    }
+
+    private static func restoreSaved(_ saved: SavedState, stage: String) -> [ProxyError] {
+        var errors: [ProxyError] = []
+        var remaining = saved
         for (service, proxies) in saved.services {
-            ok = apply(proxies, service: service) && ok
+            if let error = apply(proxies, service: service) {
+                errors.append(ProxyError(stage: stage, message: error.message, service: service,
+                                         rolledBack: false))
+            } else {
+                remaining.services.removeValue(forKey: service)
+            }
         }
-        if let current = primaryService(), saved.services[current] == nil {
-            ok = turnOff(current) && ok
+        if let current = try? resolvePrimaryServiceCached().get(),
+           saved.services[current.service] == nil {
+            let offErrors = turnOffDetailed(current.service, stage: stage,
+                                            interface: current.routeInterface,
+                                            strategy: current.strategy)
+            errors.append(contentsOf: offErrors)
         }
-        if ok { clearSaved() }
+        if remaining.services.isEmpty && errors.isEmpty {
+            clearSaved()
+        } else if remaining.services != saved.services {
+            store(remaining)
+        }
+        return errors
     }
 
     // MARK: - Saved settings
@@ -260,49 +248,79 @@ enum SystemProxy {
         return ProxyState(enabled: enabled, server: server, port: port)
     }
 
-    private static func capture(_ service: String) -> ServiceProxies? {
-        guard let socks = run(["-getsocksfirewallproxy", service]).flatMap(parseState),
-              let web = run(["-getwebproxy", service]).flatMap(parseState),
-              let secure = run(["-getsecurewebproxy", service]).flatMap(parseState)
-        else { return nil }
-        return ServiceProxies(socks: socks, web: web, secureWeb: secure)
+    private static func captureDetailed(_ service: String) -> Result<ServiceProxies, ProxyError> {
+        func read(_ flag: String) -> Result<ProxyState, ProxyError> {
+            let result = runDetailed([flag, service])
+            guard result.launchError == nil, result.status == 0 else {
+                return .failure(ProxyError(
+                    stage: "proxy-capture",
+                    message: formatFailure(args: [flag, service], result: result),
+                    service: service
+                ))
+            }
+            guard let state = parseState(result.stdout) else {
+                return .failure(ProxyError(
+                    stage: "proxy-capture",
+                    message: "could not parse output of networksetup \(flag) \(service)",
+                    service: service
+                ))
+            }
+            return .success(state)
+        }
+
+        switch (read("-getsocksfirewallproxy"), read("-getwebproxy"), read("-getsecurewebproxy")) {
+        case (.success(let socks), .success(let web), .success(let secure)):
+            return .success(ServiceProxies(socks: socks, web: web, secureWeb: secure))
+        case (.failure(let err), _, _), (_, .failure(let err), _), (_, _, .failure(let err)):
+            return .failure(err)
+        }
     }
 
     /// Each `setServer` argument pair is the command that points the proxy at
-    /// a server; `setState` only turns it on or off.
-    private static func apply(_ proxies: ServiceProxies, service: String) -> Bool {
-        var ok = true
-        ok = apply(proxies.socks, service: service,
-                   setServer: "-setsocksfirewallproxy",
-                   setState: "-setsocksfirewallproxystate") && ok
-        ok = apply(proxies.web, service: service,
-                   setServer: "-setwebproxy",
-                   setState: "-setwebproxystate") && ok
-        ok = apply(proxies.secureWeb, service: service,
-                   setServer: "-setsecurewebproxy",
-                   setState: "-setsecurewebproxystate") && ok
-        return ok
+    /// a server; `setState` only turns it on or off. Returns the first error,
+    /// while still attempting all three proxies so rollback/disable stay thorough.
+    private static func apply(_ proxies: ServiceProxies, service: String) -> ProxyError? {
+        var firstError: ProxyError?
+        for (proxy, setServer, setState) in [
+            (proxies.socks, "-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
+            (proxies.web, "-setwebproxy", "-setwebproxystate"),
+            (proxies.secureWeb, "-setsecurewebproxy", "-setsecurewebproxystate"),
+        ] {
+            if let error = apply(proxy, service: service, setServer: setServer, setState: setState),
+               firstError == nil {
+                firstError = error
+            }
+        }
+        return firstError
     }
 
     private static func apply(_ proxy: ProxyState, service: String,
-                              setServer: String, setState: String) -> Bool {
+                              setServer: String, setState: String) -> ProxyError? {
         guard proxy.enabled else {
-            return run([setState, service, "off"]) != nil
+            return runChecked([setState, service, "off"])
         }
-        var ok = true
+        var firstError: ProxyError?
         if let server = proxy.server, let port = proxy.port {
-            ok = run([setServer, service, server, String(port)]) != nil && ok
+            firstError = runChecked([setServer, service, server, String(port)])
         }
-        ok = run([setState, service, "on"]) != nil && ok
-        return ok
+        if let error = runChecked([setState, service, "on"]), firstError == nil {
+            firstError = error
+        }
+        return firstError
     }
 
-    private static func turnOff(_ service: String) -> Bool {
-        var ok = true
-        ok = run(["-setsocksfirewallproxystate", service, "off"]) != nil && ok
-        ok = run(["-setwebproxystate", service, "off"]) != nil && ok
-        ok = run(["-setsecurewebproxystate", service, "off"]) != nil && ok
-        return ok
+    private static func turnOffDetailed(_ service: String, stage: String,
+                                        interface: String? = nil,
+                                        strategy: String? = nil) -> [ProxyError] {
+        var errors: [ProxyError] = []
+        for flag in ["-setsocksfirewallproxystate", "-setwebproxystate", "-setsecurewebproxystate"] {
+            if let error = runChecked([flag, service, "off"]) {
+                errors.append(ProxyError(stage: stage, message: error.message,
+                                         interface: interface, service: service,
+                                         strategy: strategy, rolledBack: false))
+            }
+        }
+        return errors
     }
 
     /// `~/Library/Application Support/XrayClient/system-proxy.json`, written
@@ -327,27 +345,6 @@ enum SystemProxy {
 
     private static func clearSaved() {
         try? FileManager.default.removeItem(at: savedStateURL)
-    }
-
-    // MARK: - Helpers
-
-    @discardableResult
-    private static func run(_ args: [String]) -> String? {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
-        proc.arguments = args
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = Pipe()
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-        } catch {
-            return nil
-        }
-        guard proc.terminationStatus == 0 else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8) ?? ""
     }
 }
 #endif

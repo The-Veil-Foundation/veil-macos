@@ -61,6 +61,26 @@ final class RedactionTests: XCTestCase {
         let prose = "The tunnel came up on utun123 after 2 retries."
         XCTAssertEqual(Redaction.text(prose), prose)
     }
+
+    func testTextRedactsMultiwordAuthorizationHeaders() {
+        let bearer = Redaction.text("Authorization: Bearer abc123xyz")
+        XCTAssertFalse(bearer.contains("abc123xyz"))
+        XCTAssertTrue(bearer.contains("Bearer <redacted>"), "got: \(bearer)")
+
+        let basic = Redaction.text("Proxy-Authorization: Basic dXNlcjpwYXNz")
+        XCTAssertFalse(basic.contains("dXNlcjpwYXNz"))
+        XCTAssertTrue(basic.contains("Basic <redacted>"), "got: \(basic)")
+    }
+
+    func testSafeServiceLabelKeepsStandardAndMasksCustomNames() {
+        XCTAssertEqual(Redaction.safeServiceLabel("Wi-Fi"), "Wi-Fi")
+        XCTAssertEqual(Redaction.safeServiceLabel("Thunderbolt Bridge"), "Thunderbolt Bridge")
+        XCTAssertEqual(Redaction.safeServiceLabel("USB 10/100/1000 LAN"), "USB 10/100/1000 LAN")
+        let custom = Redaction.safeServiceLabel("iPhone de Jean")
+        XCTAssertFalse(custom.contains("Jean"))
+        XCTAssertTrue(custom.hasPrefix("custom-service-"))
+        XCTAssertEqual(custom, Redaction.safeServiceLabel("iPhone de Jean"))
+    }
 }
 
 /// The helper runs as root, so everything crossing into it is checked twice.

@@ -533,3 +533,20 @@
 "Speed test" = "Uji kecepatan";
 "Upload" = "Unggah";
 "First available" = "Pertama yang tersedia";
+
+"Copy diagnostics" = "Salin diagnostik";
+"Preparing…" = "Menyiapkan…";
+"Diagnostics copied" = "Diagnostik disalin";
+"Couldn't copy diagnostics" = "Gagal menyalin diagnostik";
+"Show details" = "Tampilkan detail";
+"Hide details" = "Sembunyikan detail";
+"Copy visible logs" = "Salin log terlihat";
+"Copy raw logs" = "Salin log mentah";
+"Clear logs and diagnostics…" = "Hapus log dan diagnostik…";
+"Proxy unavailable · Traffic may bypass Veil" = "Proxy tidak tersedia · trafik mungkin melewati Veil";
+"System proxy settings need attention" = "Pengaturan proxy sistem perlu diperiksa";
+"Restoring proxy settings…" = "Memulihkan pengaturan proxy…";
+"Restore settings" = "Pulihkan pengaturan";
+"Your previous proxy settings were restored." = "Pengaturan proxy sebelumnya telah dipulihkan.";
+"Previous connection failed." = "Koneksi sebelumnya gagal.";
+"Retry" = "Coba lagi";

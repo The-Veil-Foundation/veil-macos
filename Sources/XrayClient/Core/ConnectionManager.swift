@@ -31,7 +31,7 @@ final class ConnectionManager {
     private(set) var state: ConnectionState = .disconnected
     private(set) var activeServerID: UUID?
     private(set) var activeServerName: String = ""
-    private(set) var logs: String = ""
+    var logs: String = ""
     struct RunningCore: Equatable, Sendable {
         let name: String
         let binary: URL?
@@ -114,11 +114,11 @@ final class ConnectionManager {
         )
     }
 
-    private let nativeCore: NativeCore
+    let nativeCore: NativeCore
     private let localCore = CoreProcess()
-    private var activeMode: TunnelMode = .systemProxy
+    var activeMode: TunnelMode = .systemProxy
     private var transportStarted = false
-    private var connectionAttempt = UUID()
+    var connectionAttempt = UUID()
     // A selector change starts a new connection attempt but keeps the process.
     private var localProcessAttempt: UUID?
     /// Token the local control API is protected with. Random per launch: it is
@@ -132,47 +132,47 @@ final class ConnectionManager {
     private var activity: NSObjectProtocol?
 
     /// Network path monitoring and recovery after sleep / network changes.
-    private var networkMonitor: NWPathMonitor?
-    private var dnsMonitor: SCDynamicStore?
-    private var lastNetwork: PhysicalInterface.Snapshot?
-    private var networkRecoveryTask: Task<Void, Never>?
-    private var sleepObserver: NSObjectProtocol?
-    private var wakeObserver: NSObjectProtocol?
-    private var isNetworkSatisfied: Bool = true
-    private var isSleeping: Bool = false
+    var networkMonitor: NWPathMonitor?
+    var dnsMonitor: SCDynamicStore?
+    var lastNetwork: PhysicalInterface.Snapshot?
+    var networkRecoveryTask: Task<Void, Never>?
+    var sleepObserver: NSObjectProtocol?
+    var wakeObserver: NSObjectProtocol?
+    var isNetworkSatisfied: Bool = true
+    var isSleeping: Bool = false
 
     /// The server we're currently connected to, kept so the watchdog can
     /// transparently restart the tunnel without user input.
-    private var activeServer: ProxyConfig?
+    var activeServer: ProxyConfig?
     /// Id → outbound tag for everything the running configuration can be
     /// switched to. A switch to one of them is a selector move, not a restart.
     private var activeSelectableTargets: [UUID: String] = [:]
     /// Loopback port of the running core's control API, or nil when no profile
     /// is up.
     private var activeControlPort: Int?
-    private var watchdogTask: Task<Void, Never>?
+    var watchdogTask: Task<Void, Never>?
     /// Core output waiting to be shown, and the task that will show it.
-    private var pendingLog = ""
-    private var logFlushTask: Task<Void, Never>?
+    var pendingLog = ""
+    var logFlushTask: Task<Void, Never>?
 
     /// Pulls the root-owned core log into the app's log while TUN mode is up
     /// and someone is looking at it.
-    private var coreLogTask: Task<Void, Never>?
+    var coreLogTask: Task<Void, Never>?
     /// How many log panes are on screen. The helper's log is only fetched
     /// while this is non-zero: every fetch is an XPC round trip into a root
     /// process, and nobody reads a log with the window closed.
-    private var logViewers = 0
-    private var logCursor: CoreLogSnapshot.Cursor?
-    private var awaitingLogBoundary = false
-    private var needsLogBaseline = false
-    private(set) var logClearGeneration: UInt64 = 0
+    var logViewers = 0
+    var logCursor: CoreLogSnapshot.Cursor?
+    var awaitingLogBoundary = false
+    var needsLogBaseline = false
+    var logClearGeneration: UInt64 = 0
 
     /// When the current connect attempt began, for the "ready in Ns" log line.
     private var connectStarted: Date?
 
     /// True while a watchdog-driven reconnect is in flight, so the UI doesn't
     /// flicker through .connecting and the uptime clock isn't reset.
-    private var isReconnecting = false
+    var isReconnecting = false
 
     init(nativeCore: NativeCore = .live) {
         self.nativeCore = nativeCore
@@ -189,15 +189,90 @@ final class ConnectionManager {
                 guard let self, self.localProcessAttempt == attempt,
                       self.state == .connected || self.state == .connecting else { return }
                 if self.autoReconnect, self.activeServer != nil {
-                    self.appendLog("[warn] core exited (code \(code)) — reconnecting\n")
+                    self.logEvent(.warn, component: .core, "core exited — reconnecting",
+                                  fields: [("code", String(code))], attempt: attempt)
                     self.reconnect()
                 } else {
-                    self.fail("core exited (code \(code))")
+                    self.fail("core exited (code \(code))", stage: "core-exit",
+                              detail: "exit=\(code)")
                 }
             }
         }
     }
 
+    /// Bounded snapshot of the most recent connection, proxy, or refresh failure.
+    /// Kept for the current app session even across retries and noisy core output,
+    /// and cleared only when the user explicitly clears logs & diagnostics.
+    struct FailureSnapshot: Sendable, Equatable, Identifiable {
+        let id: UUID
+        let timestamp: Date
+        let attemptID: String
+        let mode: TunnelMode
+        let stage: String
+        let message: String
+        let detail: String?
+        let interface: String?
+        let service: String?
+        let selectionStrategy: String?
+        let rolledBack: Bool?
+        let rollbackError: String?
+        let recentLines: [String]
+    }
+
+    static let maxLifecycleEvents = 100
+    static let maxPendingLogBytes = 64_000
+    static let trimmedPendingLogBytes = 32_000
+    static let maxLogBytes = 64_000
+    static let trimmedLogBytes = 48_000
+
+    var lastFailure: FailureSnapshot?
+    var dismissedFailureID: UUID?
+    var lifecycleEvents: [String] = []
+    var droppedLifecycleEvents: Int = 0
+    /// Non-nil while connected if a network-change proxy re-apply failed.
+    var degradedReason: String?
+    /// Non-nil if restoring saved proxy settings after a crash/failure failed.
+    var proxyRestoreError: String?
+    private(set) var isRestoringProxy = false
+
+    /// Whether the recovered previous-failure notice should remain visible.
+    var visiblePreviousFailure: FailureSnapshot? {
+        guard isConnected, degradedReason == nil,
+              let failure = lastFailure,
+              dismissedFailureID != failure.id else { return nil }
+        return failure
+    }
+
+    func dismissPreviousFailure() {
+        dismissedFailureID = lastFailure?.id
+    }
+
+    func setProxyRestoreError(_ message: String?) {
+        proxyRestoreError = message
+    }
+
+    func retryRestoreProxySettings() {
+        guard !isRestoringProxy else { return }
+        isRestoringProxy = true
+        Self.enqueueTransport {
+            SystemProxy.restoreAfterCrashDetailed()
+        } completion: { [weak self] errors in
+            guard let self else { return }
+            self.isRestoringProxy = false
+            if errors.isEmpty {
+                self.proxyRestoreError = nil
+                self.logEvent(.info, component: .proxy, "restored saved system proxy settings")
+            } else {
+                let summary = errors.map(\.message).joined(separator: " | ")
+                self.proxyRestoreError = summary
+                self.logEvent(.error, component: .proxy, "could not restore system proxy settings",
+                              fields: [("error", summary)])
+            }
+        }
+    }
+
+    /// True when the connection is active or attempting to run, regardless of
+    /// whether the system proxy became degraded after a network change.
     var isConnected: Bool { state == .connected }
     var modeLocked: Bool { isConnected || state == .connecting }
     var tunActive: Bool { isConnected && activeMode == .tun }
@@ -241,7 +316,7 @@ final class ConnectionManager {
               let tag = activeSelectableTargets[server.id] else { return }
         let attempt = connectionAttempt
         let client = ControlAPIClient(port: port, secret: controlSecret)
-        appendLog("[info] switching to \(server.name) (selector)\n")
+        logEvent(.info, component: .connection, "switching server via selector", attempt: attempt)
 
         Task { [weak self] in
             do {
@@ -256,13 +331,15 @@ final class ConnectionManager {
                     self.activeServer = server
                     self.activeServerID = server.id
                     self.activeServerName = server.name
-                    self.appendLog("[info] switched to \(server.name)\n")
+                    self.logEvent(.info, component: .connection, "switched server", attempt: attempt)
                 }
             } catch {
                 await MainActor.run {
                     guard let self, self.connectionAttempt == attempt else { return }
-                    self.appendLog("[warn] could not switch by selector "
-                                   + "(\(error.localizedDescription)) — restarting the core\n")
+                    self.logEvent(.warn, component: .connection,
+                                  "selector switch failed — restarting core",
+                                  fields: [("error", error.localizedDescription)],
+                                  attempt: attempt)
                     self.restartConnect(to: server)
                 }
             }
@@ -319,16 +396,26 @@ final class ConnectionManager {
         localProcessAttempt = nil
         localCore.stop(wait: false)
 
+        let attempt = connectionAttempt
         connectStarted = Date()
         state = .connecting
+        degradedReason = nil
         if !isReconnecting { logs = ""; pendingLog = "" }
         activeServerName = server.name
-        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), veil-core)\n")
+        logEvent(.info, component: .connection,
+                 keepTransport ? "switching connection" : "starting connection",
+                 fields: [("mode", mode.rawValue), ("core", "veil-core")],
+                 attempt: attempt)
         if !server.carriesEverything {
-            appendLog("[warn] \(server.name) only carries \(server.effectiveAllowedIPs.joined(separator: ", ")) — it is a route to one network, not a way out. Point a rule at it and connect to a server that carries everything.\n")
+            logEvent(.warn, component: .connection,
+                     "node only carries restricted allowed IPs",
+                     fields: [("allowed_ips", server.effectiveAllowedIPs.joined(separator: ","))],
+                     attempt: attempt)
         }
         if mode == .tun && !settings.dns.enabled {
-            appendLog("[warn] DNS handling is off: names are resolved by the network's own resolver, so domains it blocks stay broken inside the tunnel\n")
+            logEvent(.warn, component: .network,
+                     "DNS handling is off; names use the network's own resolver",
+                     attempt: attempt)
         }
 
         let data: Data
@@ -392,16 +479,17 @@ final class ConnectionManager {
             switch result {
             case .success:
                 self.finishConnect(serverID: serverID, mode: .tun)
-                self.appendLog("[info] tunnel up (veil-core owns the interface)\n")
+                self.logEvent(.info, component: .helper, "tunnel up (veil-core owns the interface)",
+                              attempt: attempt)
                 self.updateCoreLogPump()
             case .failure(let error):
                 guard self.logClearGeneration == generation else {
                     // An error may itself contain lines from before Clear.
-                    self.fail("The routing core failed to start.")
+                    self.fail("The routing core failed to start.", stage: "tun")
                     return
                 }
                 if let tail { self.emitCoreLog(tail) }
-                self.fail(error.localizedDescription)
+                self.fail(error.localizedDescription, stage: "tun")
             }
         }
     }
@@ -419,7 +507,7 @@ final class ConnectionManager {
             do {
                 try self.localCore.start(configData: data, binary: binary)
             } catch {
-                self.fail(error.localizedDescription)
+                self.fail(error.localizedDescription, stage: "core-start")
                 return
             }
 
@@ -438,7 +526,7 @@ final class ConnectionManager {
                 guard self.isConnecting(attempt), self.localCore.isRunning else { return }
                 guard ready else {
                     self.localCore.stop()
-                    self.fail("the core did not start listening")
+                    self.fail("the core did not start listening", stage: "core-health")
                     return
                 }
                 self.bringUpTransport(mode: mode, ports: ports, server: server,
@@ -468,14 +556,36 @@ final class ConnectionManager {
             }
             Self.enqueueTransport {
                 SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
-            } completion: { [weak self] ok in
+            } completion: { [weak self] result in
                 guard let self, self.isConnecting(attempt) else { return }
-                if ok {
+                switch result {
+                case .success:
                     self.finishConnect(serverID: server.id, mode: mode)
-                    self.appendLog("[info] system proxy enabled\n")
-                } else {
+                    self.logEvent(.info, component: .proxy, "system proxy enabled",
+                                  fields: [("socks", String(ports.socks)), ("http", String(ports.http))],
+                                  attempt: attempt)
+                case .failure(let error):
                     self.localCore.stop()
-                    self.fail("could not set system proxy")
+                    if error.rolledBack == false {
+                        self.proxyRestoreError = error.rollbackError ?? error.message
+                    }
+                    self.logEvent(.error, component: .proxy, "system proxy failed",
+                                  fields: [
+                                      ("stage", error.stage),
+                                      ("error", error.message),
+                                      ("interface", error.interface ?? "unavailable"),
+                                      ("strategy", error.strategy ?? "unavailable"),
+                                      ("rolled_back", error.rolledBack.map(String.init) ?? "unknown"),
+                                  ],
+                                  attempt: attempt)
+                    self.fail("could not set system proxy",
+                              stage: error.stage,
+                              detail: error.message,
+                              interface: error.interface,
+                              service: error.service,
+                              selectionStrategy: error.strategy,
+                              rolledBack: error.rolledBack,
+                              rollbackError: error.rollbackError)
                 }
             }
         case .tun:
@@ -485,14 +595,17 @@ final class ConnectionManager {
 
     private func finishConnect(serverID: UUID, mode: TunnelMode) {
         if let started = connectStarted {
-            appendLog(String(format: "[info] ready in %.1fs\n",
-                             Date().timeIntervalSince(started)))
+            let durationMs = max(0, Int(Date().timeIntervalSince(started) * 1000))
+            logEvent(.info, component: .connection, "ready",
+                     fields: [("duration_ms", String(durationMs))],
+                     attempt: connectionAttempt)
             connectStarted = nil
         }
         let wasReconnecting = isReconnecting
         activeServerID = serverID
         activeMode = mode
         state = .connected
+        degradedReason = nil
         isReconnecting = false
         if connectedSince == nil { connectedSince = Date() }
         holdActivity(ownsChildCore)
@@ -519,13 +632,14 @@ final class ConnectionManager {
         teardownTransport()
         localProcessAttempt = nil
         localCore.stop()
+        degradedReason = nil
         activeServerID = nil
         appliedRouting = nil
         activeSelectableTargets = [:]
         activeControlPort = nil
         state = .disconnected
         stopUptime()
-        appendLog("[info] disconnected\n")
+        logEvent(.info, component: .connection, "disconnected", attempt: connectionAttempt)
         holdActivity(false)
         if notifyOnConnect && wasConnected {
             NotificationManager.notify(
@@ -539,10 +653,18 @@ final class ConnectionManager {
         transportStarted = false
         let mode = activeMode
         let core = nativeCore
-        Self.transportQueue.async {
+        Self.transportQueue.async { [weak self] in
             switch mode {
             case .systemProxy:
-                SystemProxy.disable()
+                let errors = SystemProxy.disableDetailed()
+                if !errors.isEmpty {
+                    let summary = errors.map(\.message).joined(separator: " | ")
+                    Task { @MainActor [weak self] in
+                        self?.proxyRestoreError = summary
+                        self?.logEvent(.warn, component: .proxy, "could not disable system proxy",
+                                       fields: [("error", summary)])
+                    }
+                }
             case .tun:
                 core.stop()
             }
@@ -558,7 +680,7 @@ final class ConnectionManager {
     nonisolated static let transportQueue = DispatchQueue(label: "org.veil.app.transport",
                                                           qos: .userInitiated)
 
-    private nonisolated static func enqueueTransport<T: Sendable>(
+    nonisolated static func enqueueTransport<T: Sendable>(
         _ work: @escaping @Sendable () -> T,
         completion: @escaping @MainActor @Sendable (T) -> Void
     ) {
@@ -601,324 +723,48 @@ final class ConnectionManager {
         }
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String,
+                      stage: String = "connection",
+                      detail: String? = nil,
+                      interface: String? = nil,
+                      service: String? = nil,
+                      selectionStrategy: String? = nil,
+                      rolledBack: Bool? = nil,
+                      rollbackError: String? = nil) {
+        let attempt = connectionAttempt
+        let snapshot = FailureSnapshot(
+            id: UUID(),
+            timestamp: Date(),
+            attemptID: AppLog.shortID(attempt),
+            mode: mode,
+            stage: stage,
+            message: message,
+            detail: detail,
+            interface: interface,
+            service: service,
+            selectionStrategy: selectionStrategy,
+            rolledBack: rolledBack,
+            rollbackError: rollbackError,
+            recentLines: trailingLines(limit: 20)
+        )
+        lastFailure = snapshot
+        dismissedFailureID = nil
+        degradedReason = nil
         teardownTransport()
         stopCoreLogPump()
         isReconnecting = false
         state = .failed(message)
-        appendLog("[error] \(message)\n")
+        var fields: [(String, String)] = [("stage", stage)]
+        if let detail, !detail.isEmpty { fields.append(("detail", detail)) }
+        logEvent(.error, component: .connection, message, fields: fields, attempt: attempt)
         stopUptime()
         holdActivity(false)
-    }
-
-    // MARK: - Watchdog / auto-reconnect
-
-    /// Restarts the tunnel for the active server without tearing down the
-    /// transport or resetting the uptime clock. Used by the watchdog and by the
-    /// localCore.onExit handler when the link dies unexpectedly.
-    private func reconnect(forceTransportRefresh: Bool = false) {
-        guard let server = activeServer else { return }
-        isReconnecting = true
-        connect(to: server, forceTransportRefresh: forceTransportRefresh)
-    }
-
-    /// Read the active engine's failure window over loopback. A second
-    /// failure confirms the problem before we restart the core.
-    private func startWatchdog() {
-        stopWatchdog()
-        guard autoReconnect, isNetworkSatisfied, !isSleeping else { return }
-        watchdogTask = Task { [weak self] in
-            var failures = 0
-            while !Task.isCancelled {
-                let interval = failures > 0 ? 10 : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 300 : 180)
-                do { try await Task.sleep(for: .seconds(interval), tolerance: .seconds(2)) }
-                catch { return }
-                guard let self, let client = self.controlClient, !self.isReconnecting else { return }
-                let attempt = self.connectionAttempt
-                let health = await client.health()
-                guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { continue }
-                if health?.ok == true { failures = 0; continue }
-                failures += 1
-                if failures >= 2 {
-                    self.appendLog("[warn] core health check failed — reconnecting\n")
-                    self.reconnect()
-                    return
-                }
-            }
-        }
-    }
-
-    private func stopWatchdog() {
-        watchdogTask?.cancel()
-        watchdogTask = nil
-    }
-
-    // MARK: - Core log (TUN mode)
-
-    /// Read the privileged core log only while the log pane is visible.
-    private func updateCoreLogPump() {
-        let wanted = !awaitingLogBoundary && logViewers > 0 && activeMode == .tun
-            && state == .connected
-        if wanted {
-            startCoreLogPump()
-        } else {
-            // Keep the cursor while paused, so reopening the
-            // pane prints only what is new.
-            coreLogTask?.cancel()
-            coreLogTask = nil
-        }
-    }
-
-    /// A log pane appeared or went away.
-    func setLogVisible(_ visible: Bool) {
-        logViewers = max(0, logViewers + (visible ? 1 : -1))
-        updateCoreLogPump()
-    }
-
-    private func startCoreLogPump() {
-        // A server switch restarts the core but keeps the same log; leaving the
-        // existing pump alone is what stops the last few lines being reprinted.
-        guard coreLogTask == nil else { return }
-        let core = nativeCore
-        coreLogTask = Task { [weak self] in
-            while !Task.isCancelled {
-                let generation = self?.logClearGeneration
-                let snapshot = await Task.detached(priority: .utility) { core.snapshot(false) }.value
-                guard !Task.isCancelled else { return }
-                if let self, self.activeMode == .tun, self.logClearGeneration == generation,
-                   let snapshot {
-                    self.emitCoreLog(snapshot)
-                }
-                try? await Task.sleep(for: .seconds(2), tolerance: .milliseconds(500))
-            }
-        }
-    }
-
-    private func stopCoreLogPump() {
-        coreLogTask?.cancel()
-        coreLogTask = nil
-    }
-
-    private func emitCoreLog(_ snapshot: CoreLogSnapshot) {
-        guard !awaitingLogBoundary else { return }
-        if needsLogBaseline {
-            // The helper was unavailable at Clear. Do not treat its entire
-            // history as new output when it returns.
-            logCursor = snapshot.cursor
-            needsLogBaseline = false
-            return
-        }
-        if let logCursor, logCursor.file == snapshot.cursor.file,
-           snapshot.cursor.offset <= logCursor.offset { return }
-        for line in snapshot.lines(after: logCursor) { appendLog("[core] \(line)\n") }
-        logCursor = snapshot.cursor
     }
 
     // MARK: - Uptime
 
     private func stopUptime() {
         connectedSince = nil
-    }
-
-    // MARK: - Sleep / network recovery
-
-    private func setupNetworkMonitoring() {
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            let satisfied = (path.status == .satisfied)
-            // The default route may now run over a different interface, so the
-            // cached network-service name is no longer trustworthy.
-            SystemProxy.invalidateServiceCache()
-            Task { @MainActor in
-                self?.handleNetworkChange(satisfied: satisfied)
-            }
-        }
-        let queue = DispatchQueue(label: "localCore.network")
-        monitor.start(queue: queue)
-        networkMonitor = monitor
-        dnsMonitor = PhysicalInterface.observeDNSChanges { [weak self] in
-            Task { @MainActor in self?.scheduleNetworkRefresh() }
-        }
-
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.willSleepNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.handleWillSleep()
-            }
-        }
-
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.handleDidWake()
-            }
-        }
-    }
-
-    private func handleNetworkChange(satisfied: Bool) {
-        let restored = satisfied && !isNetworkSatisfied
-        isNetworkSatisfied = satisfied
-        guard satisfied else {
-            networkRecoveryTask?.cancel()
-            stopWatchdog()
-            return
-        }
-        if restored { startWatchdog() }
-        scheduleNetworkRefresh(force: restored)
-    }
-
-    private func handleWillSleep() {
-        isSleeping = true
-        networkRecoveryTask?.cancel()
-        stopWatchdog()
-    }
-
-    private func handleDidWake() {
-        isSleeping = false
-        startWatchdog()
-        scheduleNetworkRefresh(force: true)
-    }
-
-    /// DNS and path notifications can describe the same transition. Coalesce
-    /// them so the core cuts stale pipes only once and ignores its own DNS writes.
-    private func scheduleNetworkRefresh(force: Bool = false) {
-        guard isConnected, isNetworkSatisfied, !isSleeping, let client = controlClient else { return }
-        if force { lastNetwork = nil }
-        networkRecoveryTask?.cancel()
-        let attempt = connectionAttempt
-        networkRecoveryTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            guard let self, self.connectionAttempt == attempt, self.isConnected else { return }
-            let network = PhysicalInterface.snapshot()
-            guard self.lastNetwork != network else { return }
-            self.lastNetwork = network
-            let refreshed = await client.notifyNetworkChanged()
-            guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { return }
-            guard refreshed else {
-                self.lastNetwork = nil
-                self.appendLog("[warn] core could not refresh the network\n")
-                if self.autoReconnect { self.reconnect(forceTransportRefresh: true) }
-                return
-            }
-            self.appendLog("[info] refreshed routes, DNS and connections\n")
-            if self.activeMode == .systemProxy {
-                let ports = self.ports
-                let ok = await Self.onTransport {
-                    SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
-                }
-                if !ok { self.appendLog("[error] could not re-apply system proxy\n") }
-            }
-        }
-    }
-
-    // MARK: - Logs
-
-    /// Clears the in-memory log buffer (does not affect the running core).
-    func clearLogs() {
-        logs = ""
-        pendingLog = ""
-        logFlushTask?.cancel()
-        logFlushTask = nil
-        logClearGeneration &+= 1
-        guard mode == .tun || activeMode == .tun || logCursor != nil else { return }
-        // Order the boundary before a reconnect requested immediately after Clear.
-        // Ignore earlier reads, even if a slow XPC response arrives out of order.
-        awaitingLogBoundary = true
-        stopCoreLogPump()
-        let checkVersion = !tunActive
-        let core = nativeCore
-        let generation = logClearGeneration
-        Self.enqueueTransport({ core.snapshot(checkVersion)?.cursor }) { [weak self] cursor in
-            guard let self, self.logClearGeneration == generation else { return }
-            // An older cursor cannot cover output written since the last poll.
-            self.logCursor = cursor
-            self.needsLogBaseline = cursor == nil
-            self.awaitingLogBoundary = false
-            self.updateCoreLogPump()
-        }
-    }
-
-    /// Appends a line to the log the UI shows. Anything that runs alongside
-    /// the tunnel — the bridges, the control API — reports through here, so
-    /// there is one place to look when something misbehaves.
-    func appendLog(_ text: String) {
-        // A misbehaving core can emit thousands of lines a second. Appending
-        // each one straight to `logs` republishes the view that many times and
-        // wedges the UI, so lines are collected and flushed five times a
-        // second, and a burst is summarised rather than kept.
-        pendingLog += ConnectionManager.withoutANSI(text)
-        // `utf8.count` is constant time on a native string; `count` walks every
-        // grapheme, and this runs once per line the core prints.
-        if pendingLog.utf8.count > 64_000 {
-            let dropped = pendingLog.utf8.count - 32_000
-            pendingLog = "[warn] \(dropped) bytes of core output dropped\n"
-                + ConnectionManager.tail(of: pendingLog, bytes: 32_000)
-        }
-        guard logFlushTask == nil else { return }
-        logFlushTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(200)) }
-            catch { return }
-            self?.flushLog()
-        }
-    }
-
-    /// Moves whatever the cores printed since the last flush into `logs`.
-    /// The same text with terminal colour codes removed.
-    ///
-    /// sing-box colours its output whether or not anything is attached to a
-    /// terminal, and it has no option to stop — the log window is not a
-    /// terminal, so the escapes arrive as `[31m` littered through every line.
-    nonisolated static func withoutANSI(_ text: String) -> String {
-        guard text.contains("\u{1B}") else { return text }
-        var out = ""
-        out.reserveCapacity(text.count)
-        var rest = Substring(text)
-        while let escape = rest.firstIndex(of: "\u{1B}") {
-            out += rest[rest.startIndex..<escape]
-            rest = rest[rest.index(after: escape)...]
-            guard rest.first == "[" else { continue }
-            // CSI: parameter bytes, then one final byte in @ through ~.
-            guard let final = rest.dropFirst().firstIndex(where: {
-                ("\u{40}"..."\u{7E}").contains($0)
-            }) else { return out + rest }
-            rest = rest[rest.index(after: final)...]
-        }
-        return out + rest
-    }
-
-    private func flushLog() {
-        logFlushTask = nil
-        guard !pendingLog.isEmpty else { return }
-        var next = logs + pendingLog
-        pendingLog = ""
-        if next.utf8.count > 20_000 {
-            next = ConnectionManager.tail(of: next, bytes: 16_000)
-        }
-        logs = next
-    }
-
-    /// Roughly the last `bytes` of `text`, starting at a line boundary so the
-    /// pane never opens on half a line.
-    nonisolated static func tail(of text: String, bytes: Int) -> String {
-        let utf8 = text.utf8
-        guard utf8.count > bytes else { return text }
-        var start = utf8.index(utf8.endIndex, offsetBy: -bytes)
-        if let newline = utf8[start...].firstIndex(of: UInt8(ascii: "\n")) {
-            start = utf8.index(after: newline)
-        } else {
-            // No newline in reach: step past the continuation bytes of a
-            // character the cut landed inside.
-            while start < utf8.endIndex, utf8[start] & 0xC0 == 0x80 {
-                start = utf8.index(after: start)
-            }
-        }
-        return String(decoding: utf8[start...], as: UTF8.self)
     }
 }
 #endif

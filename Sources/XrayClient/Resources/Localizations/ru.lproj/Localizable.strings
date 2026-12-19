@@ -533,3 +533,20 @@
 "Speed test" = "Тест скорости";
 "Upload" = "Отдача";
 "First available" = "Первый доступный";
+
+"Copy diagnostics" = "Скопировать диагностику";
+"Preparing…" = "Подготовка…";
+"Diagnostics copied" = "Диагностика скопирована";
+"Couldn't copy diagnostics" = "Не удалось скопировать";
+"Show details" = "Показать детали";
+"Hide details" = "Скрыть детали";
+"Copy visible logs" = "Копировать видимые логи";
+"Copy raw logs" = "Копировать сырые логи";
+"Clear logs and diagnostics…" = "Очистить логи и диагностику…";
+"Proxy unavailable · Traffic may bypass Veil" = "Прокси недоступен · трафик может идти мимо Veil";
+"System proxy settings need attention" = "Проверьте настройки системного прокси";
+"Restoring proxy settings…" = "Восстановление прокси…";
+"Restore settings" = "Восстановить настройки";
+"Your previous proxy settings were restored." = "Прежние настройки прокси восстановлены.";
+"Previous connection failed." = "Прошлое подключение завершилось с ошибкой.";
+"Retry" = "Повторить";

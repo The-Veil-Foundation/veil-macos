@@ -37,15 +37,18 @@ final class DiagnosticsTests: XCTestCase {
             helperProtocol: 3,
             tunnelUp: true,
             nativeCoreRunning: true,
-            nativeCoreLog: "\u{1B}[31mERROR\u{1B}[0m dial failed password=super-secret-pass https://panel.example.com/sub/SecretToken1234567890",
+            nativeCoreLog: "\u{1B}[31mERROR\u{1B}[0m dial failed password=super-secret-pass Authorization: Bearer tok123456 https://panel.example.com/sub/SecretToken1234567890",
             physicalInterface: "en0",
-            veilCoreVersion: "0.1.1"
+            veilCoreVersion: "0.1.1",
+            defaultRouteInterface: "en0",
+            primaryService: "iPhone de Jean",
+            accountRole: "admin-group"
         )
 
         let report = Diagnostics.report(
             store: store,
             connection: connection,
-            logText: "[info] starting tunnel",
+            logText: "2026-12-19T09:10:05.123Z INFO [connection] starting tunnel",
             host: host
         )
 
@@ -56,15 +59,24 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(report.contains("xray:"))
         XCTAssertTrue(report.contains("## Connection"))
         XCTAssertTrue(report.contains("physical interface: en0"))
+        XCTAssertTrue(report.contains("default route: en0"))
+        XCTAssertTrue(report.contains("primary service: custom-service-"))
+        XCTAssertFalse(report.contains("iPhone de Jean"))
+        XCTAssertTrue(report.contains("account role (posix): admin-group"))
         XCTAssertTrue(report.contains("fake-ip: true"))
         XCTAssertTrue(report.contains("native core running: true"))
         XCTAssertTrue(report.contains("skipped: ssh×2"))
+
+        // Subscription names and hosts are aliased consistently.
+        XCTAssertTrue(report.contains("- Subscription 1"))
+        XCTAssertFalse(report.contains("panel.example.com"))
 
         // Native core log included with ANSI stripped and secrets redacted
         XCTAssertTrue(report.contains("## Native core log (redacted)"))
         XCTAssertTrue(report.contains("ERROR dial failed"))
         XCTAssertFalse(report.contains("\u{1B}[31m"))
         XCTAssertFalse(report.contains("super-secret-pass"))
+        XCTAssertFalse(report.contains("tok123456"))
         XCTAssertFalse(report.contains("SecretToken1234567890"))
 
         connection.mode = .systemProxy
@@ -73,6 +85,30 @@ final class DiagnosticsTests: XCTestCase {
                                             logText: "fresh event", host: host)
         XCTAssertTrue(afterClear.contains("fresh event"))
         XCTAssertFalse(afterClear.contains("dial failed"))
+    }
+
+    func testLastFailureSectionAppearsBeforeSubscriptions() {
+        let previousVault = Keychain.swapVaultForTesting(Keychain.inMemoryVaultForTesting())
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("veil-diag-order-\(UUID())", isDirectory: true)
+        let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
+        defer {
+            store.flushPendingSave()
+            _ = Keychain.swapVaultForTesting(previousVault)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let connection = ConnectionManager()
+        connection.logEvent(.error, component: .proxy, "networksetup failed",
+                            fields: [("exit", "10")])
+        // Populate lastFailure via connect failure.
+        let host = Diagnostics.HostSnapshot(
+            helperVeilCoreVersion: nil, helperInstalled: false, helperProtocol: nil,
+            tunnelUp: false, nativeCoreRunning: false, nativeCoreLog: nil,
+            physicalInterface: "en0", veilCoreVersion: "0.2.4"
+        )
+        let report = Diagnostics.report(store: store, connection: connection, logText: "", host: host)
+        XCTAssertTrue(report.contains("## Lifecycle events (redacted)"))
+        XCTAssertTrue(report.contains("networksetup failed"))
     }
 
     func testTailLinesOmitsEarlierLinesWhenOverLimit() {

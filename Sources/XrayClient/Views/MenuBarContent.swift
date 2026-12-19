@@ -29,10 +29,18 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         statusItem?.isVisible = visible
     }
 
-    func setConnected(_ connected: Bool) {
+    func setConnected(_ connected: Bool, degraded: Bool = false) {
+        let symbol: String
+        if degraded {
+            symbol = "exclamationmark.shield"
+        } else if connected {
+            symbol = "shield.lefthalf.filled"
+        } else {
+            symbol = "shield.slash"
+        }
         statusItem?.button?.image = NSImage(
-            systemSymbolName: connected ? "shield.lefthalf.filled" : "shield.slash",
-            accessibilityDescription: "Veil"
+            systemSymbolName: symbol,
+            accessibilityDescription: degraded ? "Veil (Warning)" : "Veil"
         )
     }
 
@@ -40,9 +48,27 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         guard let store, let connection, let loc else { return }
         menu.removeAllItems()
 
+        if let restoreError = connection.proxyRestoreError {
+            menu.addItem(MenuBarActionItem(loc("Restore settings")) {
+                connection.retryRestoreProxySettings()
+            })
+            let warn = NSMenuItem(title: loc("System proxy settings need attention"),
+                                  action: nil, keyEquivalent: "")
+            warn.toolTip = restoreError
+            menu.addItem(warn)
+            menu.addItem(.separator())
+        }
+
         if connection.isConnected || connection.state == .connecting {
             menu.addItem(MenuBarActionItem(loc("Disconnect")) { connection.disconnect() })
-            let status = connection.isConnected ? connection.activeServerName : loc("Connecting…")
+            let status: String
+            if connection.degradedReason != nil {
+                status = loc("Proxy unavailable · Traffic may bypass Veil")
+            } else if connection.isConnected {
+                status = connection.activeServerName
+            } else {
+                status = loc("Connecting…")
+            }
             menu.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
         } else if let selected = store.server(withID: store.selectedServerID) {
             menu.addItem(MenuBarActionItem(loc("Connect")) { connection.connect(to: selected) })

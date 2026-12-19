@@ -534,3 +534,20 @@
 "Speed test" = "Speed test";
 "Upload" = "Upload";
 "First available" = "First available";
+
+"Copy diagnostics" = "Copy diagnostics";
+"Preparing…" = "Preparing…";
+"Diagnostics copied" = "Diagnostics copied";
+"Couldn't copy diagnostics" = "Couldn't copy diagnostics";
+"Show details" = "Show details";
+"Hide details" = "Hide details";
+"Copy visible logs" = "Copy visible logs";
+"Copy raw logs" = "Copy raw logs";
+"Clear logs and diagnostics…" = "Clear logs and diagnostics…";
+"Proxy unavailable · Traffic may bypass Veil" = "Proxy unavailable · Traffic may bypass Veil";
+"System proxy settings need attention" = "System proxy settings need attention";
+"Restoring proxy settings…" = "Restoring proxy settings…";
+"Restore settings" = "Restore settings";
+"Your previous proxy settings were restored." = "Your previous proxy settings were restored.";
+"Previous connection failed." = "Previous connection failed.";
+"Retry" = "Retry";

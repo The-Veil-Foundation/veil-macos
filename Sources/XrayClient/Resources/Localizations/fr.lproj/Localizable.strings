@@ -533,3 +533,20 @@
 "Speed test" = "Test de débit";
 "Upload" = "Envoi";
 "First available" = "Premier disponible";
+
+"Copy diagnostics" = "Copier le diagnostic";
+"Preparing…" = "Préparation…";
+"Diagnostics copied" = "Diagnostic copié";
+"Couldn't copy diagnostics" = "Impossible de copier le diagnostic";
+"Show details" = "Afficher les détails";
+"Hide details" = "Masquer les détails";
+"Copy visible logs" = "Copier les journaux visibles";
+"Copy raw logs" = "Copier les journaux bruts";
+"Clear logs and diagnostics…" = "Effacer les journaux et le diagnostic…";
+"Proxy unavailable · Traffic may bypass Veil" = "Proxy indisponible · le trafic peut contourner Veil";
+"System proxy settings need attention" = "Vérifiez les réglages du proxy système";
+"Restoring proxy settings…" = "Restauration du proxy…";
+"Restore settings" = "Restaurer les réglages";
+"Your previous proxy settings were restored." = "Vos anciens réglages de proxy ont été restaurés.";
+"Previous connection failed." = "La connexion précédente a échoué.";
+"Retry" = "Réessayer";

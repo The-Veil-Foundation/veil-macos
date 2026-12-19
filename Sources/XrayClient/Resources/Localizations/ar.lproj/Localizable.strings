@@ -533,3 +533,20 @@
 "Speed test" = "اختبار السرعة";
 "Upload" = "الرفع";
 "First available" = "أول خادم متاح";
+
+"Copy diagnostics" = "نسخ التشخيص";
+"Preparing…" = "جارٍ التحضير…";
+"Diagnostics copied" = "تم نسخ التشخيص";
+"Couldn't copy diagnostics" = "تعذر نسخ التشخيص";
+"Show details" = "إظهار التفاصيل";
+"Hide details" = "إخفاء التفاصيل";
+"Copy visible logs" = "نسخ السجلات الظاهرة";
+"Copy raw logs" = "نسخ السجلات الخام";
+"Clear logs and diagnostics…" = "مسح السجلات والتشخيص…";
+"Proxy unavailable · Traffic may bypass Veil" = "الوكيل غير متاح · قد يتجاوز الاتصال Veil";
+"System proxy settings need attention" = "تحتاج إعدادات وكيل النظام إلى مراجعة";
+"Restoring proxy settings…" = "جارٍ استعادة إعدادات الوكيل…";
+"Restore settings" = "استعادة الإعدادات";
+"Your previous proxy settings were restored." = "تمت استعادة إعدادات الوكيل السابقة.";
+"Previous connection failed." = "فشل الاتصال السابق.";
+"Retry" = "إعادة المحاولة";
