@@ -13,21 +13,6 @@ import Foundation
 /// saved copy lets a later launch undo the leftovers of a crash.
 enum SystemProxy {
 
-    /// The last answer from `resolvePrimaryService`, with the time it was
-    /// taken. Resolving costs three subprocesses, and connecting asks for it
-    /// twice in a row (enable, then disable on the way out), so a short-lived
-    /// cache takes that off the connect path.
-    private static let cacheLock = NSLock()
-    nonisolated(unsafe) private static var cachedService: (resolution: ServiceResolution, at: Date)?
-    private static let cacheTTL: TimeInterval = 15
-
-    /// Forgets the cached service. Called when the network path changes, since
-    /// the default route may now run over a different interface.
-    static func invalidateServiceCache() {
-        cacheLock.lock(); defer { cacheLock.unlock() }
-        cachedService = nil
-    }
-
     /// How the active network service was chosen, kept for failure snapshots.
     struct ServiceResolution: Sendable, Equatable {
         let service: String
@@ -77,160 +62,6 @@ enum SystemProxy {
         let actual = Int(getgroups(Int32(count), &groups))
         guard actual >= 0 else { return "unknown" }
         return groups.prefix(actual).contains(adminGID) ? "admin-group" : "non-admin-group"
-    }
-
-    /// Returns the name of the network service that currently carries the
-    /// default route (i.e. the interface actually used for internet access).
-    static func primaryService() -> String? {
-        guard case .success(let resolution) = resolvePrimaryServiceCached() else { return nil }
-        return resolution.service
-    }
-
-    private static func resolvePrimaryServiceCached() -> Result<ServiceResolution, ProxyError> {
-        cacheLock.lock()
-        if let cached = cachedService, Date().timeIntervalSince(cached.at) < cacheTTL {
-            cacheLock.unlock()
-            return .success(cached.resolution)
-        }
-        cacheLock.unlock()
-
-        let resolved = resolvePrimaryService()
-        cacheLock.lock()
-        if case .success(let resolution) = resolved {
-            cachedService = (resolution, Date())
-        } else {
-            cachedService = nil
-        }
-        cacheLock.unlock()
-        return resolved
-    }
-
-    private static func resolvePrimaryService() -> Result<ServiceResolution, ProxyError> {
-        let listResult = runDetailed(["-listnetworkserviceorder"])
-        guard listResult.launchError == nil, listResult.status == 0 else {
-            return .failure(ProxyError(
-                stage: "resolve-service",
-                message: formatFailure(args: ["-listnetworkserviceorder"], result: listResult)
-            ))
-        }
-        let serviceOrder = listResult.stdout
-
-        // 1. Prefer the interface backing the default route, e.g. "en0".
-        let routeIface = defaultRouteInterface()
-        if let iface = routeIface, !PhysicalInterface.isTunnel(iface),
-           let name = service(for: iface, in: serviceOrder) {
-            return .success(ServiceResolution(service: name,
-                                              strategy: "default-route",
-                                              routeInterface: iface))
-        }
-
-        // 2. If the default route is missing or points at a tunnel, use the
-        //    primary physical interface reported by SCDynamicStore.
-        if let primary = PhysicalInterface.current()?.name,
-           let name = service(for: primary, in: serviceOrder) {
-            return .success(ServiceResolution(service: name,
-                                              strategy: "dynamic-store",
-                                              routeInterface: primary))
-        }
-
-        // 3. Last resort: first enabled service whose device holds a routable IPv4.
-        if let fallback = firstActiveService(in: serviceOrder, hasIPv4: interfaceHasIPv4) {
-            return .success(ServiceResolution(service: fallback,
-                                              strategy: "first-active",
-                                              routeInterface: routeIface))
-        }
-
-        if let iface = routeIface {
-            return .failure(ProxyError(
-                stage: "resolve-service",
-                message: "no enabled network service found for interface \(iface)",
-                interface: iface
-            ))
-        }
-        return .failure(ProxyError(
-            stage: "resolve-service",
-            message: "no active network service found"
-        ))
-    }
-
-    /// Maps a BSD interface name (e.g. `en0`) to its enabled service name in
-    /// `networksetup -listnetworkserviceorder` output.
-    static func service(for device: String, in serviceOrder: String) -> String? {
-        let lines = serviceOrder.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        for (i, line) in lines.enumerated() {
-            guard deviceName(from: line) == device, i > 0,
-                  let name = serviceName(from: lines[i - 1]) else { continue }
-            return name
-        }
-        return nil
-    }
-
-    /// Parses the BSD interface name (e.g. en0) for the default route.
-    static func defaultRouteInterface() -> String? {
-        let result = runProcess("/sbin/route", args: ["-n", "get", "default"])
-        guard result.launchError == nil, result.status == 0 else { return nil }
-        for line in result.stdout.split(whereSeparator: \.isNewline) {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("interface:") {
-                let iface = t.replacingOccurrences(of: "interface:", with: "")
-                    .trimmingCharacters(in: .whitespaces)
-                return iface.isEmpty ? nil : iface
-            }
-        }
-        return nil
-    }
-
-    /// Extracts "Name" from a "(N) Name" line, skipping disabled `(*)` services.
-    static func serviceName(from line: String) -> String? {
-        guard line.hasPrefix("("), let close = line.firstIndex(of: ")") else { return nil }
-        let rank = line[line.index(after: line.startIndex)..<close]
-        guard Int(rank) != nil else { return nil }
-        let name = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : name
-    }
-
-    /// Fallback: first enabled service whose underlying device has a routable
-    /// IPv4 address (skips serial/USB gadgets and link-local-only interfaces).
-    static func firstActiveService(in serviceOrder: String,
-                                   hasIPv4: (String) -> Bool) -> String? {
-        let lines = serviceOrder.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        for (i, line) in lines.enumerated() {
-            guard let name = serviceName(from: line) else { continue }
-            // The next line carries "(Hardware Port: ..., Device: enX)".
-            guard i + 1 < lines.count,
-                  let device = deviceName(from: lines[i + 1]) else { continue }
-            if hasIPv4(device) { return name }
-        }
-        return nil
-    }
-
-    /// Extracts "enX" from a "(Hardware Port: ..., Device: enX)" line.
-    private static func deviceName(from line: String) -> String? {
-        guard let range = line.range(of: "Device: ") else { return nil }
-        let rest = line[range.upperBound...]
-        let device = rest.prefix { $0 != ")" && $0 != "," }.trimmingCharacters(in: .whitespaces)
-        return device.isEmpty ? nil : device
-    }
-
-    /// True if the BSD interface currently has a non-loopback, non-link-local IPv4 address.
-    private static func interfaceHasIPv4(_ device: String) -> Bool {
-        let result = runProcess("/sbin/ifconfig", args: [device])
-        guard result.launchError == nil, result.status == 0 else { return false }
-        return hasRoutableIPv4(in: result.stdout)
-    }
-
-    static func hasRoutableIPv4(in ifconfigOutput: String) -> Bool {
-        for line in ifconfigOutput.split(whereSeparator: \.isNewline) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("inet ") else { continue }
-            let parts = trimmed.split(whereSeparator: \.isWhitespace)
-            guard parts.count >= 2 else { continue }
-            let addr = parts[1]
-            if !addr.hasPrefix("127.") && !addr.hasPrefix("169.254.") {
-                return true
-            }
-        }
-        return false
     }
 
     @discardableResult
@@ -317,11 +148,6 @@ enum SystemProxy {
         return .success(())
     }
 
-    @discardableResult
-    static func disable() -> Bool {
-        disableDetailed().isEmpty
-    }
-
     /// Restores saved proxies (or turns off the active service if none were
     /// saved) and returns every failure encountered instead of dropping them.
     static func disableDetailed() -> [ProxyError] {
@@ -339,17 +165,9 @@ enum SystemProxy {
     /// after a crash or a force-quit. Runs before auto-connect, so a tunnel
     /// brought up immediately after launch captures the user's state again
     /// rather than its own leftovers.
-    static func restoreAfterCrash() {
-        _ = restoreAfterCrashDetailed()
-    }
-
     static func restoreAfterCrashDetailed() -> [ProxyError] {
         guard let saved = loadSaved() else { return [] }
         return restoreSaved(saved, stage: "crash-restore")
-    }
-
-    static func hasPendingRestore() -> Bool {
-        loadSaved() != nil
     }
 
     private static func restoreSaved(_ saved: SavedState, stage: String) -> [ProxyError] {
@@ -527,91 +345,6 @@ enum SystemProxy {
 
     private static func clearSaved() {
         try? FileManager.default.removeItem(at: savedStateURL)
-    }
-
-    // MARK: - Helpers
-
-    struct CommandResult: Equatable {
-        let stdout: String
-        let stderr: String
-        let status: Int32
-        let launchError: String?
-    }
-
-    static func formatFailure(args: [String], result: CommandResult) -> String {
-        let cmd = (["networksetup"] + args).joined(separator: " ")
-        if let launchError = result.launchError {
-            return "\(cmd) failed to launch: \(launchError)"
-        }
-        // `networksetup` prints `** Error: ...` to stdout on some failures and stderr on others.
-        let detail = [result.stderr, result.stdout]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " | ")
-            .replacingOccurrences(of: "\n", with: " ")
-        if detail.isEmpty {
-            return "\(cmd) exited \(result.status)"
-        }
-        return "\(cmd) exited \(result.status): \(detail)"
-    }
-
-    @discardableResult
-    private static func run(_ args: [String]) -> String? {
-        let result = runDetailed(args)
-        guard result.launchError == nil, result.status == 0 else { return nil }
-        return result.stdout
-    }
-
-    private static func runChecked(_ args: [String]) -> ProxyError? {
-        let result = runDetailed(args)
-        guard result.launchError == nil, result.status == 0 else {
-            return ProxyError(message: formatFailure(args: args, result: result))
-        }
-        return nil
-    }
-
-    private static func runDetailed(_ args: [String]) -> CommandResult {
-        runProcess("/usr/sbin/networksetup", args: args)
-    }
-
-    private static func runProcess(_ path: String, args: [String]) -> CommandResult {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: path)
-        proc.arguments = args
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
-        do {
-            try proc.run()
-        } catch {
-            return CommandResult(stdout: "", stderr: "", status: -1,
-                                 launchError: error.localizedDescription)
-        }
-        let group = DispatchGroup()
-        let lock = NSLock()
-        nonisolated(unsafe) var outData = Data()
-        nonisolated(unsafe) var errData = Data()
-        group.enter()
-        DispatchQueue.global(qos: .utility).async {
-            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-            lock.lock(); outData = data; lock.unlock()
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global(qos: .utility).async {
-            let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-            lock.lock(); errData = data; lock.unlock()
-            group.leave()
-        }
-        group.wait()
-        proc.waitUntilExit()
-        return CommandResult(
-            stdout: String(data: outData, encoding: .utf8) ?? "",
-            stderr: String(data: errData, encoding: .utf8) ?? "",
-            status: proc.terminationStatus,
-            launchError: nil
-        )
     }
 }
 #endif
