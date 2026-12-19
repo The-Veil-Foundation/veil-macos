@@ -189,15 +189,90 @@ final class ConnectionManager {
                 guard let self, self.localProcessAttempt == attempt,
                       self.state == .connected || self.state == .connecting else { return }
                 if self.autoReconnect, self.activeServer != nil {
-                    self.appendLog("[warn] core exited (code \(code)) — reconnecting\n")
+                    self.logEvent(.warn, component: .core, "core exited — reconnecting",
+                                  fields: [("code", String(code))], attempt: attempt)
                     self.reconnect()
                 } else {
-                    self.fail("core exited (code \(code))")
+                    self.fail("core exited (code \(code))", stage: "core-exit",
+                              detail: "exit=\(code)")
                 }
             }
         }
     }
 
+    /// Bounded snapshot of the most recent connection, proxy, or refresh failure.
+    /// Kept for the current app session even across retries and noisy core output,
+    /// and cleared only when the user explicitly clears logs & diagnostics.
+    struct FailureSnapshot: Sendable, Equatable, Identifiable {
+        let id: UUID
+        let timestamp: Date
+        let attemptID: String
+        let mode: TunnelMode
+        let stage: String
+        let message: String
+        let detail: String?
+        let interface: String?
+        let service: String?
+        let selectionStrategy: String?
+        let rolledBack: Bool?
+        let rollbackError: String?
+        let recentLines: [String]
+    }
+
+    static let maxLifecycleEvents = 100
+    private static let maxPendingLogBytes = 64_000
+    private static let trimmedPendingLogBytes = 32_000
+    private static let maxLogBytes = 64_000
+    private static let trimmedLogBytes = 48_000
+
+    private(set) var lastFailure: FailureSnapshot?
+    private(set) var dismissedFailureID: UUID?
+    private(set) var lifecycleEvents: [String] = []
+    private(set) var droppedLifecycleEvents: Int = 0
+    /// Non-nil while connected if a network-change proxy re-apply failed.
+    private(set) var degradedReason: String?
+    /// Non-nil if restoring saved proxy settings after a crash/failure failed.
+    private(set) var proxyRestoreError: String?
+    private(set) var isRestoringProxy = false
+
+    /// Whether the recovered previous-failure notice should remain visible.
+    var visiblePreviousFailure: FailureSnapshot? {
+        guard isConnected, degradedReason == nil,
+              let failure = lastFailure,
+              dismissedFailureID != failure.id else { return nil }
+        return failure
+    }
+
+    func dismissPreviousFailure() {
+        dismissedFailureID = lastFailure?.id
+    }
+
+    func setProxyRestoreError(_ message: String?) {
+        proxyRestoreError = message
+    }
+
+    func retryRestoreProxySettings() {
+        guard !isRestoringProxy else { return }
+        isRestoringProxy = true
+        Self.enqueueTransport {
+            SystemProxy.restoreAfterCrashDetailed()
+        } completion: { [weak self] errors in
+            guard let self else { return }
+            self.isRestoringProxy = false
+            if errors.isEmpty {
+                self.proxyRestoreError = nil
+                self.logEvent(.info, component: .proxy, "restored saved system proxy settings")
+            } else {
+                let summary = errors.map(\.message).joined(separator: " | ")
+                self.proxyRestoreError = summary
+                self.logEvent(.error, component: .proxy, "could not restore system proxy settings",
+                              fields: [("error", summary)])
+            }
+        }
+    }
+
+    /// True when the connection is active or attempting to run, regardless of
+    /// whether the system proxy became degraded after a network change.
     var isConnected: Bool { state == .connected }
     var modeLocked: Bool { isConnected || state == .connecting }
     var tunActive: Bool { isConnected && activeMode == .tun }
@@ -241,7 +316,7 @@ final class ConnectionManager {
               let tag = activeSelectableTargets[server.id] else { return }
         let attempt = connectionAttempt
         let client = ControlAPIClient(port: port, secret: controlSecret)
-        appendLog("[info] switching to \(server.name) (selector)\n")
+        logEvent(.info, component: .connection, "switching server via selector", attempt: attempt)
 
         Task { [weak self] in
             do {
@@ -256,13 +331,15 @@ final class ConnectionManager {
                     self.activeServer = server
                     self.activeServerID = server.id
                     self.activeServerName = server.name
-                    self.appendLog("[info] switched to \(server.name)\n")
+                    self.logEvent(.info, component: .connection, "switched server", attempt: attempt)
                 }
             } catch {
                 await MainActor.run {
                     guard let self, self.connectionAttempt == attempt else { return }
-                    self.appendLog("[warn] could not switch by selector "
-                                   + "(\(error.localizedDescription)) — restarting the core\n")
+                    self.logEvent(.warn, component: .connection,
+                                  "selector switch failed — restarting core",
+                                  fields: [("error", error.localizedDescription)],
+                                  attempt: attempt)
                     self.restartConnect(to: server)
                 }
             }
@@ -319,16 +396,26 @@ final class ConnectionManager {
         localProcessAttempt = nil
         localCore.stop(wait: false)
 
+        let attempt = connectionAttempt
         connectStarted = Date()
         state = .connecting
+        degradedReason = nil
         if !isReconnecting { logs = ""; pendingLog = "" }
         activeServerName = server.name
-        appendLog("[info] \(keepTransport ? "switching to" : "starting") \(server.name) (\(mode.title), veil-core)\n")
+        logEvent(.info, component: .connection,
+                 keepTransport ? "switching connection" : "starting connection",
+                 fields: [("mode", mode.rawValue), ("core", "veil-core")],
+                 attempt: attempt)
         if !server.carriesEverything {
-            appendLog("[warn] \(server.name) only carries \(server.effectiveAllowedIPs.joined(separator: ", ")) — it is a route to one network, not a way out. Point a rule at it and connect to a server that carries everything.\n")
+            logEvent(.warn, component: .connection,
+                     "node only carries restricted allowed IPs",
+                     fields: [("allowed_ips", server.effectiveAllowedIPs.joined(separator: ","))],
+                     attempt: attempt)
         }
         if mode == .tun && !settings.dns.enabled {
-            appendLog("[warn] DNS handling is off: names are resolved by the network's own resolver, so domains it blocks stay broken inside the tunnel\n")
+            logEvent(.warn, component: .network,
+                     "DNS handling is off; names use the network's own resolver",
+                     attempt: attempt)
         }
 
         let data: Data
@@ -392,16 +479,17 @@ final class ConnectionManager {
             switch result {
             case .success:
                 self.finishConnect(serverID: serverID, mode: .tun)
-                self.appendLog("[info] tunnel up (veil-core owns the interface)\n")
+                self.logEvent(.info, component: .helper, "tunnel up (veil-core owns the interface)",
+                              attempt: attempt)
                 self.updateCoreLogPump()
             case .failure(let error):
                 guard self.logClearGeneration == generation else {
                     // An error may itself contain lines from before Clear.
-                    self.fail("The routing core failed to start.")
+                    self.fail("The routing core failed to start.", stage: "tun")
                     return
                 }
                 if let tail { self.emitCoreLog(tail) }
-                self.fail(error.localizedDescription)
+                self.fail(error.localizedDescription, stage: "tun")
             }
         }
     }
@@ -419,7 +507,7 @@ final class ConnectionManager {
             do {
                 try self.localCore.start(configData: data, binary: binary)
             } catch {
-                self.fail(error.localizedDescription)
+                self.fail(error.localizedDescription, stage: "core-start")
                 return
             }
 
@@ -438,7 +526,7 @@ final class ConnectionManager {
                 guard self.isConnecting(attempt), self.localCore.isRunning else { return }
                 guard ready else {
                     self.localCore.stop()
-                    self.fail("the core did not start listening")
+                    self.fail("the core did not start listening", stage: "core-health")
                     return
                 }
                 self.bringUpTransport(mode: mode, ports: ports, server: server,
@@ -468,14 +556,36 @@ final class ConnectionManager {
             }
             Self.enqueueTransport {
                 SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
-            } completion: { [weak self] ok in
+            } completion: { [weak self] result in
                 guard let self, self.isConnecting(attempt) else { return }
-                if ok {
+                switch result {
+                case .success:
                     self.finishConnect(serverID: server.id, mode: mode)
-                    self.appendLog("[info] system proxy enabled\n")
-                } else {
+                    self.logEvent(.info, component: .proxy, "system proxy enabled",
+                                  fields: [("socks", String(ports.socks)), ("http", String(ports.http))],
+                                  attempt: attempt)
+                case .failure(let error):
                     self.localCore.stop()
-                    self.fail("could not set system proxy")
+                    if error.rolledBack == false {
+                        self.proxyRestoreError = error.rollbackError ?? error.message
+                    }
+                    self.logEvent(.error, component: .proxy, "system proxy failed",
+                                  fields: [
+                                      ("stage", error.stage),
+                                      ("error", error.message),
+                                      ("interface", error.interface ?? "unavailable"),
+                                      ("strategy", error.strategy ?? "unavailable"),
+                                      ("rolled_back", error.rolledBack.map(String.init) ?? "unknown"),
+                                  ],
+                                  attempt: attempt)
+                    self.fail("could not set system proxy",
+                              stage: error.stage,
+                              detail: error.message,
+                              interface: error.interface,
+                              service: error.service,
+                              selectionStrategy: error.strategy,
+                              rolledBack: error.rolledBack,
+                              rollbackError: error.rollbackError)
                 }
             }
         case .tun:
@@ -485,14 +595,17 @@ final class ConnectionManager {
 
     private func finishConnect(serverID: UUID, mode: TunnelMode) {
         if let started = connectStarted {
-            appendLog(String(format: "[info] ready in %.1fs\n",
-                             Date().timeIntervalSince(started)))
+            let durationMs = max(0, Int(Date().timeIntervalSince(started) * 1000))
+            logEvent(.info, component: .connection, "ready",
+                     fields: [("duration_ms", String(durationMs))],
+                     attempt: connectionAttempt)
             connectStarted = nil
         }
         let wasReconnecting = isReconnecting
         activeServerID = serverID
         activeMode = mode
         state = .connected
+        degradedReason = nil
         isReconnecting = false
         if connectedSince == nil { connectedSince = Date() }
         holdActivity(ownsChildCore)
@@ -519,13 +632,14 @@ final class ConnectionManager {
         teardownTransport()
         localProcessAttempt = nil
         localCore.stop()
+        degradedReason = nil
         activeServerID = nil
         appliedRouting = nil
         activeSelectableTargets = [:]
         activeControlPort = nil
         state = .disconnected
         stopUptime()
-        appendLog("[info] disconnected\n")
+        logEvent(.info, component: .connection, "disconnected", attempt: connectionAttempt)
         holdActivity(false)
         if notifyOnConnect && wasConnected {
             NotificationManager.notify(
@@ -539,10 +653,18 @@ final class ConnectionManager {
         transportStarted = false
         let mode = activeMode
         let core = nativeCore
-        Self.transportQueue.async {
+        Self.transportQueue.async { [weak self] in
             switch mode {
             case .systemProxy:
-                SystemProxy.disable()
+                let errors = SystemProxy.disableDetailed()
+                if !errors.isEmpty {
+                    let summary = errors.map(\.message).joined(separator: " | ")
+                    Task { @MainActor [weak self] in
+                        self?.proxyRestoreError = summary
+                        self?.logEvent(.warn, component: .proxy, "could not disable system proxy",
+                                       fields: [("error", summary)])
+                    }
+                }
             case .tun:
                 core.stop()
             }
@@ -601,14 +723,50 @@ final class ConnectionManager {
         }
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String,
+                      stage: String = "connection",
+                      detail: String? = nil,
+                      interface: String? = nil,
+                      service: String? = nil,
+                      selectionStrategy: String? = nil,
+                      rolledBack: Bool? = nil,
+                      rollbackError: String? = nil) {
+        let attempt = connectionAttempt
+        let snapshot = FailureSnapshot(
+            id: UUID(),
+            timestamp: Date(),
+            attemptID: AppLog.shortID(attempt),
+            mode: mode,
+            stage: stage,
+            message: message,
+            detail: detail,
+            interface: interface,
+            service: service,
+            selectionStrategy: selectionStrategy,
+            rolledBack: rolledBack,
+            rollbackError: rollbackError,
+            recentLines: trailingLines(limit: 20)
+        )
+        lastFailure = snapshot
+        dismissedFailureID = nil
+        degradedReason = nil
         teardownTransport()
         stopCoreLogPump()
         isReconnecting = false
         state = .failed(message)
-        appendLog("[error] \(message)\n")
+        var fields: [(String, String)] = [("stage", stage)]
+        if let detail, !detail.isEmpty { fields.append(("detail", detail)) }
+        logEvent(.error, component: .connection, message, fields: fields, attempt: attempt)
         stopUptime()
         holdActivity(false)
+    }
+
+    private func trailingLines(limit: Int) -> [String] {
+        let combined = (logs + pendingLog).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !combined.isEmpty, limit > 0 else { return [] }
+        return combined.split(separator: "\n", omittingEmptySubsequences: false)
+            .suffix(limit)
+            .map(String.init)
     }
 
     // MARK: - Watchdog / auto-reconnect
@@ -640,7 +798,8 @@ final class ConnectionManager {
                 if health?.ok == true { failures = 0; continue }
                 failures += 1
                 if failures >= 2 {
-                    self.appendLog("[warn] core health check failed — reconnecting\n")
+                    self.logEvent(.warn, component: .connection,
+                                  "core health check failed — reconnecting", attempt: attempt)
                     self.reconnect()
                     return
                 }
@@ -802,27 +961,68 @@ final class ConnectionManager {
             guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { return }
             guard refreshed else {
                 self.lastNetwork = nil
-                self.appendLog("[warn] core could not refresh the network\n")
+                self.logEvent(.warn, component: .network,
+                              "core could not refresh the network", attempt: attempt)
                 if self.autoReconnect { self.reconnect(forceTransportRefresh: true) }
                 return
             }
-            self.appendLog("[info] refreshed routes, DNS and connections\n")
             if self.activeMode == .systemProxy {
                 let ports = self.ports
-                let ok = await Self.onTransport {
+                let result = await Self.onTransport {
                     SystemProxy.enable(socksPort: ports.socks, httpPort: ports.http)
                 }
-                if !ok { self.appendLog("[error] could not re-apply system proxy\n") }
+                guard !Task.isCancelled, self.connectionAttempt == attempt, self.isConnected else { return }
+                if case .failure(let error) = result {
+                    self.degradedReason = error.message
+                    if error.rolledBack == false {
+                        self.proxyRestoreError = error.rollbackError ?? error.message
+                    }
+                    self.lastFailure = FailureSnapshot(
+                        id: UUID(),
+                        timestamp: Date(),
+                        attemptID: AppLog.shortID(attempt),
+                        mode: self.activeMode,
+                        stage: "network-refresh",
+                        message: "could not re-apply system proxy",
+                        detail: error.message,
+                        interface: error.interface,
+                        service: error.service,
+                        selectionStrategy: error.strategy,
+                        rolledBack: error.rolledBack,
+                        rollbackError: error.rollbackError,
+                        recentLines: self.trailingLines(limit: 20)
+                    )
+                    self.dismissedFailureID = nil
+                    self.logEvent(.error, component: .proxy,
+                                  "could not re-apply system proxy after network change",
+                                  fields: [
+                                      ("stage", error.stage),
+                                      ("error", error.message),
+                                      ("interface", error.interface ?? "unavailable"),
+                                      ("strategy", error.strategy ?? "unavailable"),
+                                      ("rolled_back", error.rolledBack.map(String.init) ?? "unknown"),
+                                  ],
+                                  attempt: attempt)
+                    return
+                }
+                self.degradedReason = nil
             }
+            self.logEvent(.info, component: .network,
+                          "refreshed routes, DNS and connections", attempt: attempt)
         }
     }
 
     // MARK: - Logs
 
-    /// Clears the in-memory log buffer (does not affect the running core).
+    /// Clears the in-memory log buffer, lifecycle events, and saved failure
+    /// snapshot (does not affect the running core or `system-proxy.json`).
     func clearLogs() {
         logs = ""
         pendingLog = ""
+        lifecycleEvents = []
+        droppedLifecycleEvents = 0
+        lastFailure = nil
+        dismissedFailureID = nil
         logFlushTask?.cancel()
         logFlushTask = nil
         logClearGeneration &+= 1
@@ -844,6 +1044,35 @@ final class ConnectionManager {
         }
     }
 
+    /// Formats a structured Veil event, appends it to the bounded lifecycle
+    /// ring buffer, mirrors a redacted copy to `os.Logger`, and writes it to
+    /// the UI log buffer.
+    func logEvent(_ level: AppLog.Level,
+                  component: AppLog.Component,
+                  _ message: String,
+                  fields: [(String, String)] = [],
+                  attempt: UUID? = nil) {
+        var allFields = fields
+        if let attempt {
+            allFields.insert(("attempt", AppLog.shortID(attempt)), at: 0)
+        }
+        let line = AppLog.format(level, component: component, message, fields: allFields)
+        recordLifecycleEvent(line)
+        AppLog.mirrorToSystemLog(level, component: component, message: message, fields: allFields)
+        appendLog(line)
+    }
+
+    private func recordLifecycleEvent(_ line: String) {
+        let trimmed = line.trimmingCharacters(in: .newlines)
+        guard !trimmed.isEmpty else { return }
+        lifecycleEvents.append(trimmed)
+        if lifecycleEvents.count > Self.maxLifecycleEvents {
+            let overflow = lifecycleEvents.count - Self.maxLifecycleEvents
+            lifecycleEvents.removeFirst(overflow)
+            droppedLifecycleEvents += overflow
+        }
+    }
+
     /// Appends a line to the log the UI shows. Anything that runs alongside
     /// the tunnel — the bridges, the control API — reports through here, so
     /// there is one place to look when something misbehaves.
@@ -855,10 +1084,12 @@ final class ConnectionManager {
         pendingLog += ConnectionManager.withoutANSI(text)
         // `utf8.count` is constant time on a native string; `count` walks every
         // grapheme, and this runs once per line the core prints.
-        if pendingLog.utf8.count > 64_000 {
-            let dropped = pendingLog.utf8.count - 32_000
-            pendingLog = "[warn] \(dropped) bytes of core output dropped\n"
-                + ConnectionManager.tail(of: pendingLog, bytes: 32_000)
+        if pendingLog.utf8.count > Self.maxPendingLogBytes {
+            let dropped = pendingLog.utf8.count - Self.trimmedPendingLogBytes
+            let marker = AppLog.format(.warn, component: .core, "core output burst truncated",
+                                       fields: [("dropped_bytes", String(dropped))])
+            recordLifecycleEvent(marker)
+            pendingLog = marker + ConnectionManager.tail(of: pendingLog, bytes: Self.trimmedPendingLogBytes)
         }
         guard logFlushTask == nil else { return }
         logFlushTask = Task { @MainActor [weak self] in
@@ -897,8 +1128,8 @@ final class ConnectionManager {
         guard !pendingLog.isEmpty else { return }
         var next = logs + pendingLog
         pendingLog = ""
-        if next.utf8.count > 20_000 {
-            next = ConnectionManager.tail(of: next, bytes: 16_000)
+        if next.utf8.count > Self.maxLogBytes {
+            next = ConnectionManager.tail(of: next, bytes: Self.trimmedLogBytes)
         }
         logs = next
     }

@@ -253,13 +253,62 @@ final class ConnectionLifecycleTests: XCTestCase {
         manager.clearLogs()
         manager.connect(to: server("Failed"))
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while !manager.logs.contains("[error]"), ContinuousClock.now < deadline {
+        while !manager.logs.contains("ERROR ["), ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
         guard case .failed = manager.state else { return XCTFail("Expected failure") }
         XCTAssertFalse(manager.modeLocked)
         XCTAssertTrue(manager.logs.contains("[core] new error"))
         XCTAssertFalse(manager.logs.contains("cleared"))
+        XCTAssertNotNil(manager.lastFailure)
+        XCTAssertEqual(manager.lastFailure?.stage, "tun")
+    }
+
+    @MainActor
+    func testLastFailureSurvivesRetryAndNoisyOutputUntilExplicitClear() async throws {
+        let shouldFail = OSAllocatedUnfairLock(initialState: true)
+        let manager = ConnectionManager(nativeCore: .init(
+            start: { _, _ in
+                if shouldFail.withLock({ $0 }) {
+                    throw CocoaError(.fileReadUnknown)
+                }
+            }, stop: {}, log: { nil }
+        ))
+        manager.mode = .tun
+        manager.autoReconnect = false
+        manager.connect(to: server("First"))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while manager.lastFailure == nil, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        let original = try XCTUnwrap(manager.lastFailure)
+
+        // Successful retry clears UI `logs`, NOT `lastFailure`.
+        shouldFail.withLock { $0 = false }
+        manager.connect(to: server("Second"))
+        let up = ContinuousClock.now.advanced(by: .seconds(3))
+        while !manager.isConnected, ContinuousClock.now < up {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(manager.lastFailure?.id, original.id)
+        XCTAssertNotNil(manager.visiblePreviousFailure)
+
+        // Dismissing hides the notice without deleting the snapshot.
+        manager.dismissPreviousFailure()
+        XCTAssertNil(manager.visiblePreviousFailure)
+        XCTAssertEqual(manager.lastFailure?.id, original.id)
+
+        // Noisy core output must not evict lifecycleEvents or lastFailure.
+        for i in 0..<250 {
+            manager.appendLog("core noise line \(i)\n")
+        }
+        XCTAssertEqual(manager.lastFailure?.id, original.id)
+        XCTAssertFalse(manager.lifecycleEvents.isEmpty)
+
+        // Explicit clear removes both UI logs and failure snapshot.
+        manager.clearLogs()
+        XCTAssertNil(manager.lastFailure)
+        XCTAssertTrue(manager.lifecycleEvents.isEmpty)
     }
 
     @MainActor

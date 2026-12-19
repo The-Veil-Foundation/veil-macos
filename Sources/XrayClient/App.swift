@@ -36,7 +36,16 @@ struct XrayClientApp: App {
             menuBar.setVisible(visible)
         }
         .onChange(of: connection.isConnected) { _, connected in
-            menuBar.setConnected(connected)
+            let degraded = connection.degradedReason != nil || connection.proxyRestoreError != nil
+            menuBar.setConnected(connected, degraded: degraded)
+        }
+        .onChange(of: connection.degradedReason) { _, _ in
+            let degraded = connection.degradedReason != nil || connection.proxyRestoreError != nil
+            menuBar.setConnected(connection.isConnected, degraded: degraded)
+        }
+        .onChange(of: connection.proxyRestoreError) { _, _ in
+            let degraded = connection.degradedReason != nil || connection.proxyRestoreError != nil
+            menuBar.setConnected(connection.isConnected, degraded: degraded)
         }
         .commands {
             VeilCommands(loc: loc, updater: updater, store: store)
@@ -118,18 +127,26 @@ struct XrayClientApp: App {
         if isPrimary {
             let autoConnectID = store.settings.autoConnectOnLaunch ? store.selectedServerID : nil
             Task {
-                await ConnectionManager.onTransport {
+                let restoreErrors = await ConnectionManager.onTransport {
                     // Put back proxy settings a crash left pointing at a dead port
                     // before anything tries to use the network.
-                    SystemProxy.restoreAfterCrash()
+                    let errors = SystemProxy.restoreAfterCrashDetailed()
                     TunManager.emergencyCleanup()
+                    return errors
                 }
-                if let server = store.server(withID: autoConnectID), !connection.isConnected {
+                if !restoreErrors.isEmpty {
+                    let summary = restoreErrors.map(\.message).joined(separator: " | ")
+                    connection.setProxyRestoreError(summary)
+                    connection.logEvent(.warn, component: .proxy,
+                                        "could not restore saved system proxy settings after previous session",
+                                        fields: [("error", summary)])
+                } else if let server = store.server(withID: autoConnectID), !connection.isConnected {
                     connection.connect(to: server)
                 }
             }
         } else {
-            connection.appendLog("[info] another Veil instance is running — skipping crash cleanup and auto-connect\n")
+            connection.logEvent(.info, component: .app,
+                                "another Veil instance is running — skipping crash cleanup and auto-connect")
         }
         SubscriptionFetcher.purgeLegacyCache()
         Task { await SubscriptionService.refreshDue(store) }

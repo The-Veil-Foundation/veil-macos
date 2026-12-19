@@ -533,3 +533,20 @@
 "Speed test" = "गति परीक्षण";
 "Upload" = "अपलोड";
 "First available" = "पहला उपलब्ध सर्वर";
+
+"Copy diagnostics" = "डायग्नोस्टिक्स कॉपी करें";
+"Preparing…" = "तैयार हो रहा है…";
+"Diagnostics copied" = "डायग्नोस्टिक्स कॉपी किए गए";
+"Couldn't copy diagnostics" = "डायग्नोस्टिक्स कॉपी नहीं हो सके";
+"Show details" = "विवरण दिखाएं";
+"Hide details" = "विवरण छिपाएं";
+"Copy visible logs" = "दिखने वाले लॉग कॉपी करें";
+"Copy raw logs" = "रॉ लॉग कॉपी करें";
+"Clear logs and diagnostics…" = "लॉग और डायग्नोस्टिक्स साफ़ करें…";
+"Proxy unavailable · Traffic may bypass Veil" = "प्रॉक्सी अनुपलब्ध · ट्रैफ़िक Veil को बायपास कर सकता है";
+"System proxy settings need attention" = "सिस्टम प्रॉक्सी सेटिंग्स की जांच करें";
+"Restoring proxy settings…" = "प्रॉक्सी सेटिंग्स बहाल की जा रही हैं…";
+"Restore settings" = "सेटिंग्स बहाल करें";
+"Your previous proxy settings were restored." = "आपकी पिछली प्रॉक्सी सेटिंग्स बहाल कर दी गईं।";
+"Previous connection failed." = "पिछला कनेक्शन विफल रहा।";
+"Retry" = "पुनः प्रयास करें";

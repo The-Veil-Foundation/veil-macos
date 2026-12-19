@@ -26,8 +26,6 @@ struct SettingsView: View {
     @State private var helperStale = false
     @State private var helperBusy = false
     @State private var helperError: String?
-    @State private var diagnosticsCopied = false
-    @State private var collectingDiagnostics = false
     @State private var loginStatus = LoginItem.status
     @State private var loginFailed = false
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
@@ -685,22 +683,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                if collectingDiagnostics { ProgressView().controlSize(.small) }
-                Button(diagnosticsCopied ? loc("Copied") : loc("Copy")) {
-                    diagnosticsCopied = false
-                    collectingDiagnostics = true
-                }
-                .buttonBorderShape(.capsule)
-                .glassButton()
-                .disabled(collectingDiagnostics)
-                .task(id: collectingDiagnostics) {
-                    guard collectingDiagnostics else { return }
-                    defer { collectingDiagnostics = false }
-                    let report = await Diagnostics.collect(store: store, connection: connection)
-                    guard !Task.isCancelled else { return }
-                    NSPasteboard.general.clearContents()
-                    diagnosticsCopied = NSPasteboard.general.setString(report, forType: .string)
-                }
+                CopyDiagnosticsButton()
             }
         } header: {
             Text(loc("Privacy"))

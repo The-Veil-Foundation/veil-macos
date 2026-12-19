@@ -533,3 +533,20 @@
 "Speed test" = "测速";
 "Upload" = "上传";
 "First available" = "首个可用节点";
+
+"Copy diagnostics" = "复制诊断信息";
+"Preparing…" = "准备中…";
+"Diagnostics copied" = "已复制诊断信息";
+"Couldn't copy diagnostics" = "无法复制诊断信息";
+"Show details" = "显示详情";
+"Hide details" = "隐藏详情";
+"Copy visible logs" = "复制可见日志";
+"Copy raw logs" = "复制原始日志";
+"Clear logs and diagnostics…" = "清除日志和诊断信息…";
+"Proxy unavailable · Traffic may bypass Veil" = "代理不可用 · 流量可能绕过 Veil";
+"System proxy settings need attention" = "系统代理设置需要检查";
+"Restoring proxy settings…" = "正在恢复代理设置…";
+"Restore settings" = "恢复设置";
+"Your previous proxy settings were restored." = "已恢复先前的代理设置。";
+"Previous connection failed." = "上次连接失败。";
+"Retry" = "重试";

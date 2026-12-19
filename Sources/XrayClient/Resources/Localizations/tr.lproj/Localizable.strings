@@ -533,3 +533,20 @@
 "Speed test" = "Hız testi";
 "Upload" = "Yükleme";
 "First available" = "İlk kullanılabilir sunucu";
+
+"Copy diagnostics" = "Tanılamayı kopyala";
+"Preparing…" = "Hazırlanıyor…";
+"Diagnostics copied" = "Tanılama kopyalandı";
+"Couldn't copy diagnostics" = "Tanılama kopyalanamadı";
+"Show details" = "Ayrıntıları göster";
+"Hide details" = "Ayrıntıları gizle";
+"Copy visible logs" = "Görünür günlükleri kopyala";
+"Copy raw logs" = "Ham günlükleri kopyala";
+"Clear logs and diagnostics…" = "Günlükleri ve tanılamayı temizle…";
+"Proxy unavailable · Traffic may bypass Veil" = "Proxy kullanılamıyor · trafik Veil'i atlayabilir";
+"System proxy settings need attention" = "Sistem proxy ayarları kontrol edilmeli";
+"Restoring proxy settings…" = "Proxy ayarları geri yükleniyor…";
+"Restore settings" = "Ayarları geri yükle";
+"Your previous proxy settings were restored." = "Önceki proxy ayarlarınız geri yüklendi.";
+"Previous connection failed." = "Önceki bağlantı başarısız oldu.";
+"Retry" = "Yeniden dene";

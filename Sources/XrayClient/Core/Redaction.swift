@@ -57,40 +57,96 @@ enum Redaction {
     static func text(_ input: String, knownSecrets: [String] = []) -> String {
         var output = input
 
-        for secret in knownSecrets.sorted(by: { $0.count > $1.count })
-        where secret.count >= 6 {
+        var seen = Set<String>()
+        let filteredSecrets = knownSecrets.filter { secret in
+            secret.count >= 6 && seen.insert(secret).inserted
+        }.sorted { $0.count > $1.count }
+
+        for secret in filteredSecrets {
             output = output.replacingOccurrences(of: secret, with: placeholder)
         }
 
         output = replaceURLs(in: output)
-        output = replace(in: output, pattern: sensitiveAssignmentPattern,
+        output = replace(in: output, regex: authHeaderRegex,
                          template: "$1$2\(placeholder)")
-        output = replace(in: output, pattern: uuidPattern, template: placeholder)
-        output = replace(in: output, pattern: longTokenPattern, template: placeholder)
+        output = replace(in: output, regex: sensitiveAssignmentRegex,
+                         template: "$1$2\(placeholder)")
+        output = replace(in: output, regex: uuidRegex, template: placeholder)
+        output = replace(in: output, regex: longTokenRegex, template: placeholder)
         return output
+    }
+
+    /// Keeps generic macOS hardware-port service names readable while masking
+    /// user-renamed or corporate network service names (e.g. "iPhone de Jean").
+    static func safeServiceLabel(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "<none>" }
+        if standardServiceNames.contains(trimmed) { return trimmed }
+        if trimmed.hasPrefix("USB ") && trimmed.hasSuffix(" LAN") { return trimmed }
+        if trimmed.hasPrefix("Thunderbolt ") && trimmed.contains("Ethernet") { return trimmed }
+        return "custom-service-\(shortHash(trimmed))"
+    }
+
+    /// Short deterministic 4-hex digest for report-local anonymization labels.
+    static func shortHash(_ value: String) -> String {
+        // FNV-1a 32-bit: stable across launches, zero dependencies, non-reversible for short labels.
+        var hash: UInt32 = 2_166_136_261
+        for byte in value.utf8 {
+            hash ^= UInt32(byte)
+            hash &*= 16_777_619
+        }
+        return String(format: "%04x", hash & 0xFFFF)
     }
 
     // MARK: - Patterns
 
+    private static let standardServiceNames: Set<String> = [
+        "Wi-Fi",
+        "Ethernet",
+        "Built-in Ethernet",
+        "Thunderbolt Bridge",
+        "Thunderbolt Ethernet",
+        "Bluetooth PAN",
+        "iPhone USB",
+        "iPad USB",
+        "AX88179A",
+    ]
+
     /// `scheme://…` up to the first whitespace or quote.
-    private static let urlPattern = "[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s\"'<>`]+"
+    private static let urlRegex = try? NSRegularExpression(
+        pattern: "[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s\"'<>`]+"
+    )
+
+    /// `Authorization: Bearer <token>`, `Authorization: Basic <b64>`, etc.
+    /// Handled before `sensitiveAssignmentRegex` so the credential after the
+    /// scheme space is not left behind.
+    private static let authHeaderRegex = try? NSRegularExpression(
+        pattern: "(?i)(\"?(?:proxy-)?authorization\"?)(\\s*[:=]\\s*\"?(?:bearer|basic|token|digest)\\s+)([^\\s\",;}]+)"
+    )
 
     /// `password: xxx`, `token=xxx`, `"uuid" : "xxx"` and friends. Group 1 is
     /// the key, group 2 the separator, so the shape of the line survives.
-    private static let sensitiveAssignmentPattern =
-        "(?i)(\"?(?:password|passwd|pass|token|secret|api[-_]?key|authorization|"
-        + "auth|hwid|device[-_]?id|uuid|user[-_]?id|psk|pre[-_]?shared[-_]?key|"
-        + "private[-_]?key|privatekey|seed)\"?)(\\s*[:=]\\s*\"?)([^\\s\",;}]+)"
+    /// Excludes `Authorization: Bearer/Basic/Token/Digest <cred>` already
+    /// handled by `authHeaderRegex`.
+    private static let sensitiveAssignmentRegex = try? NSRegularExpression(
+        pattern: "(?i)(\"?(?:password|passwd|pass|token|secret|api[-_]?key|"
+            + "(?:proxy-)?authorization(?!\\s*[:=]\\s*\"?(?:bearer|basic|token|digest)\\s+)|"
+            + "auth|hwid|device[-_]?id|uuid|user[-_]?id|psk|pre[-_]?shared[-_]?key|"
+            + "private[-_]?key|privatekey|seed)\"?)(\\s*[:=]\\s*\"?)([^\\s\",;}]+)"
+    )
 
-    private static let uuidPattern =
-        "\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b"
+    private static let uuidRegex = try? NSRegularExpression(
+        pattern: "\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b"
+    )
 
     /// A long run of base64url/hex characters — subscription tokens, Reality
     /// keys, short IDs. Short enough words are left alone so prose survives.
-    private static let longTokenPattern = "\\b[A-Za-z0-9_-]{28,}\\b"
+    private static let longTokenRegex = try? NSRegularExpression(
+        pattern: "\\b[A-Za-z0-9_-]{28,}\\b"
+    )
 
     private static func replaceURLs(in input: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: urlPattern) else { return input }
+        guard let regex = urlRegex else { return input }
         let full = NSRange(input.startIndex..<input.endIndex, in: input)
         var output = input
         // Walk matches back-to-front so earlier ranges stay valid.
@@ -103,8 +159,8 @@ enum Redaction {
         return output
     }
 
-    private static func replace(in input: String, pattern: String, template: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return input }
+    private static func replace(in input: String, regex: NSRegularExpression?, template: String) -> String {
+        guard let regex else { return input }
         let range = NSRange(input.startIndex..<input.endIndex, in: input)
         return regex.stringByReplacingMatches(in: input, range: range, withTemplate: template)
     }

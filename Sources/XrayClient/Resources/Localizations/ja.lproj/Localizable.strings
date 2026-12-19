@@ -533,3 +533,20 @@
 "Speed test" = "速度テスト";
 "Upload" = "アップロード";
 "First available" = "最初に利用できるサーバー";
+
+"Copy diagnostics" = "診断情報をコピー";
+"Preparing…" = "準備中…";
+"Diagnostics copied" = "診断情報をコピーしました";
+"Couldn't copy diagnostics" = "診断情報をコピーできませんでした";
+"Show details" = "詳細を表示";
+"Hide details" = "詳細を隠す";
+"Copy visible logs" = "表示中のログをコピー";
+"Copy raw logs" = "生ログをコピー";
+"Clear logs and diagnostics…" = "ログと診断情報を消去…";
+"Proxy unavailable · Traffic may bypass Veil" = "プロキシを利用できません · 通信が Veil を迂回する可能性があります";
+"System proxy settings need attention" = "システムプロキシ設定の確認が必要です";
+"Restoring proxy settings…" = "プロキシ設定を復元中…";
+"Restore settings" = "設定を復元";
+"Your previous proxy settings were restored." = "以前のプロキシ設定を復元しました。";
+"Previous connection failed." = "前回の接続に失敗しました。";
+"Retry" = "再試行";

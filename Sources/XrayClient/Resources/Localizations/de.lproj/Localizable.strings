@@ -533,3 +533,20 @@
 "Speed test" = "Geschwindigkeitstest";
 "Upload" = "Upload";
 "First available" = "Erster verfügbarer Server";
+
+"Copy diagnostics" = "Diagnose kopieren";
+"Preparing…" = "Wird vorbereitet…";
+"Diagnostics copied" = "Diagnose kopiert";
+"Couldn't copy diagnostics" = "Diagnose konnte nicht kopiert werden";
+"Show details" = "Details anzeigen";
+"Hide details" = "Details ausblenden";
+"Copy visible logs" = "Sichtbare Protokolle kopieren";
+"Copy raw logs" = "Ungefilterte Protokolle kopieren";
+"Clear logs and diagnostics…" = "Protokolle und Diagnose löschen…";
+"Proxy unavailable · Traffic may bypass Veil" = "Proxy nicht verfügbar · Datenverkehr umgeht ggf. Veil";
+"System proxy settings need attention" = "Systemproxy-Einstellungen prüfen";
+"Restoring proxy settings…" = "Proxy-Einstellungen werden wiederhergestellt…";
+"Restore settings" = "Einstellungen wiederherstellen";
+"Your previous proxy settings were restored." = "Deine vorherigen Proxy-Einstellungen wurden wiederhergestellt.";
+"Previous connection failed." = "Vorherige Verbindung ist fehlgeschlagen.";
+"Retry" = "Erneut versuchen";

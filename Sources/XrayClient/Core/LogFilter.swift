@@ -58,12 +58,31 @@ enum LogFilter {
 
     /// The severity this line announces, or nil when it announces none.
     private static func level(of line: Substring) -> Int? {
+        // Prefer an explicit leading RFC 3339 / ISO-style timestamp + bare
+        // uppercase severity so bracketed tokens quoted inside the message
+        // (e.g. `INFO [connection] error="[warn] test"`) never misclassify it.
+        if let leading = leadingBareLevel(of: line) { return leading }
+
         let lower = line.lowercased()
         for (token, rank) in bracketed where lower.contains(token) { return rank }
         // sing-box prints the level as a bare uppercase word, so only an
         // all-caps token counts — "Error" inside a sentence is prose.
         for word in line.split(whereSeparator: { !$0.isLetter }) {
             if let rank = bare[String(word)] { return rank }
+        }
+        return nil
+    }
+
+    private static func leadingBareLevel(of line: Substring) -> Int? {
+        let parts = line.split(whereSeparator: \.isWhitespace)
+        guard !parts.isEmpty else { return nil }
+        // Match `<timestamp> LEVEL ...` (RFC 3339 / `2026-09-19 21:00:00 INFO ...`).
+        if let first = parts.first, first.first?.isNumber == true {
+            for candidate in parts.dropFirst().prefix(2) {
+                if let rank = bare[String(candidate)] { return rank }
+            }
+        } else if let rank = bare[String(parts[0])] {
+            return rank
         }
         return nil
     }
