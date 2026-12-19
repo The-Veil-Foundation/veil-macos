@@ -550,3 +550,8 @@
 "Your previous proxy settings were restored." = "आपकी पिछली प्रॉक्सी सेटिंग्स बहाल कर दी गईं।";
 "Previous connection failed." = "पिछला कनेक्शन विफल रहा।";
 "Retry" = "पुनः प्रयास करें";
+"Check exit countries" = "निकास देश जाँचें";
+"Checking exit countries…" = "निकास देश जाँचे जा रहे हैं…";
+"Stop checking exit countries" = "निकास देश जाँच रोकें";
+"Exit countries" = "निकास देश";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "Veil Core के ज़रिए हर सर्वर का असली निकास देश जाँचता है और इसे स्थानीय रूप से सहेजता है।";

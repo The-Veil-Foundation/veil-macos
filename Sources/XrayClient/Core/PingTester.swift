@@ -17,8 +17,12 @@ final class PingTester {
     private(set) var results: [UUID: Int?] = [:]
     /// Server ids currently being tested.
     private(set) var testing: Set<UUID> = []
+    /// Server ids currently being checked for their exit country.
+    private(set) var detectingCountries: Set<UUID> = []
     private var resultGeneration = UUID()
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
+    private var countryTask: Task<Void, Never>?
+    private var countryGeneration = UUID()
 
     /// How servers are measured. The list keeps this in step with the setting.
     var mode: PingMode = .proxyGet
@@ -150,6 +154,55 @@ final class PingTester {
 
     /// True while a batch is in flight.
     var isBusy: Bool { !testing.isEmpty }
+
+    /// True while exit-country detection is running.
+    var isDetectingCountries: Bool { !detectingCountries.isEmpty }
+
+    /// Detects real exit countries via `veil-core countries -c` for each server
+    /// and delivers incremental batches on the main actor.
+    func detectCountries(_ servers: [ProxyConfig],
+                         tunActive: Bool = false,
+                         timeout: TimeInterval = 8,
+                         apply: @escaping @MainActor ([UUID: String]) -> Void) {
+        #if os(macOS)
+        cancelCountryDetection()
+        let candidates: [(parentID: UUID, node: ProxyConfig)] = servers.compactMap { server in
+            guard let node = PingTester.probeCandidates(for: server, limit: 1).first else { return nil }
+            return (server.id, node)
+        }
+        guard !candidates.isEmpty else { return }
+        let generation = UUID()
+        countryGeneration = generation
+        detectingCountries = Set(candidates.map(\.parentID))
+        countryTask = Task.detached(priority: .userInitiated) {
+            await ProxyProbe.detectCountries(
+                candidates,
+                timeout: timeout,
+                tunActive: tunActive
+            ) { found, finished in
+                await MainActor.run {
+                    guard self.countryGeneration == generation else { return }
+                    self.detectingCountries.subtract(finished)
+                    if !found.isEmpty {
+                        apply(found)
+                    }
+                }
+            }
+            await MainActor.run {
+                guard self.countryGeneration == generation else { return }
+                self.detectingCountries.removeAll()
+                self.countryTask = nil
+            }
+        }
+        #endif
+    }
+
+    func cancelCountryDetection() {
+        countryGeneration = UUID()
+        countryTask?.cancel()
+        countryTask = nil
+        detectingCountries.removeAll()
+    }
 
     func clear() {
         resultGeneration = UUID()

@@ -5,6 +5,10 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+- Show user server groups (**Groups** submenu) and subscription-declared balancer groups in the menu bar, respecting pinned subscription order.
+- Added batch exit-country checks through Veil Core (`veil-core countries`) from the filter menu, subscription menu, and Settings, with local persistence in node annotations.
+- Enabled vertical scroll-wheel scrolling over the horizontal country/tag filter chip bar and compact source picker.
+
 ## [1.21.2] — 2026-12-19
 
 ### Updates

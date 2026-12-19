@@ -551,3 +551,8 @@
 "Your previous proxy settings were restored." = "Your previous proxy settings were restored.";
 "Previous connection failed." = "Previous connection failed.";
 "Retry" = "Retry";
+"Check exit countries" = "Check exit countries";
+"Checking exit countries…" = "Checking exit countries…";
+"Stop checking exit countries" = "Stop checking exit countries";
+"Exit countries" = "Exit countries";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "Checks the real exit country of every server through Veil Core and caches it locally.";

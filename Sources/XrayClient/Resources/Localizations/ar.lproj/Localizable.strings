@@ -550,3 +550,8 @@
 "Your previous proxy settings were restored." = "تمت استعادة إعدادات الوكيل السابقة.";
 "Previous connection failed." = "فشل الاتصال السابق.";
 "Retry" = "إعادة المحاولة";
+"Check exit countries" = "التحقق من بلدان الخروج";
+"Checking exit countries…" = "جارٍ التحقق من بلدان الخروج…";
+"Stop checking exit countries" = "إيقاف التحقق من بلدان الخروج";
+"Exit countries" = "بلدان الخروج";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "يتحقق من بلد الخروج الفعلي لكل خادم عبر Veil Core ويحفظ النتيجة محليًا.";

@@ -101,3 +101,82 @@ struct WindowDragArea: NSViewRepresentable {
         }
     }
 }
+
+// MARK: - Horizontal scroll wheel forwarding
+
+/// Translates vertical scroll-wheel input over an enclosing horizontal
+/// `NSScrollView` into horizontal scrolling, so mouse wheels (and vertical
+/// trackpad scrolls) can pan single-row chip strips without holding Shift.
+struct HorizontalWheelScroll: NSViewRepresentable {
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ nsView: MonitorView, context: Context) {}
+
+    final class MonitorView: NSView {
+        nonisolated(unsafe) private var monitor: Any?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { removeMonitor() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            removeMonitor()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.handle(event) ?? event
+            }
+        }
+
+        private func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        func handle(_ event: NSEvent) -> NSEvent? {
+            guard let window, event.window === window,
+                  let scrollView = enclosingScrollView,
+                  let documentView = scrollView.documentView else {
+                return event
+            }
+            let clipView = scrollView.contentView
+            guard documentView.frame.width > clipView.bounds.width + 0.5 else {
+                return event
+            }
+
+            let pointInScroll = scrollView.convert(event.locationInWindow, from: nil)
+            guard scrollView.bounds.contains(pointInScroll) else { return event }
+            if let hit = window.contentView?.hitTest(event.locationInWindow),
+               hit !== scrollView, !hit.isDescendant(of: scrollView) {
+                return event
+            }
+
+            let dy = event.scrollingDeltaY
+            let dx = event.scrollingDeltaX
+            guard dy != 0, abs(dy) > abs(dx) else { return event }
+
+            scrollHorizontally(in: scrollView, deltaY: dy, precise: event.hasPreciseScrollingDeltas)
+            return nil
+        }
+
+        func scrollHorizontally(in scrollView: NSScrollView, deltaY: CGFloat, precise: Bool) {
+            let step = precise ? deltaY : deltaY * 3
+            let clipView = scrollView.contentView
+            var proposed = clipView.bounds
+            proposed.origin.x -= step
+            let constrained = clipView.constrainBoundsRect(proposed)
+            if abs(constrained.origin.x - clipView.bounds.origin.x) > 0.1 {
+                clipView.scroll(to: constrained.origin)
+                scrollView.reflectScrolledClipView(clipView)
+            }
+        }
+
+        deinit {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+            }
+        }
+    }
+}

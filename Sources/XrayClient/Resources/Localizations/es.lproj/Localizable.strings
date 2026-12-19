@@ -550,3 +550,8 @@
 "Your previous proxy settings were restored." = "Se restauraron tus ajustes de proxy anteriores.";
 "Previous connection failed." = "La conexión anterior falló.";
 "Retry" = "Reintentar";
+"Check exit countries" = "Comprobar países de salida";
+"Checking exit countries…" = "Comprobando países de salida…";
+"Stop checking exit countries" = "Detener comprobación de países";
+"Exit countries" = "Países de salida";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "Comprueba el país de salida real de cada servidor mediante Veil Core y lo guarda localmente.";

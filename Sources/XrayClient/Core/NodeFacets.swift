@@ -26,6 +26,15 @@ struct NodeFacets: Equatable {
 
     // MARK: - Display
 
+    /// Normalizes a two-letter ISO country code, returning nil for empty or malformed values.
+    static func normalizedCountryCode(_ raw: String) -> String? {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let scalars = code.unicodeScalars
+        guard scalars.count == 2,
+              scalars.allSatisfy({ $0.value >= 65 && $0.value <= 90 }) else { return nil }
+        return code
+    }
+
     /// The flag emoji for an ISO code, built from its two regional indicators.
     static func flag(for code: String) -> String {
         let letters = code.uppercased().unicodeScalars

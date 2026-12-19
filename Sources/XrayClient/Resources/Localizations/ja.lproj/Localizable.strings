@@ -550,3 +550,8 @@
 "Your previous proxy settings were restored." = "以前のプロキシ設定を復元しました。";
 "Previous connection failed." = "前回の接続に失敗しました。";
 "Retry" = "再試行";
+"Check exit countries" = "出口の国を一括確認";
+"Checking exit countries…" = "出口の国を確認中…";
+"Stop checking exit countries" = "国の確認を停止";
+"Exit countries" = "出口の国";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "Veil Core 経由で各サーバーの実際の出口の国を確認し、ローカルにキャッシュします。";

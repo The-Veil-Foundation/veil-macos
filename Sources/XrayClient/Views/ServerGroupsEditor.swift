@@ -279,8 +279,10 @@ struct ServerGroupsEditor: View {
     private var countriesInUse: [String] {
         var seen: [String] = []
         for candidate in candidates {
-            let name = annotations[candidate.server.id]?.nameOverride ?? candidate.server.name
-            guard let code = NodeFacets.country(in: name, proto: candidate.server.proto),
+            let annotation = annotations[candidate.server.id]
+            let name = annotation?.nameOverride ?? candidate.server.name
+            guard let code = annotation?.exitCountry.flatMap(NodeFacets.normalizedCountryCode)
+                    ?? NodeFacets.country(in: name, proto: candidate.server.proto),
                   !seen.contains(code) else { continue }
             seen.append(code)
         }

@@ -22,9 +22,11 @@ struct NodeAnnotation: Codable, Equatable {
     /// Where the user dragged this node within its section. Nodes without one
     /// keep the order their source sent.
     var sortIndex: Int?
+    /// Measured exit country (ISO 3166-1 alpha-2, uppercased) detected via the core.
+    var exitCountry: String?
 
     var isEmpty: Bool {
-        tags.isEmpty && !pinned && !hidden && nameOverride == nil && sortIndex == nil
+        tags.isEmpty && !pinned && !hidden && nameOverride == nil && sortIndex == nil && exitCountry == nil
     }
 
     /// Resilient decoding, like the rest of the store: a key this build does
@@ -37,15 +39,17 @@ struct NodeAnnotation: Codable, Equatable {
         hidden = (try? c.decode(Bool.self, forKey: .hidden)) ?? false
         nameOverride = try? c.decode(String.self, forKey: .nameOverride)
         sortIndex = try? c.decode(Int.self, forKey: .sortIndex)
+        exitCountry = try? c.decode(String.self, forKey: .exitCountry)
     }
 
     init(tags: [String] = [], pinned: Bool = false, hidden: Bool = false,
-         nameOverride: String? = nil, sortIndex: Int? = nil) {
+         nameOverride: String? = nil, sortIndex: Int? = nil, exitCountry: String? = nil) {
         self.tags = tags
         self.pinned = pinned
         self.hidden = hidden
         self.nameOverride = nameOverride
         self.sortIndex = sortIndex
+        self.exitCountry = exitCountry
     }
 }
 

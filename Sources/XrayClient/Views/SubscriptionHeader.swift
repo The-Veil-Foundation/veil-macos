@@ -187,6 +187,21 @@ struct SubscriptionHeader: View {
                 Label(loc("Test ping (group)"), systemImage: "bolt.horizontal")
             }
             Button {
+                if pinger.isDetectingCountries {
+                    pinger.cancelCountryDetection()
+                } else {
+                    pinger.detectCountries(subscription.servers, tunActive: tunActive) { detected in
+                        store.recordExitCountries(detected)
+                    }
+                }
+            } label: {
+                Label(pinger.isDetectingCountries
+                      ? loc("Stop checking exit countries")
+                      : loc("Check exit countries"),
+                      systemImage: "globe")
+            }
+            .disabled(subscription.servers.isEmpty)
+            Button {
                 store.toggleCollapsed(id: subscription.id)
             } label: {
                 Label(subscription.isCollapsed ? loc("Expand") : loc("Collapse"),

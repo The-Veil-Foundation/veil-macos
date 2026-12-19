@@ -550,3 +550,8 @@
 "Your previous proxy settings were restored." = "Pengaturan proxy sebelumnya telah dipulihkan.";
 "Previous connection failed." = "Koneksi sebelumnya gagal.";
 "Retry" = "Coba lagi";
+"Check exit countries" = "Periksa negara keluar";
+"Checking exit countries…" = "Memeriksa negara keluar…";
+"Stop checking exit countries" = "Hentikan pemeriksaan negara";
+"Exit countries" = "Negara keluar";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "Memeriksa negara keluar sebenarnya dari setiap server melalui Veil Core dan menyimpannya secara lokal.";

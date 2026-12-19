@@ -251,11 +251,31 @@ struct SettingsView: View {
             }
             .onChange(of: store.settings.autoTags) { _, _ in store.save() }
 
-            if store.settings.autoTags {
+            if store.settings.autoTags || !store.exitCountries.isEmpty {
                 Toggle(isOn: $store.settings.showCountryChips) {
                     HintLabel(loc("Show country filter chips"), loc("Shows parsed countries as filter chips above the server list."))
                 }
                 .onChange(of: store.settings.showCountryChips) { _, _ in store.save() }
+            }
+
+            if !store.allServers.isEmpty {
+                LabeledContent {
+                    Button(pinger.isDetectingCountries
+                           ? loc("Stop checking exit countries")
+                           : loc("Check exit countries")) {
+                        if pinger.isDetectingCountries {
+                            pinger.cancelCountryDetection()
+                        } else {
+                            pinger.detectCountries(store.allServers, tunActive: connection.tunActive) { detected in
+                                store.recordExitCountries(detected)
+                            }
+                        }
+                    }
+                    .glassButton()
+                    .controlSize(.small)
+                } label: {
+                    HintLabel(loc("Exit countries"), loc("Checks the real exit country of every server through Veil Core and caches it locally."))
+                }
             }
 
             Toggle(isOn: $store.settings.showSourcesTab) {

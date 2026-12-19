@@ -46,6 +46,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let store, let connection, let loc else { return }
+        populate(menu, store: store, connection: connection, loc: loc)
+    }
+
+    func populate(_ menu: NSMenu,
+                  store: ServerStore,
+                  connection: ConnectionManager,
+                  loc: Loc) {
         menu.removeAllItems()
 
         if let restoreError = connection.proxyRestoreError {
@@ -78,28 +85,56 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        let subscriptions = store.subscriptions.filter { !$0.servers.isEmpty }
+        let choose: (ProxyConfig) -> Void = { [weak store, weak connection] fallback in
+            let current = store?.server(withID: fallback.id) ?? fallback
+            store?.select(current.id)
+            connection?.connect(to: current)
+        }
+
+        let ownGroups = store.settings.serverGroups.compactMap { store.representative(for: $0) }
+        if !ownGroups.isEmpty {
+            let title = loc("Groups")
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = ServerSubmenu(
+                title: title,
+                servers: { [weak store] in
+                    guard let store else { return [] }
+                    return store.settings.serverGroups.compactMap { store.representative(for: $0) }
+                },
+                connection: connection,
+                choose: choose)
+            menu.addItem(item)
+        }
+
+        let subscriptions = store.orderedSubscriptions.filter { sub in
+            !sub.servers.isEmpty || sub.declaredGroups.contains { store.representative(for: $0) != nil }
+        }
         for subscription in subscriptions {
             let item = NSMenuItem(title: subscription.name, action: nil, keyEquivalent: "")
             item.submenu = ServerSubmenu(
                 title: subscription.name,
-                provider: { [weak self] in
-                    self?.store?.subscriptions
+                groups: { [weak store] in
+                    guard let store,
+                          let sub = store.subscriptions.first(where: { $0.id == subscription.id })
+                    else { return [] }
+                    return sub.declaredGroups.compactMap { store.representative(for: $0) }
+                },
+                servers: { [weak store] in
+                    store?.subscriptions
                         .first { $0.id == subscription.id }?.servers ?? []
                 },
                 connection: connection,
-                choose: { [weak self] server in
-                    self?.store?.select(server.id)
-                    connection.connect(to: server)
-                })
+                choose: choose)
             menu.addItem(item)
         }
 
-        if !subscriptions.isEmpty {
+        if !ownGroups.isEmpty || !subscriptions.isEmpty {
             menu.addItem(.separator())
         }
-        menu.addItem(MenuBarActionItem(loc("Open Window")) { [weak self] in
-            DockIcon.setHidden(store.settings.hideDockIcon)
+        menu.addItem(MenuBarActionItem(loc("Open Window")) { [weak self, weak store] in
+            if let store {
+                DockIcon.setHidden(store.settings.hideDockIcon)
+            }
             self?.openWindow?()
             DispatchQueue.main.async { DockIcon.activate() }
         })
@@ -131,25 +166,38 @@ private final class MenuBarActionItem: NSMenuItem {
     }
 }
 
-/// A subscription's submenu, filled when it is first opened rather than when
-/// the status menu is built. A provider can sell thousands of nodes; building
-/// an `NSMenuItem` for every one of them made opening the status menu allocate
+/// A source's submenu, filled when it is first opened rather than when the
+/// status menu is built. A provider can sell thousands of nodes; building an
+/// `NSMenuItem` for every one of them made opening the status menu allocate
 /// the whole list on the main thread.
 ///
 /// The item states are refreshed on each open, so the check mark follows the
-/// active server without rebuilding the menu.
+/// active server or group without rebuilding the menu.
 @MainActor
 private final class ServerSubmenu: NSMenu, NSMenuDelegate {
-    private let provider: () -> [ProxyConfig]
-    private let connection: ConnectionManager
+    private struct Snapshot: Equatable {
+        struct Entry: Equatable {
+            let id: UUID
+            let name: String
+        }
+        let groups: [Entry]
+        let servers: [Entry]
+    }
+
+    private let groupsProvider: () -> [ProxyConfig]
+    private let serversProvider: () -> [ProxyConfig]
+    private weak var connection: ConnectionManager?
     private let choose: (ProxyConfig) -> Void
-    private var builtIDs: [UUID] = []
+    private var builtSnapshot: Snapshot?
+    private var itemsByID: [(UUID, NSMenuItem)] = []
 
     init(title: String,
-         provider: @escaping () -> [ProxyConfig],
+         groups: @escaping () -> [ProxyConfig] = { [] },
+         servers: @escaping () -> [ProxyConfig],
          connection: ConnectionManager,
          choose: @escaping (ProxyConfig) -> Void) {
-        self.provider = provider
+        self.groupsProvider = groups
+        self.serversProvider = servers
         self.connection = connection
         self.choose = choose
         super.init(title: title)
@@ -161,18 +209,33 @@ private final class ServerSubmenu: NSMenu, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let servers = provider()
-        let ids = servers.map(\.id)
-        if ids != builtIDs {
+        let groups = groupsProvider()
+        let servers = serversProvider()
+        let snapshot = Snapshot(
+            groups: groups.map { Snapshot.Entry(id: $0.id, name: $0.name) },
+            servers: servers.map { Snapshot.Entry(id: $0.id, name: $0.name) }
+        )
+        if snapshot != builtSnapshot {
             removeAllItems()
+            itemsByID.removeAll(keepingCapacity: true)
+            for group in groups {
+                let item = MenuBarActionItem(group.name) { [choose] in choose(group) }
+                addItem(item)
+                itemsByID.append((group.id, item))
+            }
+            if !groups.isEmpty && !servers.isEmpty {
+                addItem(.separator())
+            }
             for server in servers {
                 let item = MenuBarActionItem(server.name) { [choose] in choose(server) }
                 addItem(item)
+                itemsByID.append((server.id, item))
             }
-            builtIDs = ids
+            builtSnapshot = snapshot
         }
-        for (item, server) in zip(items, servers) {
-            item.state = connection.activeServerID == server.id ? .on : .off
+        let activeID = connection?.activeServerID
+        for (id, item) in itemsByID {
+            item.state = activeID == id ? .on : .off
         }
     }
 }
