@@ -20,7 +20,7 @@ final class ServerStore {
     var selectedServerID: UUID?
     #if os(macOS)
     /// One-shot navigation from a command, including an already visible window.
-    enum SettingsDestination { case general, rules, groups }
+    enum SettingsDestination { case general, tunnel, rules, groups }
     var requestedSettingsPane: SettingsDestination?
     #endif
     private(set) var fileBackedURLs: Set<UUID> = []
@@ -110,6 +110,19 @@ final class ServerStore {
     /// All servers across every subscription, flattened.
     var allServers: [ProxyConfig] {
         subscriptions.flatMap(\.servers)
+    }
+
+    /// The currently configured chain entry (first-hop) server, if it still exists.
+    var chainEntryServer: ProxyConfig? {
+        guard let id = settings.chainEntryServerID else { return nil }
+        return allServers.first { $0.id == id }
+    }
+
+    /// Sets or clears the chain entry server and persists the change.
+    func setChainEntry(_ id: UUID?) {
+        guard settings.chainEntryServerID != id else { return }
+        settings.chainEntryServerID = id
+        save()
     }
 
     /// Every group the panels declared, across all subscriptions. The user's
@@ -262,6 +275,7 @@ final class ServerStore {
         subscriptions.removeAll { $0.isManual && $0.servers.isEmpty }
         if let sel = selectedServerID, ids.contains(sel) { selectedServerID = nil }
         if let last = settings.lastSelectedServerID, ids.contains(last) { settings.lastSelectedServerID = nil }
+        if let entry = settings.chainEntryServerID, ids.contains(entry) { settings.chainEntryServerID = nil }
         save()
     }
 

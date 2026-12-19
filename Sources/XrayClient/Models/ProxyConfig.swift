@@ -181,6 +181,43 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
         [address] + (alternates?.map(\.address) ?? [])
     }
 
+    /// True when `host` is an Yggdrasil IPv6 address (`200::/7`: `200::/8` node
+    /// addresses and `300::/8` routed subnets).
+    static func isYggdrasilIP(_ host: String) -> Bool {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let literal = trimmed.hasPrefix("[") && trimmed.hasSuffix("]")
+            ? String(trimmed.dropFirst().dropLast())
+            : trimmed
+        guard let ip = IPv6Address(literal), let first = ip.rawValue.first else { return false }
+        return (first & 0xfe) == 0x02
+    }
+
+    /// True when this node (or any member of a balancer) connects to an
+    /// Yggdrasil `200::/7` IPv6 endpoint.
+    var isYggdrasilAddress: Bool {
+        if Self.isYggdrasilIP(address) { return true }
+        return alternates?.contains { Self.isYggdrasilIP($0.address) } == true
+    }
+
+    /// True when this protocol can be used as the exit (second hop) of a
+    /// server chain or over Yggdrasil. UDP-only protocols (`hysteria2`,
+    /// `tuic`, `wireguard`) can act as chain entry, but not as a TCP-chained exit.
+    var supportsChainExit: Bool {
+        if let alts = alternates, !alts.isEmpty {
+            return Self.protocolSupportsChainExit(proto) || alts.contains { Self.protocolSupportsChainExit($0.proto) }
+        }
+        return Self.protocolSupportsChainExit(proto)
+    }
+
+    static func protocolSupportsChainExit(_ proto: ProxyProtocol) -> Bool {
+        switch proto {
+        case .vless, .vmess, .trojan, .shadowsocks, .anytls, .socks, .http:
+            return true
+        case .hysteria2, .tuic, .wireguard:
+            return false
+        }
+    }
+
     /// The core engine that handles this protocol on macOS, where both cores
     /// are bundled. WireGuard is handled by sing-box there because its endpoint
     /// model is a better fit for the desktop routing setup.

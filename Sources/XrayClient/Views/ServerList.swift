@@ -43,6 +43,7 @@ struct ListSectionView: View {
     @State private var qrServer: ProxyConfig?
     @State private var pendingDeletion: ProxyConfig?
     @State private var editing: ProxyConfig?
+    @State private var showRouteSheet = false
     @State private var dropTargetServerID: UUID?
 
     /// The subscription this section stands for, when it stands for one.
@@ -114,6 +115,9 @@ struct ListSectionView: View {
         .sheet(item: $qrServer) { server in QRDisplaySheet(server: server).amoledSurface() }
         .sheet(item: $editing) { server in
             NodeAnnotationSheet(server: server).amoledSurface()
+        }
+        .sheet(isPresented: $showRouteSheet) {
+            RouteChainSheet().amoledSurface()
         }
     }
 
@@ -232,7 +236,8 @@ struct ListSectionView: View {
                       isTesting: pinger.isTesting(server.id),
                       pingMode: pinger.mode,
                       annotation: annotation,
-                      autoTags: store.settings.autoTags)
+                      autoTags: store.settings.autoTags,
+                      isChainEntry: store.settings.chainEntryServerID == server.id)
         }
         .contentShape(Rectangle())
         .id(server.id)
@@ -306,6 +311,20 @@ struct ListSectionView: View {
             Button(loc("Speed test"), systemImage: "speedometer") {
                 diagnostic = .init(server: server, speed: true)
             }
+        }
+        Divider()
+        let isChainEntry = store.settings.chainEntryServerID == server.id
+        Button(isChainEntry ? loc("Remove as chain entry") : loc("Use as chain entry"),
+               systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+            store.setChainEntry(isChainEntry ? nil : server.id)
+            pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
+            pinger.clear()
+            if connection.isConnected {
+                connection.reconnectForRoutingChange()
+            }
+        }
+        Button(loc("Route & Relay Chain…"), systemImage: "arrow.triangle.swap") {
+            showRouteSheet = true
         }
         Divider()
         Button(annotation.pinned ? loc("Unpin") : loc("Pin"),

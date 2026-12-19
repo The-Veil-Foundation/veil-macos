@@ -23,19 +23,23 @@ enum ProxyProbe {
         var interface: String?
         /// Physical DNS servers to use while TUN overrides `/etc/resolv.conf`.
         var dns: [String]? = nil
+        /// Active chain entry and/or Yggdrasil settings applied to probed profiles.
+        var dial: VeilCoreProfileBuilder.DialContext = .init()
 
         init(mode: PingMode = .proxyGet,
              url: URL,
              method: String,
              timeout: TimeInterval,
              interface: String?,
-             dns: [String]? = nil) {
+             dns: [String]? = nil,
+             dial: VeilCoreProfileBuilder.DialContext = .init()) {
             self.mode = mode
             self.url = url
             self.method = method
             self.timeout = timeout
             self.interface = interface
             self.dns = dns
+            self.dial = dial
         }
     }
 
@@ -76,7 +80,8 @@ enum ProxyProbe {
             mode: coreMode(for: request.mode),
             method: request.method,
             interface: request.interface,
-            dns: request.dns)
+            dns: request.dns,
+            dial: request.dial)
         else { await report(failures); return }
 
         var seen = Set<Int>()
@@ -140,14 +145,16 @@ enum ProxyProbe {
         _ server: ProxyConfig,
         speed: Bool,
         tunActive: Bool,
+        dial: VeilCoreProfileBuilder.DialContext = .init(),
         onUpdate: (@Sendable (Measurement) async -> Void)? = nil
     ) async -> Measurement? {
         let interface = tunActive ? PhysicalInterface.current()?.name : nil
         guard !tunActive || interface != nil, let binary = CoreBinary.locate("veil-core"),
               let url = URL(string: PingMode.defaultURL),
               let payload = try? VeilCoreProfileBuilder.pingRequestData(
-                items: [("0", server)], url: url, timeout: 8, concurrency: 1,
-                interface: interface, dns: tunActive ? PhysicalInterface.physicalDNS().resolvers : nil)
+                items: [("0", server)], url: url, timeout: dial.yggdrasil.isConfigured ? 12 : 8, concurrency: 1,
+                interface: interface, dns: tunActive ? PhysicalInterface.physicalDNS().resolvers : nil,
+                dial: dial)
         else { return nil }
         var result: Measurement?
         await stream(speed ? "speedtest" : "countries", binary: binary, payload: payload) { line in
@@ -172,6 +179,7 @@ enum ProxyProbe {
         concurrency: Int = 8,
         chunkSize: Int = 16,
         tunActive: Bool,
+        dial: VeilCoreProfileBuilder.DialContext = .init(),
         report: @escaping @Sendable ([UUID: String], Set<UUID>) async -> Void
     ) async {
         guard !items.isEmpty, !Task.isCancelled else { return }
@@ -197,7 +205,8 @@ enum ProxyProbe {
                 timeout: timeout,
                 concurrency: min(concurrency, chunk.count),
                 interface: interface,
-                dns: effectiveDNS
+                dns: effectiveDNS,
+                dial: dial
             ) else { continue }
 
             var found: [UUID: String] = [:]

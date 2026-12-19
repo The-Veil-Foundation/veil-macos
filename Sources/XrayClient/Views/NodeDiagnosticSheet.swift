@@ -152,10 +152,12 @@ struct NodeDiagnosticSheet: View {
     }
 
     private func measure() async {
+        let dial = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
         let measurement = await ProxyProbe.diagnose(
             request.server,
             speed: request.speed,
-            tunActive: connection.tunActive
+            tunActive: connection.tunActive,
+            dial: dial
         ) { update in
             await MainActor.run {
                 self.applyUpdate(update)

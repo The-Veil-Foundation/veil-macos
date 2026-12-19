@@ -72,6 +72,87 @@ enum LogLevel: String, Codable, CaseIterable, Identifiable {
 }
 
 
+/// Native Yggdrasil overlay settings for reaching `200::/7` endpoints inside `veil-core`.
+struct YggdrasilSettings: Codable, Equatable, Sendable {
+    var enabled: Bool = false
+    /// Peer URIs (`tls://`, `tcp://`, `ws://`, `wss://`, `quic://`).
+    var peers: [String] = []
+    /// Optional 64/128-hex or 32-byte base64 Ed25519 key (empty = ephemeral key).
+    var privateKey: String = ""
+    /// Optional default link password (max 64 bytes; per-URI `?password=` overrides).
+    var password: String = ""
+    /// When a server-chain entry node is also set, dial TCP/TLS/WS Yggdrasil peers through it.
+    var useChainEntry: Bool = true
+    /// Virtual IPv6 MTU inside the Yggdrasil stack (1280...65535).
+    var mtu: Int = 1500
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+        peers = (try? c.decode([String].self, forKey: .peers)) ?? []
+        privateKey = (try? c.decode(String.self, forKey: .privateKey)) ?? ""
+        password = (try? c.decode(String.self, forKey: .password)) ?? ""
+        useChainEntry = (try? c.decode(Bool.self, forKey: .useChainEntry)) ?? true
+        mtu = (try? c.decode(Int.self, forKey: .mtu)) ?? 1500
+    }
+
+    static let supportedSchemes: Set<String> = ["tcp", "tls", "ws", "wss", "quic"]
+
+    /// Validates a single Yggdrasil peer URI (`scheme://host:port[?...]`).
+    static func isValidPeerURI(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let sep = trimmed.range(of: "://") else { return false }
+        let scheme = trimmed[..<sep.lowerBound].lowercased()
+        guard supportedSchemes.contains(scheme) else { return false }
+        let rest = String(trimmed[sep.upperBound...])
+        let withoutFrag = rest.split(separator: "#", maxSplits: 1).first.map(String.init) ?? ""
+        let withoutQuery = withoutFrag.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+        let authority = withoutQuery.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
+        let hostPort = authority.split(separator: "@", maxSplits: 1).last.map(String.init) ?? authority
+        let host: String
+        let portStr: String
+        if hostPort.hasPrefix("[") {
+            guard let close = hostPort.firstIndex(of: "]") else { return false }
+            host = String(hostPort[hostPort.index(after: hostPort.startIndex)..<close])
+            let tail = hostPort[hostPort.index(after: close)...]
+            guard tail.hasPrefix(":") else { return false }
+            portStr = String(tail.dropFirst())
+        } else {
+            guard let colon = hostPort.lastIndex(of: ":") else { return false }
+            host = String(hostPort[..<colon])
+            portStr = String(hostPort[hostPort.index(after: colon)...])
+        }
+        guard !host.isEmpty, let port = Int(portStr), (1...65535).contains(port) else { return false }
+        return true
+    }
+
+    var effectivePeers: [String] {
+        peers
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter(Self.isValidPeerURI)
+    }
+
+    var invalidPeers: [String] {
+        peers
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !Self.isValidPeerURI($0) }
+    }
+
+    var isConfigured: Bool {
+        enabled && !effectivePeers.isEmpty
+    }
+
+    var hasStreamPeer: Bool {
+        effectivePeers.contains { !$0.lowercased().hasPrefix("quic://") }
+    }
+
+    var clampedMTU: Int {
+        min(max(mtu, 1280), 65535)
+    }
+}
+
 /// User-facing settings, persisted alongside subscriptions.
 struct AppSettings: Codable, Equatable {
     var mode: TunnelMode = .systemProxy
@@ -165,6 +246,12 @@ struct AppSettings: Codable, Equatable {
 
     // Resolver
     var dns = DNSSettings()
+
+    // Relay / Server chain (entry -> exit) and native Yggdrasil overlay
+    /// Optional first-hop server ID. Other TCP-based servers dial through this node.
+    var chainEntryServerID: UUID? = nil
+    /// Native Yggdrasil mesh settings for reaching `200::/7` endpoints.
+    var yggdrasil = YggdrasilSettings()
 
     /// How a balancer entry — a panel profile such as "Europe | Auto" — picks
     /// the node it uses when Xray runs it.
@@ -277,6 +364,8 @@ struct AppSettings: Codable, Equatable {
         communityLists = get(.communityLists, [])
         communityListTarget = get(.communityListTarget, .proxy)
         dns = get(.dns, DNSSettings())
+        chainEntryServerID = try? c.decode(UUID.self, forKey: .chainEntryServerID)
+        yggdrasil = get(.yggdrasil, YggdrasilSettings())
         balancerStrategy = get(.balancerStrategy, .leastPing)
         clashAPIEnabled = get(.clashAPIEnabled, false)
         controlAPIPort = get(.controlAPIPort, 9090)
@@ -338,7 +427,9 @@ struct AppSettings: Codable, Equatable {
                            ruleSets: ruleSets,
                            communityLists: communityLists,
                            communityListTarget: communityListTarget,
-                           dns: dns)
+                           dns: dns,
+                           chainEntryServerID: chainEntryServerID,
+                           yggdrasil: yggdrasil)
     }
 }
 
@@ -352,6 +443,8 @@ struct RoutingFingerprint: Equatable {
     var communityLists: [String]
     var communityListTarget: RuleTarget
     var dns: DNSSettings
+    var chainEntryServerID: UUID?
+    var yggdrasil: YggdrasilSettings
 }
 
 
