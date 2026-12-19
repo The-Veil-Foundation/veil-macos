@@ -10,6 +10,7 @@ struct XrayClientApp: App {
     @State private var control = ControlServer()
     @State private var updater = UpdateChecker()
     @State private var menuBar = MenuBarController()
+    @State private var widgetBridge = WidgetBridge()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// Startup needs to be able to raise the update window when the previous
     /// install left a failure behind.
@@ -30,6 +31,7 @@ struct XrayClientApp: App {
                                  updater: updater)
                 .frame(minWidth: CompactLayout.minimumWidth, minHeight: 520)
                 .onAppear { startUp() }
+                .onOpenURL { widgetBridge.handleURL($0) }
         }
         .windowResizability(.contentSize)
         .onChange(of: store.settings.showMenuBarIcon) { _, visible in
@@ -104,6 +106,7 @@ struct XrayClientApp: App {
         menuBar.configure(store: store, connection: connection, loc: loc) { [openWindow] in
             openWindow(id: WindowID.main)
         }
+        widgetBridge.start(store: store, connection: connection, pinger: pinger)
         if store.settings.notifyOnConnect {
             NotificationManager.requestAuthorization()
         }
