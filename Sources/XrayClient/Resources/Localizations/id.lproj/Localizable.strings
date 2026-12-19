@@ -555,3 +555,4 @@
 "Stop checking exit countries" = "Hentikan pemeriksaan negara";
 "Exit countries" = "Negara keluar";
 "Checks the real exit country of every server through Veil Core and caches it locally." = "Memeriksa negara keluar sebenarnya dari setiap server melalui Veil Core dan menyimpannya secara lokal.";
+"Finding server…" = "Mencari server…";

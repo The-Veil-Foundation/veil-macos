@@ -123,9 +123,17 @@ final class ConnectionLifecycleTests: XCTestCase {
 
     @MainActor
     func testClearedCoreLogsDoNotReappearAfterReconnect() async {
-        let logTail = OSAllocatedUnfairLock(initialState: "old-line-1\nold-line-2\n")
+        let logTail = OSAllocatedUnfairLock(initialState: "stale-yesterday\n")
+        let starts = OSAllocatedUnfairLock(initialState: 0)
         let manager = ConnectionManager(nativeCore: .init(
-            start: { _, _ in },
+            start: { _, _ in
+                let count = starts.withLock { c -> Int in c += 1; return c }
+                if count == 1 {
+                    logTail.withLock { $0 += "old-line-1\nold-line-2\n" }
+                } else {
+                    logTail.withLock { $0 += "new-line-3\n" }
+                }
+            },
             stop: {},
             log: { logTail.withLock { $0 } }
         ))
@@ -144,6 +152,7 @@ final class ConnectionLifecycleTests: XCTestCase {
         while !manager.logs.contains("old-line-2"), ContinuousClock.now < firstDeadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
+        XCTAssertFalse(manager.logs.contains("stale-yesterday"))
         XCTAssertTrue(manager.logs.contains("old-line-1"))
         XCTAssertTrue(manager.logs.contains("old-line-2"))
 
@@ -154,7 +163,6 @@ final class ConnectionLifecycleTests: XCTestCase {
         await ConnectionManager.onTransport {}
 
         manager.disconnect()
-        logTail.withLock { $0 += "new-line-3\n" }
         manager.connect(to: target)
 
         let secondDeadline = ContinuousClock.now.advanced(by: .seconds(3))
@@ -164,15 +172,20 @@ final class ConnectionLifecycleTests: XCTestCase {
         XCTAssertTrue(manager.logs.contains("new-line-3"))
         XCTAssertFalse(manager.logs.contains("old-line-1"))
         XCTAssertFalse(manager.logs.contains("old-line-2"))
+        XCTAssertFalse(manager.logs.contains("stale-yesterday"))
     }
 
     @MainActor
     func testHidingLogStopsHelperReadsAndReopeningResumesAtCursor() async throws {
         try XCTSkipUnless(CoreBinary.locate("veil-core") != nil, "veil-core not available")
-        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let readsAfterStart = OSAllocatedUnfairLock(initialState: 0)
+        let started = OSAllocatedUnfairLock(initialState: false)
         let manager = ConnectionManager(nativeCore: .init(
-            start: { _, _ in }, stop: {}, log: {
-                reads.withLock { count in
+            start: { _, _ in started.withLock { $0 = true } },
+            stop: {},
+            log: {
+                guard started.withLock({ $0 }) else { return "" }
+                return readsAfterStart.withLock { count in
                     count += 1
                     return count == 1 ? "before-hide\n" : "before-hide\nafter-show\n"
                 }
@@ -192,7 +205,7 @@ final class ConnectionLifecycleTests: XCTestCase {
         manager.setLogVisible(false)
         // Longer than the two-second poll interval including its tolerance.
         try await Task.sleep(for: .seconds(3))
-        XCTAssertEqual(reads.withLock { $0 }, 1)
+        XCTAssertEqual(readsAfterStart.withLock { $0 }, 1)
         manager.setLogVisible(true)
         let resumed = ContinuousClock.now.advanced(by: .seconds(2))
         while !manager.logs.contains("after-show"), ContinuousClock.now < resumed {
@@ -204,10 +217,12 @@ final class ConnectionLifecycleTests: XCTestCase {
 
     @MainActor
     func testFailedClearSnapshotDiscardsUnreadHistoryAfterRecovery() async throws {
-        let contents = OSAllocatedUnfairLock<String?>(initialState: "seen\n")
+        let contents = OSAllocatedUnfairLock<String?>(initialState: "")
         let recovered = expectation(description: "Helper recovered")
         let manager = ConnectionManager(nativeCore: .init(
-            start: { _, _ in }, stop: {}, log: {
+            start: { _, _ in contents.withLock { $0 = "seen\n" } },
+            stop: {},
+            log: {
                 let text = contents.withLock { $0 }
                 if text == "seen\nunread\n" { recovered.fulfill() }
                 return text

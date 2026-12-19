@@ -118,14 +118,30 @@ enum ProxyProbe {
     struct Measurement: Decodable, Sendable {
         struct Speed: Decodable, Sendable {
             let ping: Double
+            let jitter: Double?
             let download: Double
             let upload: Double
         }
+        struct SpeedServer: Decodable, Sendable {
+            let name: String?
+            let country: String?
+            let sponsor: String?
+            let host: String?
+        }
         let country: String?
+        let phase: String?
+        let value: Double?
+        let fraction: Double?
+        let server: SpeedServer?
         let report: Speed?
     }
 
-    static func diagnose(_ server: ProxyConfig, speed: Bool, tunActive: Bool) async -> Measurement? {
+    static func diagnose(
+        _ server: ProxyConfig,
+        speed: Bool,
+        tunActive: Bool,
+        onUpdate: (@Sendable (Measurement) async -> Void)? = nil
+    ) async -> Measurement? {
         let interface = tunActive ? PhysicalInterface.current()?.name : nil
         guard !tunActive || interface != nil, let binary = CoreBinary.locate("veil-core"),
               let url = URL(string: PingMode.defaultURL),
@@ -135,7 +151,14 @@ enum ProxyProbe {
         else { return nil }
         var result: Measurement?
         await stream(speed ? "speedtest" : "countries", binary: binary, payload: payload) { line in
-            result = try? JSONDecoder().decode(Measurement.self, from: Data(line.utf8))
+            guard let decoded = try? JSONDecoder().decode(Measurement.self, from: Data(line.utf8))
+            else { return }
+            if let onUpdate {
+                await onUpdate(decoded)
+            }
+            if decoded.report != nil || decoded.country != nil {
+                result = decoded
+            }
         }
         return result
     }

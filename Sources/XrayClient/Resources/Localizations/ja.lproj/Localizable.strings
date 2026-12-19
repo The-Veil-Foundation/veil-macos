@@ -555,3 +555,4 @@
 "Stop checking exit countries" = "国の確認を停止";
 "Exit countries" = "出口の国";
 "Checks the real exit country of every server through Veil Core and caches it locally." = "Veil Core 経由で各サーバーの実際の出口の国を確認し、ローカルにキャッシュします。";
+"Finding server…" = "サーバーを検索中…";

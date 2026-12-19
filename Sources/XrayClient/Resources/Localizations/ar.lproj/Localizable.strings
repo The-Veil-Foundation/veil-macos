@@ -555,3 +555,4 @@
 "Stop checking exit countries" = "إيقاف التحقق من بلدان الخروج";
 "Exit countries" = "بلدان الخروج";
 "Checks the real exit country of every server through Veil Core and caches it locally." = "يتحقق من بلد الخروج الفعلي لكل خادم عبر Veil Core ويحفظ النتيجة محليًا.";
+"Finding server…" = "جارٍ البحث عن خادم…";

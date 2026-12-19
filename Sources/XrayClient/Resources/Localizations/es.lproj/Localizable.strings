@@ -555,3 +555,4 @@
 "Stop checking exit countries" = "Detener comprobación de países";
 "Exit countries" = "Países de salida";
 "Checks the real exit country of every server through Veil Core and caches it locally." = "Comprueba el país de salida real de cada servidor mediante Veil Core y lo guarda localmente.";
+"Finding server…" = "Buscando servidor…";
