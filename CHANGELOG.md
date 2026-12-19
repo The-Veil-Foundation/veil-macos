@@ -5,6 +5,13 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.21.2] — 2026-12-19
+
+### Updates
+
+- Fixed update checks failing with HTTP `403` when behind shared VPN exit IPs by caching the latest release payload in the update proxy with stale-if-error fallback and pushing new releases straight from the release workflow.
+- Added privacy-preserving daily, weekly, and monthly active installation counters (`X-Veil-Ping: d,w,m`) sent only to the update proxy, without any IP addresses, device IDs, or cross-request identifiers.
+
 ## [1.21.1] — 2026-12-19
 
 ### Diagnostics

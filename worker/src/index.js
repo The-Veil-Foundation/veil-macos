@@ -11,7 +11,8 @@
  * - No IP addresses (CF-Connecting-IP, X-Forwarded-For, etc.) are read or stored.
  * - No cookies, HWIDs, device tokens, or per-user IDs are accepted or logged.
  * - Only the sanitized triplet (version, os_major, arch) parsed from the
- *   User-Agent header `Veil/<version> (macOS <major>; <arch>)` is counted.
+ *   User-Agent header `Veil/<version> (macOS <major>; <arch>)` and optional
+ *   period flags (`X-Veil-Ping: d,w,m`) are counted.
  */
 
 const UPSTREAM_URL =
@@ -33,14 +34,27 @@ function parseAnonymousClient(userAgent) {
   return { version: match[1], os: match[2], arch: match[3] };
 }
 
-async function recordAnonymousCheck(db, userAgent) {
+function parsePingFlags(headerValue, isKnownClient) {
+  if (!isKnownClient || !headerValue || headerValue.length > 16) {
+    return { dau: 0, wau: 0, mau: 0 };
+  }
+  const tokens = new Set(headerValue.split(",").map((part) => part.trim()));
+  return {
+    dau: tokens.has("d") ? 1 : 0,
+    wau: tokens.has("w") ? 1 : 0,
+    mau: tokens.has("m") ? 1 : 0,
+  };
+}
+
+async function recordAnonymousCheck(db, userAgent, pingHeader) {
   const { version, os, arch } = parseAnonymousClient(userAgent);
+  const { dau, wau, mau } = parsePingFlags(pingHeader, version !== "unknown");
   const day = new Date().toISOString().slice(0, 10);
   await db
     .prepare(
-      "INSERT INTO daily_checks (day, version, os, arch, checks) VALUES (?, ?, ?, ?, 1) ON CONFLICT(day, version, os, arch) DO UPDATE SET checks = checks + 1"
+      "INSERT INTO daily_checks (day, version, os, arch, checks, dau, wau, mau) VALUES (?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(day, version, os, arch) DO UPDATE SET checks = checks + 1, dau = dau + excluded.dau, wau = wau + excluded.wau, mau = mau + excluded.mau"
     )
-    .bind(day, version, os, arch)
+    .bind(day, version, os, arch, dau, wau, mau)
     .run();
 }
 
@@ -249,7 +263,13 @@ export default {
 
     // Increment one anonymous, non-identifying daily counter (day, version, os, arch).
     if (env.DB) {
-      ctx.waitUntil(recordAnonymousCheck(env.DB, request.headers.get("User-Agent")).catch(() => {}));
+      ctx.waitUntil(
+        recordAnonymousCheck(
+          env.DB,
+          request.headers.get("User-Agent"),
+          request.headers.get("X-Veil-Ping")
+        ).catch(() => {})
+      );
     }
 
     return fetchCachedLatest(env, ctx);
