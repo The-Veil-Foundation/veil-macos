@@ -1,6 +1,8 @@
 name = "veil-updates"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
 
 # Attach directly to the custom subdomain on faustyu.xyz.
 routes = [
