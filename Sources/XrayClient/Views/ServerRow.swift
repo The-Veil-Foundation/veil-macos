@@ -13,6 +13,8 @@ struct ServerRow: View {
     var annotation = NodeAnnotation()
     /// Whether the row also shows the tags read out of the node's own name.
     var autoTags = false
+    /// True when this server is currently selected as the chain entry hop.
+    var isChainEntry = false
 
     @State private var isHovered = false
 
@@ -59,6 +61,14 @@ struct ServerRow: View {
                                                    ? Color.accentColor.opacity(0.16)
                                                    : Color.primary.opacity(0.06)))
                 }
+            }
+            if isChainEntry {
+                Text(loc("Entry"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Color.accentColor.opacity(0.15), in: Capsule())
             }
             if server.isBalancer {
                 Text(verbatim: "\((server.alternates?.count ?? 0) + 1)")

@@ -13,6 +13,7 @@ struct ContentView: View {
     @Environment(Loc.self) private var loc
 
     @State private var showAddSheet = false
+    @State private var showRouteSheet = false
     @State private var showLog = false
     @State private var isRefreshing = false
     @State private var searchText = ""
@@ -163,12 +164,20 @@ struct ContentView: View {
         }
         .environment(\.compactLayout, isCompact)
         .sheet(isPresented: $showAddSheet) { AddServerSheet().amoledSurface() }
+        .sheet(isPresented: $showRouteSheet) { RouteChainSheet().amoledSurface() }
         // Measure once on the first appearance, so the list carries latencies
         // without the user having to know a Test Ping button exists.
         .task {
             pinger.mode = store.settings.pingMode
             pinger.probeURL = store.settings.effectivePingURL
+            pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
             pingAllIfUntested()
+        }
+        .onChange(of: store.settings.chainEntryServerID) { _, _ in
+            pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
+        }
+        .onChange(of: store.settings.yggdrasil) { _, _ in
+            pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
         }
         .task { await refreshHelperStaleness() }
         .task(id: "\(shouldMonitorTraffic)-\(connection.controlClient?.port ?? 0)") {
@@ -190,6 +199,7 @@ struct ContentView: View {
             // Its own view, so a change of connection state redraws the header
             // and not the server list beneath it.
             ConnectionHeader()
+            RouteChainCard { showRouteSheet = true }
             staleHelperBanner
             updateBanner
             if mode == .sources && store.settings.showSourcesTab {
@@ -404,6 +414,7 @@ struct ContentView: View {
                 .fill(Color.primary.opacity(0.10))
                 .frame(width: 1, height: 14)
 
+            routeButton
             viewMenu
         }
         .padding(.leading, 11)
@@ -419,6 +430,24 @@ struct ContentView: View {
     }
 
     @State private var isCompact = false
+
+    private var routeButton: some View {
+        let active = store.chainEntryServer != nil || store.settings.yggdrasil.isConfigured
+        return Button {
+            showRouteSheet = true
+        } label: {
+            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                .frame(width: 26, height: 24)
+                .background(active ? Color.accentColor.opacity(0.18) : .clear,
+                            in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(loc("Route & Relay Chain"))
+        .help(loc("Route & Relay Chain"))
+    }
 
     private var visibleCountries: [String] {
         store.settings.showCountryChips && (store.settings.autoTags || !store.exitCountries.isEmpty)
@@ -501,6 +530,14 @@ struct ContentView: View {
                     ForEach(PingMode.allCases) { mode in
                         Text(loc(mode.title)).tag(mode)
                     }
+                }
+            }
+            Section {
+                Button {
+                    showRouteSheet = true
+                } label: {
+                    Label(loc("Route & Relay Chain…"),
+                          systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
             }
         } label: {

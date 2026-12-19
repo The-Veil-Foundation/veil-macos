@@ -28,6 +28,10 @@ final class PingTester {
     var mode: PingMode = .proxyGet
     /// What the proxy modes request.
     var probeURL = URL(string: PingMode.defaultURL)!
+    #if os(macOS)
+    /// Active relay chain entry and/or Yggdrasil overlay used for probes.
+    var dialContext = VeilCoreProfileBuilder.DialContext()
+    #endif
 
     /// Test a batch of servers concurrently (bounded), updating results live.
     /// `tunActive` pins the probes to the physical interface so they measure
@@ -49,14 +53,18 @@ final class PingTester {
             return
         }
         let dns = tunActive ? PhysicalInterface.physicalDNS().resolvers : nil
-        let effectiveTimeout = mode.usesProxy ? max(timeout, 5) : timeout
+        let dial = dialContext
+        let hasYggdrasilTarget = dial.yggdrasil.isConfigured && candidates.contains { $0.node.isYggdrasilAddress }
+        let baseTimeout = mode.usesProxy ? max(timeout, 5) : timeout
+        let effectiveTimeout = hasYggdrasilTarget ? max(baseTimeout, 15) : (dial.chainEntry != nil ? max(baseTimeout, 10) : baseTimeout)
         let request = ProxyProbe.Request(
             mode: mode,
             url: url,
             method: mode.httpMethod,
             timeout: effectiveTimeout,
             interface: physical?.name,
-            dns: dns?.isEmpty == false ? dns : nil
+            dns: dns?.isEmpty == false ? dns : nil,
+            dial: dial
         )
         let taskID = UUID()
         activeTasks[taskID] = Task.detached(priority: .userInitiated) {
@@ -174,11 +182,14 @@ final class PingTester {
         let generation = UUID()
         countryGeneration = generation
         detectingCountries = Set(candidates.map(\.parentID))
+        let dial = dialContext
+        let effectiveTimeout = (dial.yggdrasil.isConfigured || dial.chainEntry != nil) ? max(timeout, 12) : timeout
         countryTask = Task.detached(priority: .userInitiated) {
             await ProxyProbe.detectCountries(
                 candidates,
-                timeout: timeout,
-                tunActive: tunActive
+                timeout: effectiveTimeout,
+                tunActive: tunActive,
+                dial: dial
             ) { found, finished in
                 await MainActor.run {
                     guard self.countryGeneration == generation else { return }

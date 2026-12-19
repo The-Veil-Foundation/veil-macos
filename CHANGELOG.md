@@ -5,6 +5,17 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.23.0] — 2026-12-19
+
+### Features
+
+- Added **Node chain (Relay)** support (`Entry → Exit`) so you can route traffic through an entry server (such as a local relay) before reaching the exit server, with a **Route** card below the connection header, a `Route & Relay Chain` editor sheet (including entry/exit swap), server row **Entry** badges, context menu actions, and a **Node chain** section in **Settings → Tunnel**.
+- Added native **Yggdrasil (`200::/7`)** mesh support backed by Veil Core 0.2.6 (`petrified` Ironwood + `smoltcp` IPv6), with peer URI configuration (`tls://`, `tcp://`, `ws://`, `wss://`, `quic://`), optional dialing of Yggdrasil peers through the selected chain entry server (`Entry → Yggdrasil → 200::/7`), optional private key / link password (redacted from diagnostics), and full ping / exit-country / speedtest support for `200::/7` nodes.
+
+### Core
+
+- Updated to Veil Core 0.2.6 with native Yggdrasil v0.5 outbound support (`dialerProxy` chaining and `UtlsGolang` Ed25519 TLS peer handshakes) and explicit UDP-only exit guards for TUIC and WireGuard in server chains.
+
 ## [1.22.0] — 2026-12-19
 
 ### Features

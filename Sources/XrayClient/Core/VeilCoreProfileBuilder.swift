@@ -17,6 +17,27 @@ struct InboundPorts {
 /// Darwin `libproc` per-process routing.
 enum VeilCoreProfileBuilder {
 
+    static let chainEntryTag = "chain-entry"
+    static let yggdrasilTag = "yggdrasil"
+
+    /// Extra dial hops (relay chain entry and/or native Yggdrasil mesh) applied
+    /// to outbound profiles for both `run` and `ping`.
+    struct DialContext: Equatable, Sendable {
+        var chainEntry: ProxyConfig? = nil
+        var yggdrasil: YggdrasilSettings = YggdrasilSettings()
+
+        var isEmpty: Bool {
+            chainEntry == nil && !yggdrasil.isConfigured
+        }
+    }
+
+    static func dialContext(settings: AppSettings, allServers: [ProxyConfig]) -> DialContext {
+        let entry = settings.chainEntryServerID.flatMap { id in
+            allServers.first { $0.id == id && supports($0) }
+        }
+        return DialContext(chainEntry: entry, yggdrasil: settings.yggdrasil)
+    }
+
     /// Protocols natively supported by `veil-core` (all Veil protocols).
     static func supports(_ server: ProxyConfig) -> Bool {
         guard supportsSingle(server) else { return false }
@@ -33,9 +54,44 @@ enum VeilCoreProfileBuilder {
         }
     }
 
+    private struct DialRequirements {
+        var needsChainEntry = false
+        var needsYggdrasil = false
+        var yggdrasilViaChain = false
+    }
+
     /// Builds a single-node or balancer profile for rv-config.
     static func singleProfileObject(for server: ProxyConfig,
-                                            balancerStrategy: BalancerStrategy = .leastPing) -> [String: Any] {
+                                    balancerStrategy: BalancerStrategy = .leastPing,
+                                    dial: DialContext = DialContext()) -> [String: Any] {
+        var reqs = DialRequirements()
+
+        func resolvedOutbound(for member: ProxyConfig, tag: String) -> [String: Any] {
+            let base = outboundObject(for: member, tag: tag)
+            return applyDialContext(
+                to: member,
+                outbound: base,
+                parentID: server.id,
+                dial: dial,
+                requirements: &reqs
+            )
+        }
+
+        func extraHelperOutbounds() -> [[String: Any]] {
+            var helpers: [[String: Any]] = []
+            if reqs.needsYggdrasil {
+                helpers.append(yggdrasilOutbound(
+                    settings: dial.yggdrasil,
+                    tag: yggdrasilTag,
+                    dialerProxy: reqs.yggdrasilViaChain ? chainEntryTag : nil
+                ))
+            }
+            if reqs.needsChainEntry, let entry = dial.chainEntry {
+                helpers.append(entryOutbound(for: entry, tag: chainEntryTag))
+            }
+            return helpers
+        }
+
         if server.isBalancer, let alts = server.alternates, !alts.isEmpty {
             var own = server
             own.alternates = nil
@@ -43,14 +99,15 @@ enum VeilCoreProfileBuilder {
             if members.count == 1 {
                 var member = members[0]
                 member.alternates = nil
-                return singleProfileObject(for: member, balancerStrategy: balancerStrategy)
+                return singleProfileObject(for: member, balancerStrategy: balancerStrategy, dial: dial)
             }
             if members.count > 1 {
                 let memberOutbounds = members.enumerated().map { idx, member in
-                    outboundObject(for: member, tag: "proxy-\(idx)")
+                    resolvedOutbound(for: member, tag: "proxy-\(idx)")
                 }
                 return [
                     "outbounds": memberOutbounds
+                        + extraHelperOutbounds()
                         + [["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]],
                     "routing": [
                         "balancers": [[
@@ -67,14 +124,95 @@ enum VeilCoreProfileBuilder {
                 ]
             }
         }
+        let primary = resolvedOutbound(for: server, tag: "proxy")
         return [
-            "outbounds": [
-                outboundObject(for: server, tag: "proxy"),
-                ["tag": "direct", "protocol": "freedom"],
-                ["tag": "block", "protocol": "blackhole"]
-            ],
+            "outbounds": [primary]
+                + extraHelperOutbounds()
+                + [["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]],
             "routing": ["rules": []]
         ]
+    }
+
+    private static func entryOutbound(for entry: ProxyConfig, tag: String) -> [String: Any] {
+        var resolved = entry
+        if entry.isBalancer, let alts = entry.alternates, !alts.isEmpty {
+            var own = entry
+            own.alternates = nil
+            if let first = ([own] + alts).first(where: \.hasEndpoint) {
+                resolved = first
+            }
+        }
+        resolved.alternates = nil
+        return outboundObject(for: resolved, tag: tag)
+    }
+
+    private static func applyDialContext(to member: ProxyConfig,
+                                         outbound: [String: Any],
+                                         parentID: UUID,
+                                         dial: DialContext,
+                                         requirements: inout DialRequirements) -> [String: Any] {
+        guard ProxyConfig.protocolSupportsChainExit(member.proto) else {
+            return outbound
+        }
+        if ProxyConfig.isYggdrasilIP(member.address), dial.yggdrasil.isConfigured {
+            requirements.needsYggdrasil = true
+            if dial.yggdrasil.useChainEntry,
+               let entry = dial.chainEntry,
+               entry.id != parentID,
+               entry.id != member.id,
+               dial.yggdrasil.hasStreamPeer {
+                requirements.needsChainEntry = true
+                requirements.yggdrasilViaChain = true
+            }
+            return attachDialerProxy(outbound, tag: yggdrasilTag)
+        }
+        if let entry = dial.chainEntry, entry.id != parentID, entry.id != member.id {
+            requirements.needsChainEntry = true
+            return attachDialerProxy(outbound, tag: chainEntryTag)
+        }
+        return outbound
+    }
+
+    static func attachDialerProxy(_ outbound: [String: Any], tag: String, dialerProxyIP: Bool = true) -> [String: Any] {
+        var out = outbound
+        var stream = (out["streamSettings"] as? [String: Any]) ?? ["network": "tcp"]
+        var sockopt = (stream["sockopt"] as? [String: Any]) ?? [:]
+        sockopt["dialerProxy"] = tag
+        if dialerProxyIP {
+            sockopt["dialerProxyIp"] = true
+        }
+        stream["sockopt"] = sockopt
+        out["streamSettings"] = stream
+        return out
+    }
+
+    static func yggdrasilOutbound(settings: YggdrasilSettings,
+                                  tag: String = yggdrasilTag,
+                                  dialerProxy: String? = nil) -> [String: Any] {
+        var yggSettings: [String: Any] = [
+            "peers": settings.effectivePeers,
+            "mtu": settings.clampedMTU
+        ]
+        let key = settings.privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty {
+            yggSettings["private_key"] = key
+        }
+        if !settings.password.isEmpty {
+            yggSettings["password"] = settings.password
+        }
+        var out: [String: Any] = [
+            "tag": tag,
+            "protocol": "yggdrasil",
+            "settings": yggSettings
+        ]
+        if let dialerProxy, !dialerProxy.isEmpty {
+            out["streamSettings"] = [
+                "sockopt": [
+                    "dialerProxy": dialerProxy
+                ]
+            ]
+        }
+        return out
     }
 
     /// Compile the ordered client rules once. Each switchable profile needs
@@ -83,9 +221,12 @@ enum VeilCoreProfileBuilder {
         var rules: [[String: Any]] = []
         var outbounds: [[String: Any]] = []
         var balancers: [[String: Any]] = []
+        var requirements = DialRequirements()
     }
 
-    private static func routingPlan(_ settings: AppSettings, servers: [ProxyConfig]) -> RoutingPlan {
+    private static func routingPlan(_ settings: AppSettings,
+                                    servers: [ProxyConfig],
+                                    dial: DialContext) -> RoutingPlan {
         let serverByID = Dictionary(servers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let groupByID = Dictionary(settings.serverGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var plan = RoutingPlan()
@@ -95,7 +236,15 @@ enum VeilCoreProfileBuilder {
         func ensureServer(_ server: ProxyConfig) -> String {
             let tag = ProfileTags.server(server.id)
             if addedTags.insert(tag).inserted {
-                plan.outbounds.append(outboundObject(for: server, tag: tag))
+                let base = outboundObject(for: server, tag: tag)
+                let resolved = applyDialContext(
+                    to: server,
+                    outbound: base,
+                    parentID: server.id,
+                    dial: dial,
+                    requirements: &plan.requirements
+                )
+                plan.outbounds.append(resolved)
             }
             return tag
         }
@@ -448,34 +597,38 @@ enum VeilCoreProfileBuilder {
         if !candidates.contains(where: { $0.id == active.id }) {
             candidates.append(active)
         }
-        let plan = routingPlan(settings, servers: candidates)
+        let dial = dialContext(settings: settings, allServers: candidates)
+        let plan = routingPlan(settings, servers: candidates, dial: dial)
         for candidate in candidates {
             let tag = ProfileTags.server(candidate.id)
-            if plan.outbounds.isEmpty {
-                profiles[tag] = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy)
-            } else if candidate.isBalancer {
-                var base = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy)
+            var base = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy, dial: dial)
+            if !plan.outbounds.isEmpty || !plan.balancers.isEmpty {
                 var outbounds = (base["outbounds"] as? [[String: Any]]) ?? []
                 let existingTags = Set(outbounds.compactMap { $0["tag"] as? String })
-                outbounds.append(contentsOf: plan.outbounds.filter {
+                var extra: [[String: Any]] = plan.outbounds.filter {
                     guard let t = $0["tag"] as? String else { return true }
                     return !existingTags.contains(t)
-                })
+                }
+                if plan.requirements.needsYggdrasil && !existingTags.contains(yggdrasilTag) {
+                    extra.append(yggdrasilOutbound(
+                        settings: dial.yggdrasil,
+                        tag: yggdrasilTag,
+                        dialerProxy: plan.requirements.yggdrasilViaChain ? chainEntryTag : nil
+                    ))
+                }
+                if plan.requirements.needsChainEntry, let entry = dial.chainEntry, !existingTags.contains(chainEntryTag) {
+                    extra.append(entryOutbound(for: entry, tag: chainEntryTag))
+                }
+                let insertIndex = max(0, outbounds.count - 2)
+                outbounds.insert(contentsOf: extra, at: insertIndex)
                 base["outbounds"] = outbounds
                 var routing = (base["routing"] as? [String: Any]) ?? [:]
                 var balancers = (routing["balancers"] as? [[String: Any]]) ?? []
                 balancers.append(contentsOf: plan.balancers)
                 routing["balancers"] = balancers
                 base["routing"] = routing
-                profiles[tag] = base
-            } else {
-                let outbounds = [outboundObject(for: candidate, tag: "proxy")] + plan.outbounds
-                    + [["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]]
-                profiles[tag] = [
-                    "outbounds": outbounds,
-                    "routing": ["rules": [], "balancers": plan.balancers]
-                ]
             }
+            profiles[tag] = base
         }
 
         var dnsServers: [String] = []
@@ -585,11 +738,12 @@ enum VeilCoreProfileBuilder {
                                 mode: String = "proxy",
                                 method: String = "HEAD",
                                 interface: String? = nil,
-                                dns: [String]? = nil) throws -> Data {
+                                dns: [String]? = nil,
+                                dial: DialContext = DialContext()) throws -> Data {
         let encodedItems: [[String: Any]] = items.map { item in
             [
                 "id": item.id,
-                "profile": singleProfileObject(for: item.node)
+                "profile": singleProfileObject(for: item.node, dial: dial)
             ]
         }
         let urlString = url.absoluteString
