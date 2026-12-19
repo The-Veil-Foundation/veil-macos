@@ -239,7 +239,17 @@ final class UpdateChecker {
     /// The newest release, or nil when it is not newer than what is running.
     private func fetchLatest() async throws -> Release? {
         let data: Data
-        if let proxied = try? await fetchLatestData(from: Self.proxyLatestURL, timeout: 10) {
+        let pingTracker = UpdatePingTracker(defaults: defaults)
+        let pingPeriods = UpdatePingTracker.periods(for: Date())
+        let pingHeader = pingTracker.pendingHeader(for: pingPeriods)
+        if let proxied = try? await fetchLatestData(
+            from: Self.proxyLatestURL,
+            timeout: 10,
+            pingHeader: pingHeader
+        ) {
+            if pingHeader != nil {
+                pingTracker.markCounted(pingPeriods)
+            }
             data = proxied
         } else {
             data = try await fetchLatestData(from: Self.githubLatestURL, timeout: 20)
@@ -277,10 +287,17 @@ final class UpdateChecker {
                        publishedAt: published)
     }
 
-    private func fetchLatestData(from url: URL, timeout: TimeInterval) async throws -> Data {
+    private func fetchLatestData(
+        from url: URL,
+        timeout: TimeInterval,
+        pingHeader: String? = nil
+    ) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue(Self.updateUserAgent, forHTTPHeaderField: "User-Agent")
+        if let pingHeader {
+            request.setValue(pingHeader, forHTTPHeaderField: UpdatePingTracker.headerName)
+        }
         request.timeoutInterval = timeout
 
         let (data, response) = try await URLSession.shared.data(for: request)
