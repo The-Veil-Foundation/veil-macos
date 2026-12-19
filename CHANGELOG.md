@@ -5,6 +5,10 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Fixes
+
+- Updated to Veil Core 0.2.4, fixing HTTP `GET` latency probes stalling for ~1.5–2.5 s (or timing out) while waiting for EOF on `204 No Content`, `304`, and `Content-Length` responses.
+
 ## [1.21.0] — 2026-12-18
 
 ### Before connecting
