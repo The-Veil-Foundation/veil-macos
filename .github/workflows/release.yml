@@ -143,3 +143,19 @@ jobs:
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
           files: dist/Veil-x86_64.app.zip
+
+      - name: Push latest release to update proxy cache
+        if: ${{ !inputs.draft && !inputs.prerelease }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_PUBLISH_TOKEN: ${{ secrets.UPDATE_PUBLISH_TOKEN }}
+        run: |
+          if [ -z "$UPDATE_PUBLISH_TOKEN" ]; then
+            echo "UPDATE_PUBLISH_TOKEN not set; skipping update proxy cache push."
+            exit 0
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > latest-release.json
+          curl -fsS -X POST "https://veil-updates.faustyu.xyz/publish" \
+            -H "Authorization: Bearer ${UPDATE_PUBLISH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data-binary @latest-release.json

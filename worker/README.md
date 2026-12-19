@@ -22,7 +22,19 @@ CREATE TABLE IF NOT EXISTS daily_checks (
   checks INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, version, os, arch)
 );
+
+CREATE TABLE IF NOT EXISTS release_cache (
+  key TEXT PRIMARY KEY,
+  payload TEXT NOT NULL,
+  etag TEXT,
+  updated_at INTEGER NOT NULL
+);
 ```
+
+## Secrets
+
+- `PUBLISH_SECRET` — bearer token for `POST /publish`, called by `.github/workflows/release.yml` (via the `UPDATE_PUBLISH_TOKEN` repo secret) right after both arm64 and Intel assets are uploaded so the D1 cache updates immediately even if Cloudflare's shared egress IP is rate-limited by GitHub.
+- `GITHUB_TOKEN` (optional) — fine-grained read-only GitHub PAT (`5000 req/hr`) used when revalidating `releases/latest` with `If-None-Match`. Even without it, the Worker serves the D1 cached release on upstream `403`/`5xx` (stale-if-error).
 
 ## Example D1 SQL queries
 

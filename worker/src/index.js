@@ -16,7 +16,10 @@
 
 const UPSTREAM_URL =
   "https://api.github.com/repos/The-Veil-Foundation/veil-macos/releases/latest";
+const CACHE_KEY_NAME = "latest";
 const CACHE_TTL_SECONDS = 300; // 5 minutes
+const STALE_EDGE_TTL_SECONDS = 60; // 1 minute backoff on upstream error
+const MAX_PUBLISH_BODY_BYTES = 512 * 1024;
 const UA_PATTERN = /^Veil\/(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\s+\((macOS\s+\d+);\s+(arm64|x86_64)\)/;
 
 /**
@@ -41,41 +44,188 @@ async function recordAnonymousCheck(db, userAgent) {
     .run();
 }
 
-async function fetchCachedLatest(ctx) {
+async function verifyBearerToken(provided, expected) {
+  const encoder = new TextEncoder();
+  const [providedHash, expectedHash] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+  ]);
+  return crypto.subtle.timingSafeEqual(providedHash, expectedHash);
+}
+
+function validateReleasePayload(body) {
+  try {
+    const parsed = JSON.parse(body);
+    if (
+      parsed &&
+      typeof parsed.tag_name === "string" &&
+      parsed.tag_name.length > 0 &&
+      Array.isArray(parsed.assets)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Fall through to null.
+  }
+  return null;
+}
+
+async function readCachedRelease(db) {
+  try {
+    const row = await db
+      .prepare("SELECT payload, etag, updated_at FROM release_cache WHERE key = ?")
+      .bind(CACHE_KEY_NAME)
+      .first();
+    if (!row || typeof row.payload !== "string") return null;
+    return {
+      payload: row.payload,
+      etag: typeof row.etag === "string" ? row.etag : null,
+      updatedAt: Number(row.updated_at) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedRelease(db, payload, etag, updatedAt) {
+  await db
+    .prepare(
+      "INSERT INTO release_cache (key, payload, etag, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, etag = excluded.etag, updated_at = excluded.updated_at"
+    )
+    .bind(CACHE_KEY_NAME, payload, etag, updatedAt)
+    .run();
+}
+
+async function touchCachedRelease(db, updatedAt) {
+  await db
+    .prepare("UPDATE release_cache SET updated_at = ? WHERE key = ?")
+    .bind(updatedAt, CACHE_KEY_NAME)
+    .run();
+}
+
+function jsonReleaseResponse(body, maxAgeSeconds, cacheState) {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": `public, max-age=${maxAgeSeconds}`,
+      "X-Cache": cacheState,
+    },
+  });
+}
+
+async function fetchCachedLatest(env, ctx) {
   const cache = caches.default;
   const cacheKey = new Request(UPSTREAM_URL, { method: "GET" });
 
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
 
-  const upstream = await fetch(UPSTREAM_URL, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "veil-updates-worker/1.0 (+https://github.com/The-Veil-Foundation/veil-macos)",
-    },
-  });
+  const now = Math.floor(Date.now() / 1000);
+  const stored = env.DB ? await readCachedRelease(env.DB) : null;
 
-  if (!upstream.ok) {
-    return new Response(
-      JSON.stringify({ error: `Upstream GitHub API answered ${upstream.status}` }),
-      {
-        status: 502,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-      }
-    );
+  if (stored && now - stored.updatedAt < CACHE_TTL_SECONDS) {
+    const response = jsonReleaseResponse(stored.payload, CACHE_TTL_SECONDS, "D1-FRESH");
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    return response;
   }
 
-  const body = await upstream.text();
-  const response = new Response(body, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": `public, max-age=${CACHE_TTL_SECONDS}`,
-    },
-  });
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "veil-updates-worker/1.0 (+https://github.com/The-Veil-Foundation/veil-macos)",
+  };
+  if (env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  }
+  if (stored?.etag) {
+    headers["If-None-Match"] = stored.etag;
+  }
 
-  ctx.waitUntil(cache.put(cacheKey, response.clone()));
-  return response;
+  let upstream = null;
+  try {
+    upstream = await fetch(UPSTREAM_URL, { headers });
+  } catch {
+    upstream = null;
+  }
+
+  if (upstream && upstream.status === 304 && stored) {
+    if (env.DB) {
+      ctx.waitUntil(touchCachedRelease(env.DB, now).catch(() => {}));
+    }
+    const response = jsonReleaseResponse(stored.payload, CACHE_TTL_SECONDS, "REVALIDATED");
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    return response;
+  }
+
+  if (upstream && upstream.ok) {
+    const body = await upstream.text();
+    if (validateReleasePayload(body)) {
+      const etag = upstream.headers.get("ETag");
+      if (env.DB) {
+        ctx.waitUntil(writeCachedRelease(env.DB, body, etag, now).catch(() => {}));
+      }
+      const response = jsonReleaseResponse(body, CACHE_TTL_SECONDS, "UPSTREAM");
+      ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      return response;
+    }
+  }
+
+  if (stored) {
+    const response = jsonReleaseResponse(stored.payload, STALE_EDGE_TTL_SECONDS, "STALE");
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    return response;
+  }
+
+  const statusText = upstream ? `${upstream.status}` : "unreachable";
+  return new Response(
+    JSON.stringify({ error: `Upstream GitHub API answered ${statusText}` }),
+    {
+      status: 502,
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+    }
+  );
+}
+
+async function handlePublish(request, env) {
+  if (!env.PUBLISH_SECRET || !env.DB) {
+    return Response.json({ error: "Publish endpoint not configured" }, { status: 503 });
+  }
+
+  const auth = request.headers.get("Authorization") || "";
+  if (!auth.startsWith("Bearer ")) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const token = auth.slice("Bearer ".length);
+  const valid = await verifyBearerToken(token, env.PUBLISH_SECRET);
+  if (!valid) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (contentLength > MAX_PUBLISH_BODY_BYTES) {
+    return Response.json({ error: "Payload too large" }, { status: 413 });
+  }
+
+  const body = await request.text();
+  if (body.length > MAX_PUBLISH_BODY_BYTES) {
+    return Response.json({ error: "Payload too large" }, { status: 413 });
+  }
+
+  const parsed = validateReleasePayload(body);
+  if (!parsed) {
+    return Response.json({ error: "Invalid release payload" }, { status: 400 });
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const etag = request.headers.get("X-Release-ETag") || null;
+  await writeCachedRelease(env.DB, body, etag, now);
+  await caches.default.delete(new Request(UPSTREAM_URL, { method: "GET" }));
+
+  return Response.json({
+    ok: true,
+    tag_name: parsed.tag_name,
+    assets: parsed.assets.length,
+  });
 }
 
 export default {
@@ -89,6 +239,10 @@ export default {
       });
     }
 
+    if (request.method === "POST" && url.pathname === "/publish") {
+      return handlePublish(request, env);
+    }
+
     if (request.method !== "GET" || (url.pathname !== "/" && url.pathname !== "/latest")) {
       return new Response("Not Found\n", { status: 404 });
     }
@@ -98,6 +252,6 @@ export default {
       ctx.waitUntil(recordAnonymousCheck(env.DB, request.headers.get("User-Agent")).catch(() => {}));
     }
 
-    return fetchCachedLatest(ctx);
+    return fetchCachedLatest(env, ctx);
   },
 };
