@@ -550,3 +550,9 @@
 "Your previous proxy settings were restored." = "已恢复先前的代理设置。";
 "Previous connection failed." = "上次连接失败。";
 "Retry" = "重试";
+"Check exit countries" = "检查出口国家或地区";
+"Checking exit countries…" = "正在检查出口国家或地区…";
+"Stop checking exit countries" = "停止检查出口国家或地区";
+"Exit countries" = "出口国家或地区";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "通过 Veil Core 检测每个服务器的实际出口国家或地区并缓存在本地。";
+"Finding server…" = "正在查找服务器…";

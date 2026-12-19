@@ -118,14 +118,30 @@ enum ProxyProbe {
     struct Measurement: Decodable, Sendable {
         struct Speed: Decodable, Sendable {
             let ping: Double
+            let jitter: Double?
             let download: Double
             let upload: Double
         }
+        struct SpeedServer: Decodable, Sendable {
+            let name: String?
+            let country: String?
+            let sponsor: String?
+            let host: String?
+        }
         let country: String?
+        let phase: String?
+        let value: Double?
+        let fraction: Double?
+        let server: SpeedServer?
         let report: Speed?
     }
 
-    static func diagnose(_ server: ProxyConfig, speed: Bool, tunActive: Bool) async -> Measurement? {
+    static func diagnose(
+        _ server: ProxyConfig,
+        speed: Bool,
+        tunActive: Bool,
+        onUpdate: (@Sendable (Measurement) async -> Void)? = nil
+    ) async -> Measurement? {
         let interface = tunActive ? PhysicalInterface.current()?.name : nil
         guard !tunActive || interface != nil, let binary = CoreBinary.locate("veil-core"),
               let url = URL(string: PingMode.defaultURL),
@@ -135,9 +151,69 @@ enum ProxyProbe {
         else { return nil }
         var result: Measurement?
         await stream(speed ? "speedtest" : "countries", binary: binary, payload: payload) { line in
-            result = try? JSONDecoder().decode(Measurement.self, from: Data(line.utf8))
+            guard let decoded = try? JSONDecoder().decode(Measurement.self, from: Data(line.utf8))
+            else { return }
+            if let onUpdate {
+                await onUpdate(decoded)
+            }
+            if decoded.report != nil || decoded.country != nil {
+                result = decoded
+            }
         }
         return result
+    }
+
+    /// Detects exit countries for a batch of servers via `veil-core countries -c`.
+    /// Runs in bounded chunks so large lists stream updates into the UI and onto
+    /// disk progressively and respond quickly to cancellation.
+    static func detectCountries(
+        _ items: [(parentID: UUID, node: ProxyConfig)],
+        timeout: TimeInterval = 8,
+        concurrency: Int = 8,
+        chunkSize: Int = 16,
+        tunActive: Bool,
+        report: @escaping @Sendable ([UUID: String], Set<UUID>) async -> Void
+    ) async {
+        guard !items.isEmpty, !Task.isCancelled else { return }
+        let interface = tunActive ? PhysicalInterface.current()?.name : nil
+        guard !tunActive || interface != nil,
+              let binary = CoreBinary.locate("veil-core"),
+              let url = URL(string: PingMode.defaultURL) else { return }
+        let dns = tunActive ? PhysicalInterface.physicalDNS().resolvers : nil
+        let effectiveDNS = dns?.isEmpty == false ? dns : nil
+        let step = max(1, chunkSize)
+
+        var start = 0
+        while start < items.count {
+            guard !Task.isCancelled else { return }
+            let end = min(start + step, items.count)
+            let chunk = Array(items[start..<end])
+            start = end
+
+            let keyed = chunk.enumerated().map { (id: String($0.offset), node: $0.element.node) }
+            guard let payload = try? VeilCoreProfileBuilder.pingRequestData(
+                items: keyed,
+                url: url,
+                timeout: timeout,
+                concurrency: min(concurrency, chunk.count),
+                interface: interface,
+                dns: effectiveDNS
+            ) else { continue }
+
+            var found: [UUID: String] = [:]
+            await stream("countries", binary: binary, payload: payload) { line in
+                guard let lineData = line.data(using: .utf8),
+                      let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+                      let idStr = obj["id"] as? String,
+                      let idx = Int(idStr),
+                      chunk.indices.contains(idx),
+                      let raw = obj["country"] as? String,
+                      let code = NodeFacets.normalizedCountryCode(raw) else { return }
+                found[chunk[idx].parentID] = code
+            }
+            guard !Task.isCancelled else { return }
+            await report(found, Set(chunk.map(\.parentID)))
+        }
     }
 
     private static func stream(_ command: String, binary: URL, payload: Data,

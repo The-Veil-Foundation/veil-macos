@@ -7,7 +7,7 @@ import Observation
 @Observable
 final class ServerStore {
     private(set) var subscriptions: [Subscription] = [] {
-        didSet { cachedFilters = nil; exitCountries.removeAll() }
+        didSet { cachedFilters = nil }
     }
     var settings = AppSettings() {
         didSet {
@@ -279,10 +279,19 @@ final class ServerStore {
     /// lives. The id is kept by `NodeRepresentation.parse`, so the groups,
     /// rules and annotations naming it still resolve.
     func replaceServer(_ server: ProxyConfig) {
+        var endpointChanged = false
         for i in subscriptions.indices {
             guard let j = subscriptions[i].servers.firstIndex(where: { $0.id == server.id })
             else { continue }
+            let previous = subscriptions[i].servers[j]
+            if previous.address != server.address || previous.port != server.port {
+                endpointChanged = true
+            }
             subscriptions[i].servers[j] = server
+        }
+        if endpointChanged, var annotation = settings.nodeAnnotations[server.id], annotation.exitCountry != nil {
+            annotation.exitCountry = nil
+            settings.nodeAnnotations[server.id] = annotation.isEmpty ? nil : annotation
         }
         save()
     }
@@ -457,14 +466,45 @@ final class ServerStore {
         annotate(serverID) { $0.tags = cleaned }
     }
 
-    /// Choices shared by the chip bar and the filter menu across selections.
-    private(set) var exitCountries: [UUID: String] = [:]
+    /// Measured exit countries persisted on active servers' annotations.
+    var exitCountries: [UUID: String] {
+        var result: [UUID: String] = [:]
+        for source in subscriptions {
+            for server in source.servers {
+                if let raw = settings.nodeAnnotations[server.id]?.exitCountry,
+                   let code = NodeFacets.normalizedCountryCode(raw) {
+                    result[server.id] = code
+                }
+            }
+        }
+        return result
+    }
 
     func recordExitCountry(_ country: String, for server: ProxyConfig) {
-        guard allServers.contains(where: { $0.id == server.id && $0.address == server.address && $0.port == server.port })
+        guard let code = NodeFacets.normalizedCountryCode(country),
+              allServers.contains(where: { $0.id == server.id && $0.address == server.address && $0.port == server.port })
         else { return }
-        exitCountries[server.id] = country
-        cachedFilters = nil
+        annotate(server.id) { $0.exitCountry = code }
+    }
+
+    /// Persists a batch of measured exit countries for servers still in the store.
+    func recordExitCountries(_ detected: [UUID: String]) {
+        guard !detected.isEmpty else { return }
+        let activeIDs = Set(allServers.map(\.id))
+        var changed = false
+        for (id, raw) in detected where activeIDs.contains(id) {
+            guard let code = NodeFacets.normalizedCountryCode(raw) else { continue }
+            var annotation = settings.nodeAnnotations[id] ?? NodeAnnotation()
+            if annotation.exitCountry != code {
+                annotation.exitCountry = code
+                settings.nodeAnnotations[id] = annotation
+                changed = true
+            }
+        }
+        if changed {
+            cachedFilters = nil
+            save()
+        }
     }
 
     private struct FilterOptions {
@@ -472,22 +512,25 @@ final class ServerStore {
         let countries: [String]
     }
 
-    var allTags: [String] { filterOptions(subscriptions, settings, exitCountries).tags }
-    var filterCountries: [String] { filterOptions(subscriptions, settings, exitCountries).countries }
+    var allTags: [String] { filterOptions(subscriptions, settings).tags }
+    var filterCountries: [String] { filterOptions(subscriptions, settings).countries }
 
     /// Pass both observable inputs so SwiftUI tracks their changes even on a cache hit.
-    private func filterOptions(_ sources: [Subscription], _ settings: AppSettings, _ measured: [UUID: String]) -> FilterOptions {
+    private func filterOptions(_ sources: [Subscription], _ settings: AppSettings) -> FilterOptions {
         if let cachedFilters { return cachedFilters }
         var tags = Set(settings.nodeAnnotations.values.flatMap(\.tags))
-        var countries = Set(measured.values)
-        if settings.autoTags {
-            for source in sources {
-                for server in source.servers {
-                    let annotation = settings.nodeAnnotations[server.id] ?? NodeAnnotation()
+        var countries = Set<String>()
+        for source in sources {
+            for server in source.servers {
+                let annotation = settings.nodeAnnotations[server.id] ?? NodeAnnotation()
+                if settings.autoTags {
                     tags.formUnion(AutoTags.all(for: server, annotation: annotation, derived: true))
-                    if let code = measured[server.id] ?? NodeFacets.country(in: server.name, proto: server.proto) {
-                        countries.insert(code)
-                    }
+                }
+                if let raw = annotation.exitCountry, let code = NodeFacets.normalizedCountryCode(raw) {
+                    countries.insert(code)
+                } else if settings.autoTags,
+                          let code = NodeFacets.country(in: server.name, proto: server.proto) {
+                    countries.insert(code)
                 }
             }
         }

@@ -467,17 +467,23 @@ final class ConnectionManager {
         let generation = logClearGeneration
         registerTransport(mode: .tun)
         Self.enqueueTransport {
+            let beforeStart = reusing ? nil : core.snapshot(false)?.cursor
             do {
                 try core.start(data, reusing)
-                return (Result<Void, Error>.success(()), Optional<CoreLogSnapshot>.none)
+                return (Result<Void, Error>.success(()), beforeStart, Optional<CoreLogSnapshot>.none)
             } catch {
-                return (.failure(error), core.snapshot(true))
+                return (.failure(error), beforeStart, core.snapshot(true))
             }
         } completion: { [weak self] outcome in
             guard let self, self.isConnecting(attempt) else { return }
-            let (result, tail) = outcome
+            let (result, beforeStart, tail) = outcome
             switch result {
             case .success:
+                if let beforeStart, self.logClearGeneration == generation, !self.needsLogBaseline {
+                    // Skip stale lines left in the persistent helper log from earlier
+                    // sessions so a fresh TUN connection only shows its own core output.
+                    self.logCursor = beforeStart
+                }
                 self.finishConnect(serverID: serverID, mode: .tun)
                 self.logEvent(.info, component: .helper, "tunnel up (veil-core owns the interface)",
                               attempt: attempt)
@@ -487,6 +493,9 @@ final class ConnectionManager {
                     // An error may itself contain lines from before Clear.
                     self.fail("The routing core failed to start.", stage: "tun")
                     return
+                }
+                if let beforeStart, self.logCursor == nil, !self.needsLogBaseline {
+                    self.logCursor = beforeStart
                 }
                 if let tail { self.emitCoreLog(tail) }
                 self.fail(error.localizedDescription, stage: "tun")

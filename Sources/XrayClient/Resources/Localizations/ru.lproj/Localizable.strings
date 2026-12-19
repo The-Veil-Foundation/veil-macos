@@ -550,3 +550,9 @@
 "Your previous proxy settings were restored." = "Прежние настройки прокси восстановлены.";
 "Previous connection failed." = "Прошлое подключение завершилось с ошибкой.";
 "Retry" = "Повторить";
+"Check exit countries" = "Проверить страны выхода";
+"Checking exit countries…" = "Проверка стран выхода…";
+"Stop checking exit countries" = "Остановить проверку стран";
+"Exit countries" = "Страны выхода";
+"Checks the real exit country of every server through Veil Core and caches it locally." = "Определяет реальную страну выхода каждого сервера через Veil Core и сохраняет результат локально.";
+"Finding server…" = "Поиск сервера…";

@@ -152,6 +152,7 @@ struct SourcesView: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
+            .background(HorizontalWheelScroll())
         }
     }
 

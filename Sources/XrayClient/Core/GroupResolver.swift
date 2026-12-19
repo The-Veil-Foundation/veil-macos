@@ -80,7 +80,8 @@ enum GroupResolver {
 
         if !query.countries.isEmpty {
             let name = annotation.nameOverride ?? candidate.server.name
-            guard let code = NodeFacets.country(in: name, proto: candidate.server.proto),
+            guard let code = annotation.exitCountry.flatMap(NodeFacets.normalizedCountryCode)
+                    ?? NodeFacets.country(in: name, proto: candidate.server.proto),
                   query.countries.contains(where: { $0.caseInsensitiveCompare(code) == .orderedSame })
             else { return false }
         }

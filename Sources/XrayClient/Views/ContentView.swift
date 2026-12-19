@@ -387,6 +387,19 @@ struct ContentView: View {
                 .accessibilityLabel(loc("Clear"))
             }
 
+            if pinger.isDetectingCountries {
+                Button {
+                    pinger.cancelCountryDetection()
+                } label: {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .frame(width: 22, height: 24)
+                }
+                .buttonStyle(.plain)
+                .help(loc("Checking exit countries…"))
+                .accessibilityLabel(loc("Stop checking exit countries"))
+            }
+
             Rectangle()
                 .fill(Color.primary.opacity(0.10))
                 .frame(width: 1, height: 14)
@@ -408,7 +421,8 @@ struct ContentView: View {
     @State private var isCompact = false
 
     private var visibleCountries: [String] {
-        store.settings.autoTags && store.settings.showCountryChips ? store.filterCountries : []
+        store.settings.showCountryChips && (store.settings.autoTags || !store.exitCountries.isEmpty)
+            ? store.filterCountries : []
     }
 
     /// Sorting, grouping, filters and the ping mode, in one menu.
@@ -463,6 +477,22 @@ struct ContentView: View {
                         aliveOnly = false
                         selectedTags = []
                         selectedCountries = []
+                    }
+                }
+                if !store.allServers.isEmpty {
+                    Button {
+                        if pinger.isDetectingCountries {
+                            pinger.cancelCountryDetection()
+                        } else {
+                            pinger.detectCountries(store.allServers, tunActive: tunActive) { detected in
+                                store.recordExitCountries(detected)
+                            }
+                        }
+                    } label: {
+                        Label(pinger.isDetectingCountries
+                              ? loc("Stop checking exit countries")
+                              : loc("Check exit countries"),
+                              systemImage: "globe")
                     }
                 }
             }
@@ -549,6 +579,7 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 1)
+                    .background(HorizontalWheelScroll())
                 }
                 .mask {
                     HStack(spacing: 0) {
@@ -564,7 +595,10 @@ struct ContentView: View {
         }
         // A filter whose chips are gone would narrow the list invisibly.
         .onChange(of: store.settings.autoTags) { _, on in
-            if !on { selectedCountries = []; selectedTags = [] }
+            if !on {
+                selectedTags = []
+                if store.exitCountries.isEmpty { selectedCountries = [] }
+            }
         }
         .onChange(of: store.settings.showCountryChips) { _, on in
             if !on { selectedCountries = [] }
