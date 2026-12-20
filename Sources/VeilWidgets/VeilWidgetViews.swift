@@ -24,15 +24,38 @@ struct VeilWidgetEntryView: View {
             }
         }
         .containerBackground(for: .widget) {
-            WidgetSurfaceBackground(snapshot: entry.snapshot)
+            WidgetSurfaceBackground()
         }
     }
 }
 
-// MARK: - Ambient Background
+// MARK: - Palette
+
+private enum WidgetPalette {
+    static func emerald(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.29, green: 0.87, blue: 0.50) // #4ADE80
+            : Color(red: 0.09, green: 0.64, blue: 0.29) // #16A34A
+    }
+
+    static func dot(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.20, green: 0.78, blue: 0.35) // #34C759
+            : Color(red: 0.09, green: 0.64, blue: 0.29)
+    }
+
+    static func pingAccent(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.29, green: 0.87, blue: 0.50)
+            : Color(red: 0.08, green: 0.50, blue: 0.24)
+    }
+
+    static let hairlineOpacity: Double = 0.14
+}
+
+// MARK: - Calm Frosted Surface
 
 private struct WidgetSurfaceBackground: View {
-    let snapshot: WidgetSnapshot
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -40,35 +63,16 @@ private struct WidgetSurfaceBackground: View {
         if renderingMode != .fullColor {
             Color.clear
         } else {
-            ZStack {
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Color(red: 0.08, green: 0.09, blue: 0.11),
-                           Color(red: 0.05, green: 0.06, blue: 0.08)]
-                        : [Color(red: 0.98, green: 0.985, blue: 0.995),
-                           Color(red: 0.93, green: 0.945, blue: 0.97)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                // Subtle state aura in the top-left behind the Veil emblem.
-                RadialGradient(
-                    colors: [
-                        auraColor.opacity(colorScheme == .dark ? 0.28 : 0.18),
-                        auraColor.opacity(0)
-                    ],
-                    center: .topLeading,
-                    startRadius: 4,
-                    endRadius: 150
-                )
-            }
+            LinearGradient(
+                colors: colorScheme == .dark
+                    ? [Color(red: 0.17, green: 0.18, blue: 0.20),
+                       Color(red: 0.11, green: 0.11, blue: 0.13)]
+                    : [Color(red: 0.99, green: 0.99, blue: 1.0),
+                       Color(red: 0.95, green: 0.96, blue: 0.975)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
         }
-    }
-
-    private var auraColor: Color {
-        if snapshot.isConnected { return Color(red: 0.14, green: 0.78, blue: 0.56) }
-        if snapshot.isConnecting { return .orange }
-        return Color.accentColor.opacity(0.6)
     }
 }
 
@@ -79,63 +83,25 @@ private struct VeilSmallWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Top bar: emblem + mode pill.
-            HStack(alignment: .center, spacing: 6) {
-                StatusEmblem(snapshot: snapshot, size: 30)
-                Spacer(minLength: 4)
-                ModeBadge(label: snapshot.modeLabel, isConnected: snapshot.isConnected)
+            HStack(alignment: .center) {
+                VeilLogoMark(snapshot: snapshot, size: 26)
+                Spacer(minLength: 8)
+                PowerCircleButton(snapshot: snapshot, size: 30)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 10)
 
-            // Status & active server.
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(statusColor(snapshot))
-                        .frame(width: 6, height: 6)
-                        .widgetAccentable()
-                    Text(statusTitle(snapshot))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(statusColor(snapshot))
-                        .lineLimit(1)
-                }
+                StatusLine(snapshot: snapshot, includeModeWhenConnected: true)
 
-                HStack(spacing: 4) {
-                    if !snapshot.activeServerFlag.isEmpty {
-                        Text(snapshot.activeServerFlag)
-                            .font(.subheadline)
-                    }
-                    Text(snapshot.activeServerName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                }
+                ServerTitle(flag: snapshot.activeServerFlag,
+                            name: snapshot.activeServerName,
+                            size: 15)
 
-                // Live uptime timer when connected, or ping / server count.
-                HStack(spacing: 6) {
-                    if snapshot.isConnected, let since = snapshot.connectedSince {
-                        Text(since, style: .timer)
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    } else if snapshot.totalServers > 0 {
-                        Text("\(snapshot.totalServers) servers")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let ping = snapshot.activePingMs {
-                        PingBadge(ms: ping)
-                    }
-                }
-                .lineLimit(1)
+                MetaLine(snapshot: snapshot, showTimerAndPing: true)
             }
-
-            Spacer(minLength: 8)
-
-            // Interactive Connect / Disconnect pill.
-            ConnectActionButton(snapshot: snapshot, compact: true)
         }
-        .padding(2)
+        .padding(1)
     }
 }
 
@@ -145,99 +111,67 @@ private struct VeilMediumWidgetView: View {
     let snapshot: WidgetSnapshot
 
     var body: some View {
-        HStack(spacing: 12) {
-            // Left pane: status, active server, interactive toggle.
+        HStack(spacing: 14) {
+            // Left summary & monochrome action pill.
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    StatusEmblem(snapshot: snapshot, size: 30)
+                HStack(spacing: 8) {
+                    VeilLogoMark(snapshot: snapshot, size: 24)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Veil")
-                            .font(.caption.weight(.bold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
-                        Text(statusTitle(snapshot))
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(statusColor(snapshot))
-                            .widgetAccentable()
+                        CompactStatusSubtitle(snapshot: snapshot)
                     }
-                    Spacer(minLength: 4)
-                    ModeBadge(label: snapshot.modeLabel, isConnected: snapshot.isConnected)
                 }
 
                 Spacer(minLength: 6)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        if !snapshot.activeServerFlag.isEmpty {
-                            Text(snapshot.activeServerFlag)
-                                .font(.callout)
-                        }
-                        Text(snapshot.activeServerName)
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                    }
-                    HStack(spacing: 6) {
-                        if snapshot.isConnected, let since = snapshot.connectedSince {
-                            Label {
-                                Text(since, style: .timer)
-                                    .monospacedDigit()
-                            } icon: {
-                                Image(systemName: "clock")
-                            }
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        } else if snapshot.totalServers > 0 {
-                            Text("\(snapshot.totalServers) servers")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let ping = snapshot.activePingMs {
-                            PingBadge(ms: ping)
-                        }
-                    }
-                    .lineLimit(1)
+                    ServerTitle(flag: snapshot.activeServerFlag,
+                                name: snapshot.activeServerName,
+                                size: 15)
+                    ActiveDetailSubtitle(snapshot: snapshot)
                 }
 
                 Spacer(minLength: 8)
 
-                ConnectActionButton(snapshot: snapshot, compact: true)
+                MonochromeActionButton(snapshot: snapshot, fullWidth: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Hairline separator.
+            // Quiet hairline divider.
             Rectangle()
-                .fill(Color.primary.opacity(0.09))
-                .frame(width: 0.75)
-                .padding(.vertical, 4)
+                .fill(Color.primary.opacity(WidgetPalette.hairlineOpacity))
+                .frame(width: 0.5)
+                .padding(.vertical, 2)
 
-            // Right pane: quick server switcher (top 3).
-            VStack(alignment: .leading, spacing: 5) {
-                Text("QUICK SWITCH")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(.secondary)
-
+            // Right borderless server list (up to 3).
+            Group {
                 if snapshot.servers.isEmpty {
-                    Spacer()
                     Text("Add a server in Veil")
-                        .font(.caption)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                    Spacer()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 } else {
-                    VStack(spacing: 5) {
-                        ForEach(snapshot.servers.prefix(3)) { server in
-                            ServerRowButton(server: server,
-                                            isLiveConnected: snapshot.isConnected && server.isSelected,
-                                            showProtocol: false)
+                    let items = Array(snapshot.servers.prefix(3))
+                    VStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, server in
+                            ServerRow(server: server,
+                                      isLiveConnected: snapshot.isConnected && server.isSelected,
+                                      showProtocol: false,
+                                      showUnit: false,
+                                      verticalPadding: 8)
+                            if index < items.count - 1 {
+                                HairlineDivider()
+                            }
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: 152)
         }
-        .padding(2)
+        .padding(1)
     }
 }
 
@@ -247,71 +181,28 @@ private struct VeilLargeWidgetView: View {
     let snapshot: WidgetSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header card: status + active server + toggle button.
-            HStack(spacing: 10) {
-                StatusEmblem(snapshot: snapshot, size: 38)
+        VStack(alignment: .leading, spacing: 0) {
+            // Header separated by a single hairline rule.
+            HStack(alignment: .center, spacing: 10) {
+                VeilLogoMark(snapshot: snapshot, size: 32)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(statusTitle(snapshot))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(statusColor(snapshot))
-                            .widgetAccentable()
-                        ModeBadge(label: snapshot.modeLabel, isConnected: snapshot.isConnected)
-                    }
-                    HStack(spacing: 5) {
-                        if !snapshot.activeServerFlag.isEmpty {
-                            Text(snapshot.activeServerFlag)
-                                .font(.callout)
-                        }
-                        Text(snapshot.activeServerName)
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if let ping = snapshot.activePingMs {
-                            PingBadge(ms: ping)
-                        }
-                    }
-                    if snapshot.isConnected, let since = snapshot.connectedSince {
-                        Text(since, style: .timer)
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                    ServerTitle(flag: snapshot.activeServerFlag,
+                                name: snapshot.activeServerName,
+                                size: 15.5)
+                    LargeHeaderSubtitle(snapshot: snapshot)
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 8)
 
-                ConnectActionButton(snapshot: snapshot, compact: false)
+                MonochromeActionButton(snapshot: snapshot, fullWidth: false)
                     .fixedSize()
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.primary.opacity(0.055))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
+            .padding(.bottom, 12)
 
-            // Quick switch list (up to 6 servers).
-            HStack {
-                Text("SERVERS")
-                    .font(.system(size: 10, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if snapshot.totalServers > 0 {
-                    Text("\(snapshot.totalServers) total")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.horizontal, 2)
+            HairlineDivider()
 
             if snapshot.servers.isEmpty {
-                Spacer()
                 VStack(spacing: 6) {
                     Image(systemName: "globe")
                         .font(.title2)
@@ -320,109 +211,361 @@ private struct VeilLargeWidgetView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity)
-                Spacer()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 5) {
-                    ForEach(snapshot.servers.prefix(6)) { server in
-                        ServerRowButton(server: server,
-                                        isLiveConnected: snapshot.isConnected && server.isSelected,
-                                        showProtocol: true)
+                let items = Array(snapshot.servers.prefix(6))
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, server in
+                        ServerRow(server: server,
+                                  isLiveConnected: snapshot.isConnected && server.isSelected,
+                                  showProtocol: true,
+                                  showUnit: true,
+                                  verticalPadding: 9)
+                        if index < items.count - 1 {
+                            HairlineDivider()
+                        }
                     }
                 }
-                Spacer(minLength: 0)
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .padding(2)
     }
 }
 
-// MARK: - Reusable Components
+// MARK: - Veil Split-Shield Mark
 
-private struct StatusEmblem: View {
+/// Geometric vector reproduction of Veil's split-shield logo.
+private struct VeilShieldLeft: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 100
+        let sy = rect.height / 100
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
+        var path = Path()
+        path.move(to: p(53.5, 11.5))
+        path.addLine(to: p(18.5, 23.5))
+        path.addCurve(to: p(45.5, 87.5), control1: p(18.5, 51.5), control2: p(26, 73))
+        path.addLine(to: p(51, 77.5))
+        path.addCurve(to: p(31, 31.5), control1: p(36.5, 66.5), control2: p(31, 49.5))
+        path.addLine(to: p(50, 24.8))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct VeilShieldRight: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 100
+        let sy = rect.height / 100
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
+        var path = Path()
+        path.move(to: p(59.5, 15))
+        path.addLine(to: p(82, 23.5))
+        path.addCurve(to: p(51.5, 90), control1: p(82, 52), control2: p(74.5, 74.5))
+        path.addLine(to: p(46.5, 80))
+        path.addCurve(to: p(69.5, 32.5), control1: p(64, 68.2), control2: p(69.5, 50.5))
+        path.addLine(to: p(56, 27.5))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct VeilLogoMark: View {
     let snapshot: WidgetSnapshot
     let size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(statusColor(snapshot).opacity(snapshot.isConnected ? 0.20 : 0.12))
-            Circle()
-                .strokeBorder(statusColor(snapshot).opacity(snapshot.isConnected ? 0.45 : 0.22),
-                              lineWidth: 0.75)
-            Image(systemName: snapshot.isConnected ? "shield.lefthalf.filled.badge.checkmark"
-                  : (snapshot.isConnecting ? "bolt.shield.fill" : "shield.fill"))
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(statusColor(snapshot))
-                .widgetAccentable()
+            VeilShieldLeft()
+                .fill(fillColor)
+            VeilShieldRight()
+                .fill(fillColor)
         }
         .frame(width: size, height: size)
+        .widgetAccentable()
+    }
+
+    private var fillColor: Color {
+        if renderingMode != .fullColor { return .primary }
+        if snapshot.isConnected { return WidgetPalette.emerald(for: colorScheme) }
+        if snapshot.isConnecting { return .orange }
+        return Color.primary.opacity(0.85)
     }
 }
 
-private struct ModeBadge: View {
-    let label: String
-    let isConnected: Bool
+// MARK: - Components
 
+private struct HairlineDivider: View {
     var body: some View {
-        Text(label)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(isConnected ? .primary : .secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(Color.primary.opacity(0.08))
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-            )
+        Rectangle()
+            .fill(Color.primary.opacity(WidgetPalette.hairlineOpacity))
+            .frame(height: 0.5)
     }
 }
 
-private struct PingBadge: View {
-    let ms: Int
-
-    var body: some View {
-        Text("\(ms) ms")
-            .font(.system(size: 10, weight: .medium).monospacedDigit())
-            .foregroundStyle(pingColor)
-    }
-
-    private var pingColor: Color {
-        if ms < 90 { return Color(red: 0.18, green: 0.78, blue: 0.52) }
-        if ms < 180 { return .orange }
-        return .red
-    }
-}
-
-private struct ConnectActionButton: View {
+private struct StatusDot: View {
     let snapshot: WidgetSnapshot
-    let compact: Bool
+    let size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    var body: some View {
+        ZStack {
+            if renderingMode == .fullColor, snapshot.isConnected {
+                Circle()
+                    .fill(WidgetPalette.dot(for: colorScheme).opacity(0.20))
+                    .frame(width: size + 5, height: size + 5)
+            }
+            Circle()
+                .fill(dotColor)
+                .frame(width: size, height: size)
+        }
+        .frame(width: size, height: size)
+        .widgetAccentable()
+    }
+
+    private var dotColor: Color {
+        if renderingMode != .fullColor { return .primary }
+        if snapshot.isConnected { return WidgetPalette.dot(for: colorScheme) }
+        if snapshot.isConnecting { return .orange }
+        return Color.primary.opacity(0.32)
+    }
+}
+
+private struct StatusLine: View {
+    let snapshot: WidgetSnapshot
+    let includeModeWhenConnected: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            StatusDot(snapshot: snapshot, size: 6)
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(snapshot.isConnected ? .primary : .secondary)
+                .opacity(snapshot.isConnected ? 0.92 : 1.0)
+                .lineLimit(1)
+        }
+    }
+
+    private var label: String {
+        if snapshot.isConnected {
+            return includeModeWhenConnected ? snapshot.modeLabel : "Connected"
+        }
+        if snapshot.isConnecting { return "Connecting…" }
+        return "Disconnected"
+    }
+}
+
+private struct CompactStatusSubtitle: View {
+    let snapshot: WidgetSnapshot
+
+    var body: some View {
+        HStack(spacing: 4.5) {
+            StatusDot(snapshot: snapshot, size: 5)
+            if snapshot.isConnected, let since = snapshot.connectedSince {
+                HStack(spacing: 0) {
+                    Text("\(snapshot.modeLabel) · ")
+                    Text(since, style: .timer)
+                        .monospacedDigit()
+                }
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            } else if snapshot.isConnecting {
+                Text("Connecting…")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Text("Disconnected")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+private struct ActiveDetailSubtitle: View {
+    let snapshot: WidgetSnapshot
+
+    var body: some View {
+        let proto = snapshot.servers.first(where: { $0.id == snapshot.activeServerID })?.protocolLabel
+            ?? snapshot.servers.first(where: { $0.isSelected })?.protocolLabel
+            ?? ""
+        let parts: [String] = [
+            proto,
+            snapshot.activePingMs.map { "\($0) ms" } ?? "",
+        ].filter { !$0.isEmpty }
+
+        Group {
+            if !parts.isEmpty {
+                Text(parts.joined(separator: " · "))
+            } else if snapshot.totalServers > 0 {
+                Text("\(snapshot.totalServers) servers")
+            } else {
+                Text("Ready")
+            }
+        }
+        .font(.system(size: 11).monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+}
+
+private struct MetaLine: View {
+    let snapshot: WidgetSnapshot
+    let showTimerAndPing: Bool
+
+    var body: some View {
+        Group {
+            if showTimerAndPing, snapshot.isConnected, let since = snapshot.connectedSince {
+                HStack(spacing: 0) {
+                    Text(since, style: .timer)
+                        .monospacedDigit()
+                    if let ping = snapshot.activePingMs {
+                        Text(" · \(ping) ms")
+                            .monospacedDigit()
+                    }
+                }
+            } else if snapshot.isConnecting {
+                Text("Establishing tunnel…")
+            } else if snapshot.totalServers > 0 {
+                Text("\(snapshot.totalServers) servers")
+            } else if let ping = snapshot.activePingMs {
+                Text("\(ping) ms")
+                    .monospacedDigit()
+            } else {
+                Text("Tap to connect")
+            }
+        }
+        .font(.system(size: 11.5))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+}
+
+private struct LargeHeaderSubtitle: View {
+    let snapshot: WidgetSnapshot
+
+    var body: some View {
+        HStack(spacing: 5) {
+            StatusDot(snapshot: snapshot, size: 5.5)
+            if snapshot.isConnected, let since = snapshot.connectedSince {
+                HStack(spacing: 0) {
+                    Text("\(snapshot.modeLabel) · ")
+                    Text(since, style: .timer)
+                        .monospacedDigit()
+                    if let ping = snapshot.activePingMs {
+                        Text(" · \(ping) ms")
+                            .monospacedDigit()
+                    }
+                }
+            } else if snapshot.isConnecting {
+                Text("Connecting…")
+            } else if snapshot.totalServers > 0 {
+                Text("Disconnected · \(snapshot.totalServers) servers")
+            } else {
+                Text("Disconnected")
+            }
+        }
+        .font(.system(size: 11.5))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+}
+
+private struct ServerTitle: View {
+    let flag: String
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if !flag.isEmpty {
+                Text(flag)
+                    .font(.system(size: size))
+            }
+            Text(name)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct PowerCircleButton: View {
+    let snapshot: WidgetSnapshot
+    let size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         Button(intent: ToggleVeilConnectionIntent()) {
-            HStack(spacing: 5) {
-                Image(systemName: "power")
-                    .font(.system(size: compact ? 11 : 12, weight: .bold))
-                Text(buttonLabel)
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(foregroundColor)
-            .frame(maxWidth: compact ? .infinity : nil)
-            .padding(.horizontal, compact ? 10 : 14)
-            .padding(.vertical, compact ? 6.5 : 7.5)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(backgroundFill)
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 0.6)
-            )
+            Image(systemName: "power")
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(foregroundColor)
+                .frame(width: size, height: size)
+                .background(
+                    Circle()
+                        .fill(backgroundFill)
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(borderColor, lineWidth: 0.5)
+                )
+        }
+        .buttonStyle(.plain)
+        .widgetAccentable()
+    }
+
+    private var foregroundColor: Color {
+        if renderingMode != .fullColor { return .primary }
+        if snapshot.isConnected { return WidgetPalette.emerald(for: colorScheme) }
+        if snapshot.isConnecting { return .orange }
+        return Color.primary.opacity(0.85)
+    }
+
+    private var backgroundFill: Color {
+        if renderingMode != .fullColor { return Color.primary.opacity(0.14) }
+        if snapshot.isConnected {
+            return WidgetPalette.dot(for: colorScheme).opacity(colorScheme == .dark ? 0.20 : 0.14)
+        }
+        if snapshot.isConnecting { return Color.orange.opacity(0.18) }
+        return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
+    }
+
+    private var borderColor: Color {
+        if renderingMode != .fullColor { return Color.primary.opacity(0.18) }
+        if snapshot.isConnected {
+            return WidgetPalette.dot(for: colorScheme).opacity(colorScheme == .dark ? 0.34 : 0.26)
+        }
+        if snapshot.isConnecting { return Color.orange.opacity(0.32) }
+        return Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+    }
+}
+
+private struct MonochromeActionButton: View {
+    let snapshot: WidgetSnapshot
+    let fullWidth: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    var body: some View {
+        Button(intent: ToggleVeilConnectionIntent()) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(foregroundColor)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
+                .frame(height: 30)
+                .padding(.horizontal, fullWidth ? 12 : 15)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(backgroundFill)
+                )
         }
         .buttonStyle(.plain)
         .widgetAccentable()
@@ -432,7 +575,7 @@ private struct ConnectActionButton: View {
         snapshot.isConnected || snapshot.isConnecting
     }
 
-    private var buttonLabel: String {
+    private var label: String {
         if snapshot.isConnected { return "Disconnect" }
         if snapshot.isConnecting { return "Stop" }
         return "Connect"
@@ -440,33 +583,34 @@ private struct ConnectActionButton: View {
 
     private var foregroundColor: Color {
         if renderingMode != .fullColor { return .primary }
-        return isActive ? Color(red: 1.0, green: 0.36, blue: 0.36) : .white
+        if isActive { return .primary }
+        return colorScheme == .dark ? Color(red: 0.07, green: 0.075, blue: 0.09) : .white
     }
 
     private var backgroundFill: Color {
         if renderingMode != .fullColor { return Color.primary.opacity(0.14) }
-        return isActive
-            ? Color.red.opacity(0.16)
-            : Color(red: 0.14, green: 0.52, blue: 0.98)
-    }
-
-    private var borderColor: Color {
-        if renderingMode != .fullColor { return Color.primary.opacity(0.18) }
-        return isActive ? Color.red.opacity(0.32) : Color.white.opacity(0.22)
+        if isActive {
+            return Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.08)
+        }
+        return colorScheme == .dark ? Color(red: 0.96, green: 0.96, blue: 0.97) : Color(red: 0.07, green: 0.075, blue: 0.09)
     }
 }
 
-private struct ServerRowButton: View {
+private struct ServerRow: View {
     let server: WidgetSnapshot.ServerItem
     let isLiveConnected: Bool
     let showProtocol: Bool
+    let showUnit: Bool
+    let verticalPadding: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         Button(intent: SwitchVeilServerIntent(serverID: server.id)) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 if !server.flag.isEmpty {
                     Text(server.flag)
-                        .font(.system(size: 13))
+                        .font(.system(size: showProtocol ? 13.5 : 13))
                 } else {
                     Image(systemName: "server.rack")
                         .font(.system(size: 10))
@@ -474,7 +618,8 @@ private struct ServerRowButton: View {
                 }
 
                 Text(server.name)
-                    .font(.system(size: 11.5, weight: server.isSelected ? .semibold : .medium))
+                    .font(.system(size: showProtocol ? 12.5 : 12,
+                                  weight: server.isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
@@ -482,68 +627,29 @@ private struct ServerRowButton: View {
 
                 if showProtocol, !server.protocolLabel.isEmpty {
                     Text(server.protocolLabel)
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
+                        .opacity(0.85)
                 }
 
                 if let ping = server.pingMs {
-                    PingBadge(ms: ping)
-                }
-
-                if isLiveConnected {
-                    Circle()
-                        .fill(Color(red: 0.18, green: 0.80, blue: 0.54))
-                        .frame(width: 6, height: 6)
-                        .widgetAccentable()
-                } else if server.isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
+                    Text(showUnit ? "\(ping) ms" : "\(ping)")
+                        .font(.system(size: showProtocol ? 11 : 10.5).monospacedDigit())
+                        .foregroundStyle(pingForeground)
+                        .frame(minWidth: showUnit ? 42 : 24, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(rowFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(rowBorder, lineWidth: 0.5)
-            )
+            .padding(.horizontal, 3)
+            .padding(.vertical, verticalPadding)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private var rowFill: Color {
-        if isLiveConnected {
-            return Color(red: 0.14, green: 0.78, blue: 0.56).opacity(0.15)
+    private var pingForeground: Color {
+        if isLiveConnected, renderingMode == .fullColor {
+            return WidgetPalette.pingAccent(for: colorScheme)
         }
-        return server.isSelected ? Color.primary.opacity(0.09) : Color.primary.opacity(0.045)
+        return server.isSelected ? .primary.opacity(0.78) : .secondary.opacity(0.75)
     }
-
-    private var rowBorder: Color {
-        if isLiveConnected {
-            return Color(red: 0.14, green: 0.78, blue: 0.56).opacity(0.32)
-        }
-        return Color.primary.opacity(server.isSelected ? 0.14 : 0.06)
-    }
-}
-
-private func statusTitle(_ snapshot: WidgetSnapshot) -> String {
-    if snapshot.isConnected { return "Connected" }
-    if snapshot.isConnecting { return "Connecting…" }
-    return "Disconnected"
-}
-
-private func statusColor(_ snapshot: WidgetSnapshot) -> Color {
-    if snapshot.isConnected { return Color(red: 0.16, green: 0.80, blue: 0.55) }
-    if snapshot.isConnecting { return .orange }
-    return .secondary
 }
