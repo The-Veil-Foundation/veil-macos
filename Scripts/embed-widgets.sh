@@ -90,6 +90,12 @@ if PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null)"; then
       --swift-const-vals-list "${TMP_LISTS}/constvals.txt" \
       --force \
       --quiet-warnings >/dev/null 2>&1 || true
+    # Mirror AppIntents metadata onto the host bundle so macOS linkd marks
+    # `org.veil.app` link-enabled and chronod can resolve widget intents.
+    if [ -d "${APPEX_DIR}/Contents/Resources/Metadata.appintents" ]; then
+      rm -rf "${APP_DIR}/Contents/Resources/Metadata.appintents"
+      cp -R "${APPEX_DIR}/Contents/Resources/Metadata.appintents" "${APP_DIR}/Contents/Resources/"
+    fi
   fi
 fi
 

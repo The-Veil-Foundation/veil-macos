@@ -137,6 +137,7 @@ for bin in "${HELPER_DIR}/VeilHelper" "${HELPER_DIR}/veil-core"; do
   [ -f "${bin}" ] && codesign --force --sign "${VEIL_SIGN_IDENTITY}" --timestamp=none "${bin}" 2>/dev/null || true
 done
 codesign --force --sign "${VEIL_SIGN_IDENTITY}" --timestamp=none "${APP_DIR}" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_DIR}" >/dev/null 2>&1 || true
 pluginkit -a "${APP_DIR}/Contents/PlugIns/VeilWidgets.appex" >/dev/null 2>&1 || true
 pluginkit -e use -i org.veil.app.widgets >/dev/null 2>&1 || true
 
