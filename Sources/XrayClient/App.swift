@@ -31,7 +31,6 @@ struct XrayClientApp: App {
                                  updater: updater)
                 .frame(minWidth: CompactLayout.minimumWidth, minHeight: 520)
                 .onAppear { startUp() }
-                .onOpenURL { widgetBridge.handleURL($0) }
         }
         .windowResizability(.contentSize)
         .onChange(of: store.settings.showMenuBarIcon) { _, visible in
@@ -107,6 +106,7 @@ struct XrayClientApp: App {
             openWindow(id: WindowID.main)
         }
         widgetBridge.start(store: store, connection: connection, pinger: pinger)
+        appDelegate.bindWidgetBridge(widgetBridge)
         if store.settings.notifyOnConnect {
             NotificationManager.requestAuthorization()
         }
@@ -568,10 +568,34 @@ private struct VeilCommands: Commands {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var store: ServerStore?
     weak var connection: ConnectionManager?
+    private weak var widgetBridge: WidgetBridge?
+    private var pendingWidgetURLs: [URL] = []
     /// Set once the first window has run the start-up work.
     var didStartUp = false
     let instanceLock = InstanceLock()
     var refreshScheduler: NSBackgroundActivityScheduler?
+
+    @MainActor
+    func bindWidgetBridge(_ bridge: WidgetBridge) {
+        widgetBridge = bridge
+        let urls = pendingWidgetURLs
+        pendingWidgetURLs.removeAll()
+        for url in urls {
+            bridge.handleURL(url)
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in
+            if let bridge = widgetBridge {
+                for url in urls {
+                    bridge.handleURL(url)
+                }
+            } else {
+                pendingWidgetURLs.append(contentsOf: urls)
+            }
+        }
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Bare SPM executables (`swift run XrayClient`) start with `.prohibited`
