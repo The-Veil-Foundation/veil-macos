@@ -1,4 +1,3 @@
-import AppIntents
 import SwiftUI
 import VeilWidgetShared
 import WidgetKit
@@ -509,7 +508,7 @@ private struct PowerCircleButton: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        Button(intent: ToggleVeilConnectionIntent()) {
+        Link(destination: WidgetURL.toggle) {
             Image(systemName: "power")
                 .font(.system(size: size * 0.44, weight: .semibold))
                 .foregroundStyle(foregroundColor)
@@ -560,7 +559,7 @@ private struct MonochromeActionButton: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        Button(intent: ToggleVeilConnectionIntent()) {
+        Link(destination: WidgetURL.toggle) {
             Text(label)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(foregroundColor)
@@ -611,7 +610,7 @@ private struct ServerRow: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        Button(intent: SwitchVeilServerIntent(serverID: server.id)) {
+        Link(destination: WidgetURL.connect(serverID: server.id)) {
             HStack(spacing: 7) {
                 if !server.flag.isEmpty {
                     Text(server.flag)
@@ -656,5 +655,22 @@ private struct ServerRow: View {
             return WidgetPalette.pingAccent(for: colorScheme)
         }
         return server.isSelected ? .primary.opacity(0.78) : .secondary.opacity(0.75)
+    }
+}
+
+// MARK: - URL Actions
+
+/// Deep links handled by `WidgetBridge.handleURL(_:)`. Using `Link` instead of
+/// `Button(intent:)` avoids macOS `linkd` rejecting ad-hoc signed builds that
+/// lack a Team ID (which drops AppIntent metadata silently).
+private enum WidgetURL {
+    static let toggle = URL(string: "veil://toggle")!
+
+    static func connect(serverID: String) -> URL {
+        var components = URLComponents()
+        components.scheme = "veil"
+        components.host = "connect"
+        components.path = "/\(serverID)"
+        return components.url ?? toggle
     }
 }
