@@ -236,19 +236,22 @@ private struct VeilLargeWidgetView: View {
 
 // MARK: - Veil Split-Shield Mark
 
-/// Geometric vector reproduction of Veil's split-shield logo.
+/// Exact vector reproduction of Veil's split-shield logo from
+/// `Resources/AppIcon.icon/Assets/ShieldLeft.svg` and `ShieldRight.svg`.
 private struct VeilShieldLeft: Shape {
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 100
         let sy = rect.height / 100
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
         var path = Path()
-        path.move(to: p(53.5, 11.5))
-        path.addLine(to: p(18.5, 23.5))
-        path.addCurve(to: p(45.5, 87.5), control1: p(18.5, 51.5), control2: p(26, 73))
-        path.addLine(to: p(51, 77.5))
-        path.addCurve(to: p(31, 31.5), control1: p(36.5, 66.5), control2: p(31, 49.5))
-        path.addLine(to: p(50, 24.8))
+        path.move(to: p(54.8, 2.0))
+        path.addLine(to: p(9.2, 17.6))
+        path.addLine(to: p(9.2, 47.6))
+        path.addCurve(to: p(38.0, 94.4), control1: p(9.2, 69.2), control2: p(21.2, 84.8))
+        path.addLine(to: p(45.2, 77.6))
+        path.addCurve(to: p(26.0, 46.4), control1: p(33.2, 70.4), control2: p(26.0, 60.8))
+        path.addLine(to: p(26.0, 29.6))
+        path.addLine(to: p(48.8, 21.2))
         path.closeSubpath()
         return path
     }
@@ -260,12 +263,14 @@ private struct VeilShieldRight: Shape {
         let sy = rect.height / 100
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
         var path = Path()
-        path.move(to: p(59.5, 15))
-        path.addLine(to: p(82, 23.5))
-        path.addCurve(to: p(51.5, 90), control1: p(82, 52), control2: p(74.5, 74.5))
-        path.addLine(to: p(46.5, 80))
-        path.addCurve(to: p(69.5, 32.5), control1: p(64, 68.2), control2: p(69.5, 50.5))
-        path.addLine(to: p(56, 27.5))
+        path.move(to: p(68.0, 6.8))
+        path.addLine(to: p(90.8, 15.2))
+        path.addLine(to: p(90.8, 46.4))
+        path.addCurve(to: p(53.6, 98.0), control1: p(90.8, 68.0), control2: p(78.8, 84.8))
+        path.addLine(to: p(60.8, 74.0))
+        path.addCurve(to: p(74.0, 45.2), control1: p(69.2, 65.6), control2: p(74.0, 56.0))
+        path.addLine(to: p(74.0, 28.4))
+        path.addLine(to: p(62.0, 23.6))
         path.closeSubpath()
         return path
     }
