@@ -59,13 +59,15 @@ public enum CoreConfigGuard {
         }
     }
 
-    /// A configuration bigger than this is a bug, not a profile.
-    public static let maxConfigBytes = 4 * 1024 * 1024
+    /// A configuration bigger than this is a bug, not a profile. Matches
+    /// `SubscriptionFetcher.maxBodyBytes` so large subscriptions still run.
+    public static let maxConfigBytes = 16 * 1024 * 1024
 
     /// Sections the veil-core (Rust) runner is allowed to have.
     public static let allowedVeilCoreSections: Set<String> = [
         "log_level", "socks_port", "http_port", "tun", "control",
-        "active", "profiles", "options", "geo_dir"
+        "active", "profiles", "shared_outbounds", "shared_balancers",
+        "options", "geo_dir"
     ]
 
     /// Returns true when a parsed JSON config targets `veil-core` rather than `sing-box`.

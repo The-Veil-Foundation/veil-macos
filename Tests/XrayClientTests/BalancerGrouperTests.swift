@@ -137,9 +137,7 @@ final class BalancerHeuristicScopeTests: XCTestCase {
         let active = payload.servers[0]
         let config = VeilCoreProfileBuilder.buildRunConfig(active: active, allServers: payload.servers,
             settings: settings, ports: InboundPorts(), includeTun: true, controlPort: 0, controlSecret: "")
-        let profiles = config["profiles"] as! [String: [String: Any]]
-        let routing = profiles[ProfileTags.server(active.id)]?["routing"] as! [String: Any]
-        let balancers = routing["balancers"] as! [[String: Any]]
+        let balancers = config["shared_balancers"] as! [[String: Any]]
         XCTAssertEqual(balancers.first?["selector"] as? [String], payload.servers.map { ProfileTags.server($0.id) })
     }
 

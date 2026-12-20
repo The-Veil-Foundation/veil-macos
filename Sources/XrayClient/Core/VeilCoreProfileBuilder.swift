@@ -599,36 +599,21 @@ enum VeilCoreProfileBuilder {
         }
         let dial = dialContext(settings: settings, allServers: candidates)
         let plan = routingPlan(settings, servers: candidates, dial: dial)
+        var sharedOutbounds = plan.outbounds
+        var sharedTags = Set(sharedOutbounds.compactMap { $0["tag"] as? String })
+        if plan.requirements.needsYggdrasil, sharedTags.insert(yggdrasilTag).inserted {
+            sharedOutbounds.append(yggdrasilOutbound(
+                settings: dial.yggdrasil,
+                tag: yggdrasilTag,
+                dialerProxy: plan.requirements.yggdrasilViaChain ? chainEntryTag : nil
+            ))
+        }
+        if plan.requirements.needsChainEntry, let entry = dial.chainEntry, sharedTags.insert(chainEntryTag).inserted {
+            sharedOutbounds.append(entryOutbound(for: entry, tag: chainEntryTag))
+        }
         for candidate in candidates {
             let tag = ProfileTags.server(candidate.id)
-            var base = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy, dial: dial)
-            if !plan.outbounds.isEmpty || !plan.balancers.isEmpty {
-                var outbounds = (base["outbounds"] as? [[String: Any]]) ?? []
-                let existingTags = Set(outbounds.compactMap { $0["tag"] as? String })
-                var extra: [[String: Any]] = plan.outbounds.filter {
-                    guard let t = $0["tag"] as? String else { return true }
-                    return !existingTags.contains(t)
-                }
-                if plan.requirements.needsYggdrasil && !existingTags.contains(yggdrasilTag) {
-                    extra.append(yggdrasilOutbound(
-                        settings: dial.yggdrasil,
-                        tag: yggdrasilTag,
-                        dialerProxy: plan.requirements.yggdrasilViaChain ? chainEntryTag : nil
-                    ))
-                }
-                if plan.requirements.needsChainEntry, let entry = dial.chainEntry, !existingTags.contains(chainEntryTag) {
-                    extra.append(entryOutbound(for: entry, tag: chainEntryTag))
-                }
-                let insertIndex = max(0, outbounds.count - 2)
-                outbounds.insert(contentsOf: extra, at: insertIndex)
-                base["outbounds"] = outbounds
-                var routing = (base["routing"] as? [String: Any]) ?? [:]
-                var balancers = (routing["balancers"] as? [[String: Any]]) ?? []
-                balancers.append(contentsOf: plan.balancers)
-                routing["balancers"] = balancers
-                base["routing"] = routing
-            }
-            profiles[tag] = base
+            profiles[tag] = singleProfileObject(for: candidate, balancerStrategy: settings.balancerStrategy, dial: dial)
         }
 
         var dnsServers: [String] = []
@@ -686,6 +671,13 @@ enum VeilCoreProfileBuilder {
             "profiles": profiles,
             "options": options
         ]
+
+        if !sharedOutbounds.isEmpty {
+            config["shared_outbounds"] = sharedOutbounds
+        }
+        if !plan.balancers.isEmpty {
+            config["shared_balancers"] = plan.balancers
+        }
 
         if let geoDir, !geoDir.isEmpty {
             config["geo_dir"] = geoDir
