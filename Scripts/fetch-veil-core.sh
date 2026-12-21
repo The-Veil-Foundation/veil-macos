@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VEIL_CORE_VERSION:-0.2.6}"
+VERSION="${VEIL_CORE_VERSION:-0.2.7}"
 REPO="${VEIL_CORE_REPO:-The-Veil-Foundation/veil-core}"
 ARCH="${TARGET_ARCH:-$(uname -m)}"
 
