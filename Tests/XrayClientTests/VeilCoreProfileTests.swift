@@ -74,9 +74,7 @@ final class VeilCoreProfileTests: XCTestCase {
             && $0["outboundTag"] as? String == ProfileTags.server(xhttp.id) })
         XCTAssertTrue(rules.contains { $0["domain"] as? [String] == ["geosite:category-ads-all"]
             && $0["outboundTag"] as? String == "block" })
-        let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
-        let routing = try XCTUnwrap(profiles[ProfileTags.server(de.id)]?["routing"] as? [String: Any])
-        let balancers = try XCTUnwrap(routing["balancers"] as? [[String: Any]])
+        let balancers = try XCTUnwrap(config["shared_balancers"] as? [[String: Any]])
         XCTAssertEqual(balancers.first?["selector"] as? [String], [de.id, jp.id].map(ProfileTags.server))
     }
 
@@ -233,7 +231,36 @@ final class VeilCoreProfileTests: XCTestCase {
         let routing = activeProfile?["routing"] as? [String: Any]
         let balancers = routing?["balancers"] as? [[String: Any]]
         XCTAssertFalse(balancers?.isEmpty ?? true)
-        let outbounds = activeProfile?["outbounds"] as? [[String: Any]]
-        XCTAssertTrue(outbounds?.contains { $0["tag"] as? String == ProfileTags.server(target.id) } ?? false)
+        let sharedOutbounds = config["shared_outbounds"] as? [[String: Any]]
+        XCTAssertTrue(sharedOutbounds?.contains { $0["tag"] as? String == ProfileTags.server(target.id) } ?? false)
+        let activeOutbounds = activeProfile?["outbounds"] as? [[String: Any]]
+        XCTAssertFalse(activeOutbounds?.contains { $0["tag"] as? String == ProfileTags.server(target.id) } ?? false)
+    }
+
+    func testRoutingOutboundsAreSharedAcrossLargeSubscriptions() throws {
+        var nodes: [ProxyConfig] = []
+        nodes.reserveCapacity(3000)
+        for i in 0..<3000 {
+            var n = reality()
+            n.id = UUID()
+            n.name = "Node \(i)"
+            n.address = "198.51.\((i / 250) + 1).\((i % 250) + 1)"
+            nodes.append(n)
+        }
+        var settings = AppSettings()
+        settings.customRules = (0..<3).map { idx in
+            RoutingRule(target: .server(nodes[idx].id), domains: ["r\(idx).example"])
+        }
+        let data = try VeilCoreProfileBuilder.jsonData(
+            active: nodes[0], allServers: nodes, settings: settings,
+            ports: InboundPorts(), includeTun: true, controlPort: 9090, controlSecret: "s")
+        XCTAssertLessThan(data.count, 3 * 1024 * 1024,
+                          "shared_outbounds should keep 3000 nodes + 3 rules well under 3 MB (got \(data.count))")
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let shared = try XCTUnwrap(obj["shared_outbounds"] as? [[String: Any]])
+        XCTAssertEqual(shared.count, 3)
+        let profiles = try XCTUnwrap(obj["profiles"] as? [String: [String: Any]])
+        let sampleOutbounds = try XCTUnwrap(profiles[ProfileTags.server(nodes[100].id)]?["outbounds"] as? [[String: Any]])
+        XCTAssertEqual(sampleOutbounds.count, 3, "only proxy + direct + block per profile")
     }
 }
