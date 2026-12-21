@@ -64,6 +64,12 @@ enum VeilCoreProfileBuilder {
     static func singleProfileObject(for server: ProxyConfig,
                                     balancerStrategy: BalancerStrategy = .leastPing,
                                     dial: DialContext = DialContext()) -> [String: Any] {
+        if let raw = server.rawConfigJSON,
+           let data = raw.data(using: .utf8),
+           let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           doc["outbounds"] is [[String: Any]] {
+            return doc
+        }
         var reqs = DialRequirements()
 
         func resolvedOutbound(for member: ProxyConfig, tag: String) -> [String: Any] {

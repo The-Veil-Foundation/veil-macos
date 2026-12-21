@@ -75,10 +75,51 @@ enum SubscriptionFetcher {
 
     /// - Parameters:
     ///   - hwid: identifier to present, or nil to send none.
-    ///   - userAgent: override for panels with custom Response Rules.
+    ///   - userAgent: override for panels with custom Response Rules. When nil,
+    ///     automatic mode probes with the Happ preset first and uses it if the
+    ///     panel returns a full config; otherwise it falls back to Veil's own
+    ///     User-Agent.
     static func fetch(_ urlString: String,
                       hwid: String? = nil,
                       userAgent: String? = nil) async throws -> Result {
+        let explicit = userAgent?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let explicit, !explicit.isEmpty {
+            return try await fetchOnce(urlString, hwid: hwid, userAgent: explicit)
+        }
+        return try await fetchAutomatic(
+            preferred: {
+                guard let preset = SubscriptionRequestProfile.xrayJSON.presetUserAgent else {
+                    throw FetchError.undecodableBody
+                }
+                return try await fetchOnce(urlString, hwid: hwid, userAgent: preset)
+            },
+            fallback: {
+                try await fetchOnce(urlString, hwid: hwid, userAgent: nil)
+            }
+        )
+    }
+
+    static func fetchAutomatic(
+        preferred: () async throws -> Result,
+        fallback: () async throws -> Result
+    ) async throws -> Result {
+        do {
+            let result = try await preferred()
+            if result.payload.format.isFullConfig && !result.payload.servers.isEmpty {
+                return result
+            }
+            log.info("automatic probe did not return a full config (format=\(result.payload.format.rawValue, privacy: .public)); retrying with Veil User-Agent")
+        } catch FetchError.maxDevicesReached {
+            throw FetchError.maxDevicesReached
+        } catch {
+            log.info("automatic Happ probe failed (\(error.localizedDescription, privacy: .public)); retrying with Veil User-Agent")
+        }
+        return try await fallback()
+    }
+
+    private static func fetchOnce(_ urlString: String,
+                                  hwid: String? = nil,
+                                  userAgent: String? = nil) async throws -> Result {
         // Only the schemes a panel actually serves. Without this check
         // `file://localhost/…` also reaches URLSession, and the body is read
         // before anything has decided it is a subscription.

@@ -499,6 +499,179 @@ final class XrayConfigListTests: XCTestCase {
     func testAnEmptyListIsNotAConfig() {
         XCTAssertEqual(SubscriptionPayloadParser.parse("[]").format, .unknown)
     }
+
+    func testEachConfigInListKeepsOnlyItsOwnRawConfigJSON() {
+        let body = "[\(config(remarks: "DE", address: "1.1.1.1")),\(config(remarks: "FI", address: "2.2.2.2"))]"
+        let payload = SubscriptionPayloadParser.parse(body)
+        XCTAssertEqual(payload.servers.count, 2)
+        for (server, expectedRemarks) in zip(payload.servers, ["DE", "FI"]) {
+            let raw = try! XCTUnwrap(server.rawConfigJSON)
+            XCTAssertTrue(raw.hasPrefix("{"), "each entry keeps its own object, not the outer array")
+            XCTAssertTrue(raw.contains("\"remarks\":\"\(expectedRemarks)\""))
+        }
+    }
+
+    func testSingleXrayConfigWithRemarksPreservesFullConfigForVeilCore() throws {
+        let body = """
+        {
+          "remarks": "🇳🇱 Нидерланды | XHTTP",
+          "dns": {
+            "hosts": {"dns.quad9.net": ["9.9.9.9"]},
+            "servers": [{"address": "https://dns.quad9.net/dns-query", "timeoutMs": 5000}],
+            "serveStale": true,
+            "queryStrategy": "UseIPv4",
+            "serveExpiredTTL": 43200,
+            "enableParallelQuery": true
+          },
+          "routing": {
+            "domainMatcher": "hybrid",
+            "domainStrategy": "AsIs",
+            "rules": [
+              {"type": "field", "domain": ["geosite:private"], "outboundTag": "block"},
+              {"type": "field", "domain": ["domain:ru"], "outboundTag": "direct"},
+              {"type": "field", "network": "tcp,udp", "balancerTag": "balancer_nl"}
+            ],
+            "balancers": [
+              {"tag": "balancer_nl", "selector": ["proxy-nl"], "strategy": {"type": "roundRobin"}, "fallbackTag": "block"}
+            ]
+          },
+          "outbounds": [
+            {
+              "tag": "proxy-nl",
+              "protocol": "vless",
+              "settings": {"vnext": [{"address": "xh.nl.example.com", "port": 443,
+                "users": [{"id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301", "encryption": "none", "flow": ""}]}]},
+              "streamSettings": {
+                "network": "xhttp", "security": "reality",
+                "xhttpSettings": {"mode": "auto", "host": "", "path": "/"},
+                "realitySettings": {"serverName": "xh.nl.example.com", "publicKey": "PUBKEY", "shortId": "2d8c", "fingerprint": "firefox"},
+                "finalmask": {"tcp": [{"type": "fragment", "settings": {"delay": 0, "length": "10-20", "packets": "tlshello", "maxSplit": 2}}]}
+              }
+            },
+            {
+              "tag": "proxy-nl-2",
+              "protocol": "vless",
+              "settings": {"vnext": [{"address": "xh.nl-2.example.com", "port": 443,
+                "users": [{"id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301", "encryption": "none", "flow": ""}]}]},
+              "streamSettings": {
+                "network": "xhttp", "security": "reality",
+                "xhttpSettings": {"mode": "auto", "host": "", "path": "/"},
+                "realitySettings": {"serverName": "xh.nl-2.example.com", "publicKey": "PUBKEY", "shortId": "2d8c", "fingerprint": "firefox"}
+              }
+            },
+            {"tag": "direct", "protocol": "freedom"},
+            {"tag": "block", "protocol": "blackhole"}
+          ],
+          "burstObservatory": {
+            "pingConfig": {"timeout": "3s", "interval": "10s", "sampling": 4, "destination": "http://www.gstatic.com/generate_204"},
+            "subjectSelector": ["proxy-nl"]
+          }
+        }
+        """
+
+        let payload = SubscriptionPayloadParser.parse(body)
+        XCTAssertEqual(payload.format, .xrayJSON)
+        XCTAssertEqual(payload.servers.count, 1)
+
+        let entry = try XCTUnwrap(payload.servers.first)
+        XCTAssertEqual(entry.name, "🇳🇱 Нидерланды | XHTTP")
+        XCTAssertEqual(entry.allAddresses, ["xh.nl.example.com", "xh.nl-2.example.com"])
+        XCTAssertTrue(entry.isBalancer)
+        XCTAssertNotNil(entry.rawConfigJSON)
+        XCTAssertTrue(entry.alternates?.allSatisfy { $0.rawConfigJSON == nil } ?? true)
+
+        #if os(macOS)
+        let built = VeilCoreProfileBuilder.singleProfileObject(for: entry)
+        XCTAssertNotNil(built["dns"])
+        XCTAssertNotNil(built["burstObservatory"])
+        let routing = try XCTUnwrap(built["routing"] as? [String: Any])
+        XCTAssertEqual((routing["rules"] as? [[String: Any]])?.count, 3)
+        let balancer = try XCTUnwrap((routing["balancers"] as? [[String: Any]])?.first)
+        XCTAssertEqual((balancer["strategy"] as? [String: Any])?["type"] as? String, "roundRobin")
+        XCTAssertEqual(balancer["fallbackTag"] as? String, "block")
+        let outbounds = try XCTUnwrap(built["outbounds"] as? [[String: Any]])
+        let firstStream = try XCTUnwrap(outbounds.first?["streamSettings"] as? [String: Any])
+        XCTAssertNotNil(firstStream["finalmask"])
+
+        let runData = try VeilCoreProfileBuilder.jsonData(
+            active: entry,
+            allServers: [entry],
+            settings: AppSettings(),
+            ports: InboundPorts(socks: 18808, http: 18809),
+            includeTun: false,
+            controlPort: 0,
+            controlSecret: ""
+        )
+        let runObj = try XCTUnwrap(JSONSerialization.jsonObject(with: runData) as? [String: Any])
+        let activeTag = try XCTUnwrap(runObj["active"] as? String)
+        let profiles = try XCTUnwrap(runObj["profiles"] as? [String: Any])
+        let activeProfile = try XCTUnwrap(profiles[activeTag] as? [String: Any])
+        XCTAssertNotNil(activeProfile["burstObservatory"])
+        XCTAssertNotNil(activeProfile["dns"])
+        #endif
+    }
+
+    func testAutomaticFetchUsesHappWhenItReturnsFullConfig() async throws {
+        let server = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)
+        let happ = SubscriptionFetcher.Result(
+            payload: SubscriptionPayload(raw: "{}", format: .xrayJSON, servers: [server], configJSON: "{}"),
+            metadata: SubscriptionMetadata()
+        )
+        var fallbackCalled = false
+        let chosen = try await SubscriptionFetcher.fetchAutomatic(
+            preferred: { happ },
+            fallback: {
+                fallbackCalled = true
+                return SubscriptionFetcher.Result(
+                    payload: SubscriptionPayload(raw: "", format: .links, servers: [server], configJSON: nil),
+                    metadata: SubscriptionMetadata()
+                )
+            }
+        )
+        XCTAssertEqual(chosen.payload.format, .xrayJSON)
+        XCTAssertFalse(fallbackCalled)
+    }
+
+    func testAutomaticFetchFallsBackToVeilWhenHappReturnsLinksOrFails() async throws {
+        let server = ProxyConfig(name: "NL", proto: .vless, address: "1.2.3.4", port: 443)
+        let links = SubscriptionFetcher.Result(
+            payload: SubscriptionPayload(raw: "vless://...", format: .links, servers: [server], configJSON: nil),
+            metadata: SubscriptionMetadata()
+        )
+        let fromLinks = try await SubscriptionFetcher.fetchAutomatic(
+            preferred: { links },
+            fallback: { links }
+        )
+        XCTAssertEqual(fromLinks.payload.format, .links)
+
+        var fallbackAfterError = false
+        _ = try await SubscriptionFetcher.fetchAutomatic(
+            preferred: { throw SubscriptionFetcher.FetchError.httpStatus(403) },
+            fallback: {
+                fallbackAfterError = true
+                return links
+            }
+        )
+        XCTAssertTrue(fallbackAfterError)
+    }
+
+    func testAutomaticFetchRethrowsMaxDevicesReachedWithoutFallback() async {
+        var fallbackCalled = false
+        do {
+            _ = try await SubscriptionFetcher.fetchAutomatic(
+                preferred: { throw SubscriptionFetcher.FetchError.maxDevicesReached },
+                fallback: {
+                    fallbackCalled = true
+                    throw SubscriptionFetcher.FetchError.undecodableBody
+                }
+            )
+            XCTFail("expected maxDevicesReached")
+        } catch SubscriptionFetcher.FetchError.maxDevicesReached {
+            XCTAssertFalse(fallbackCalled)
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
 }
 
 /// Remnawave's per-host "Server Description", in Happ's link convention.
