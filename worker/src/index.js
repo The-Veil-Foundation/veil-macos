@@ -2,26 +2,37 @@
  * Veil Update Proxy & Anonymous Version Counter (Cloudflare Worker)
  *
  * Purpose:
- * 1. Cache the GitHub Releases API response for The-Veil-Foundation/veil-macos
- *    so users behind shared VPN exit IPs do not hit GitHub's 60 req/hr limit.
- * 2. Increment aggregate, non-identifying counters (day, app version, macOS
- *    major version, CPU architecture) in Cloudflare D1.
+ * 1. Cache GitHub Releases API responses for The-Veil-Foundation/veil-macos
+ *    and The-Veil-Foundation/veil-android so users behind shared VPN exit IPs
+ *    do not hit GitHub's 60 req/hr limit.
+ * 2. Increment aggregate, non-identifying counters (day, app version, OS
+ *    version, CPU architecture) in Cloudflare D1.
  *
  * Privacy guarantees:
  * - No IP addresses (CF-Connecting-IP, X-Forwarded-For, etc.) are read or stored.
  * - No cookies, HWIDs, device tokens, or per-user IDs are accepted or logged.
- * - Only the sanitized triplet (version, os_major, arch) parsed from the
- *   User-Agent header `Veil/<version> (macOS <major>; <arch>)` and optional
+ * - Only the sanitized triplet (version, os, arch) parsed from the User-Agent
+ *   header `Veil/<version> (macOS <major>|Android <sdk>; <arch>)` and optional
  *   period flags (`X-Veil-Ping: d,w,m`) are counted.
  */
 
-const UPSTREAM_URL =
-  "https://api.github.com/repos/The-Veil-Foundation/veil-macos/releases/latest";
-const CACHE_KEY_NAME = "latest";
+const UPSTREAMS = {
+  macos: {
+    key: "latest",
+    url: "https://api.github.com/repos/The-Veil-Foundation/veil-macos/releases/latest",
+    source: "https://github.com/The-Veil-Foundation/veil-macos",
+  },
+  android: {
+    key: "android-latest",
+    url: "https://api.github.com/repos/The-Veil-Foundation/veil-android/releases/latest",
+    source: "https://github.com/The-Veil-Foundation/veil-android",
+  },
+};
 const CACHE_TTL_SECONDS = 300; // 5 minutes
 const STALE_EDGE_TTL_SECONDS = 60; // 1 minute backoff on upstream error
 const MAX_PUBLISH_BODY_BYTES = 512 * 1024;
-const UA_PATTERN = /^Veil\/(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\s+\((macOS\s+\d+);\s+(arm64|x86_64)\)/;
+const UA_PATTERN =
+  /^Veil\/(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\s+\((macOS\s+\d+|Android\s+\d+);\s+(arm64|x86_64|arm64-v8a|armeabi-v7a|x86)\)/;
 
 /**
  * Extracts only the anonymous (version, os, arch) triplet from User-Agent.
@@ -84,11 +95,11 @@ function validateReleasePayload(body) {
   return null;
 }
 
-async function readCachedRelease(db) {
+async function readCachedRelease(db, key) {
   try {
     const row = await db
       .prepare("SELECT payload, etag, updated_at FROM release_cache WHERE key = ?")
-      .bind(CACHE_KEY_NAME)
+      .bind(key)
       .first();
     if (!row || typeof row.payload !== "string") return null;
     return {
@@ -101,19 +112,19 @@ async function readCachedRelease(db) {
   }
 }
 
-async function writeCachedRelease(db, payload, etag, updatedAt) {
+async function writeCachedRelease(db, key, payload, etag, updatedAt) {
   await db
     .prepare(
       "INSERT INTO release_cache (key, payload, etag, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, etag = excluded.etag, updated_at = excluded.updated_at"
     )
-    .bind(CACHE_KEY_NAME, payload, etag, updatedAt)
+    .bind(key, payload, etag, updatedAt)
     .run();
 }
 
-async function touchCachedRelease(db, updatedAt) {
+async function touchCachedRelease(db, key, updatedAt) {
   await db
     .prepare("UPDATE release_cache SET updated_at = ? WHERE key = ?")
-    .bind(updatedAt, CACHE_KEY_NAME)
+    .bind(updatedAt, key)
     .run();
 }
 
@@ -128,15 +139,15 @@ function jsonReleaseResponse(body, maxAgeSeconds, cacheState) {
   });
 }
 
-async function fetchCachedLatest(env, ctx) {
+async function fetchCachedLatest(env, ctx, target) {
   const cache = caches.default;
-  const cacheKey = new Request(UPSTREAM_URL, { method: "GET" });
+  const cacheKey = new Request(target.url, { method: "GET" });
 
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
 
   const now = Math.floor(Date.now() / 1000);
-  const stored = env.DB ? await readCachedRelease(env.DB) : null;
+  const stored = env.DB ? await readCachedRelease(env.DB, target.key) : null;
 
   if (stored && now - stored.updatedAt < CACHE_TTL_SECONDS) {
     const response = jsonReleaseResponse(stored.payload, CACHE_TTL_SECONDS, "D1-FRESH");
@@ -146,7 +157,7 @@ async function fetchCachedLatest(env, ctx) {
 
   const headers = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "veil-updates-worker/1.0 (+https://github.com/The-Veil-Foundation/veil-macos)",
+    "User-Agent": `veil-updates-worker/1.0 (+${target.source})`,
   };
   if (env.GITHUB_TOKEN) {
     headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
@@ -157,14 +168,14 @@ async function fetchCachedLatest(env, ctx) {
 
   let upstream = null;
   try {
-    upstream = await fetch(UPSTREAM_URL, { headers });
+    upstream = await fetch(target.url, { headers });
   } catch {
     upstream = null;
   }
 
   if (upstream && upstream.status === 304 && stored) {
     if (env.DB) {
-      ctx.waitUntil(touchCachedRelease(env.DB, now).catch(() => {}));
+      ctx.waitUntil(touchCachedRelease(env.DB, target.key, now).catch(() => {}));
     }
     const response = jsonReleaseResponse(stored.payload, CACHE_TTL_SECONDS, "REVALIDATED");
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
@@ -176,7 +187,7 @@ async function fetchCachedLatest(env, ctx) {
     if (validateReleasePayload(body)) {
       const etag = upstream.headers.get("ETag");
       if (env.DB) {
-        ctx.waitUntil(writeCachedRelease(env.DB, body, etag, now).catch(() => {}));
+        ctx.waitUntil(writeCachedRelease(env.DB, target.key, body, etag, now).catch(() => {}));
       }
       const response = jsonReleaseResponse(body, CACHE_TTL_SECONDS, "UPSTREAM");
       ctx.waitUntil(cache.put(cacheKey, response.clone()));
@@ -200,7 +211,7 @@ async function fetchCachedLatest(env, ctx) {
   );
 }
 
-async function handlePublish(request, env) {
+async function handlePublish(request, env, target = UPSTREAMS.macos) {
   if (!env.PUBLISH_SECRET || !env.DB) {
     return Response.json({ error: "Publish endpoint not configured" }, { status: 503 });
   }
@@ -232,8 +243,8 @@ async function handlePublish(request, env) {
 
   const now = Math.floor(Date.now() / 1000);
   const etag = request.headers.get("X-Release-ETag") || null;
-  await writeCachedRelease(env.DB, body, etag, now);
-  await caches.default.delete(new Request(UPSTREAM_URL, { method: "GET" }));
+  await writeCachedRelease(env.DB, target.key, body, etag, now);
+  await caches.default.delete(new Request(target.url, { method: "GET" }));
 
   return Response.json({
     ok: true,
@@ -254,10 +265,21 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/publish") {
-      return handlePublish(request, env);
+      return handlePublish(request, env, UPSTREAMS.macos);
     }
 
-    if (request.method !== "GET" || (url.pathname !== "/" && url.pathname !== "/latest")) {
+    if (request.method !== "GET") {
+      return new Response("Not Found\n", { status: 404 });
+    }
+
+    let target = null;
+    if (url.pathname === "/" || url.pathname === "/latest") {
+      target = UPSTREAMS.macos;
+    } else if (url.pathname === "/android" || url.pathname === "/android/latest") {
+      target = UPSTREAMS.android;
+    }
+
+    if (!target) {
       return new Response("Not Found\n", { status: 404 });
     }
 
@@ -272,6 +294,6 @@ export default {
       );
     }
 
-    return fetchCachedLatest(env, ctx);
+    return fetchCachedLatest(env, ctx, target);
   },
 };
