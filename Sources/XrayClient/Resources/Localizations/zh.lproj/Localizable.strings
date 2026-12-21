@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "可选（自动生成）";
 "Link password" = "连接密码";
 "Optional" = "可选";
+"Detect exit countries on ping" = "测速时检测出口国家";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "测速后自动检测可达服务器的真实出口国家，并在每行显示国旗。";

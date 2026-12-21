@@ -206,6 +206,9 @@ struct AppSettings: Codable, Equatable {
     /// How the list measures latency, and what the proxy modes request.
     var pingMode: PingMode = .proxyGet
     var pingURL: String = PingMode.defaultURL
+    /// Automatically detect the real exit country of reachable servers after
+    /// pinging and show its flag on server rows. Off by default.
+    var detectExitCountryOnPing: Bool = false
     /// Country, tag and protocol sections the user folded, as
     /// `grouping:section`. Subscriptions keep their own flag.
     var collapsedFacets: [String] = []
@@ -351,6 +354,7 @@ struct AppSettings: Codable, Equatable {
         listGrouping = get(.listGrouping, .subscription)
         pingMode = get(.pingMode, .proxyGet)
         pingURL = get(.pingURL, PingMode.defaultURL)
+        detectExitCountryOnPing = get(.detectExitCountryOnPing, false)
         collapsedFacets = get(.collapsedFacets, [])
         showHiddenNodes = get(.showHiddenNodes, false)
         autoTags = get(.autoTags, false)

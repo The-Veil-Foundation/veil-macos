@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "वैकल्पिक (स्वतः निर्मित)";
 "Link password" = "लिंक पासवर्ड";
 "Optional" = "वैकल्पिक";
+"Detect exit countries on ping" = "पिंग पर एग्ज़िट देश पहचानें";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "पिंग के बाद उपलब्ध सर्वरों का वास्तविक एग्ज़िट देश अपने-आप जांचता है और हर पंक्ति में उसका झंडा दिखाता है।";

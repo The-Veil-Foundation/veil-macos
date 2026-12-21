@@ -319,6 +319,10 @@ struct SettingsView: View {
                         store.save()
                     }
             }
+            Toggle(isOn: $store.settings.detectExitCountryOnPing) {
+                HintLabel(loc("Detect exit countries on ping"), loc("Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row."))
+            }
+            .onChange(of: store.settings.detectExitCountryOnPing) { _, _ in store.save() }
         }
 
         Section(loc("Window")) {

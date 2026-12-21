@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "اختياري (يُنشأ تلقائيًا)";
 "Link password" = "كلمة مرور الرابط";
 "Optional" = "اختياري";
+"Detect exit countries on ping" = "اكتشاف دول الخروج عند اختبار الاتصال";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "يتحقق تلقائيًا من دولة الخروج الفعلية للخوادم المتاحة بعد اختبار الاتصال ويعرض علمها في كل صف.";

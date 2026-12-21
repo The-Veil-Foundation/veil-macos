@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "Optional (automatisch erzeugt)";
 "Link password" = "Link-Passwort";
 "Optional" = "Optional";
+"Detect exit countries on ping" = "Ausgangsländer beim Ping erkennen";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "Prüft nach dem Ping automatisch das tatsächliche Ausgangsland erreichbarer Server und zeigt dessen Flagge in jeder Zeile.";

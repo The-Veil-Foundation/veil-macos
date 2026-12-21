@@ -31,6 +31,9 @@ final class PingTester {
     #if os(macOS)
     /// Active relay chain entry and/or Yggdrasil overlay used for probes.
     var dialContext = VeilCoreProfileBuilder.DialContext()
+    /// Invoked on the main actor after a ping batch completes so the caller
+    /// can follow up with exit-country detection for newly reached servers.
+    var onPingBatchFinished: (@MainActor ([ProxyConfig], Bool) -> Void)?
     #endif
 
     /// Test a batch of servers concurrently (bounded), updating results live.
@@ -71,7 +74,12 @@ final class PingTester {
             await ProxyProbe.measure(candidates, request: request) { batch in
                 await self.applyResults(batch, mode: mode, generation: generation)
             }
-            _ = await MainActor.run { self.activeTasks.removeValue(forKey: taskID) }
+            await MainActor.run {
+                self.activeTasks.removeValue(forKey: taskID)
+                if self.resultGeneration == generation {
+                    self.onPingBatchFinished?(servers, tunActive)
+                }
+            }
         }
         #else
         let boundIndex: UInt32? = nil
@@ -155,6 +163,8 @@ final class PingTester {
     }
 
     func isTesting(_ id: UUID) -> Bool { testing.contains(id) }
+
+    func isDetectingCountry(_ id: UUID) -> Bool { detectingCountries.contains(id) }
 
     /// True once at least one server has been measured. The list filters read
     /// this to tell "nothing responded" apart from "nothing was measured".

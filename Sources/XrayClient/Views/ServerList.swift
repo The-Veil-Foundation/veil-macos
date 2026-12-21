@@ -237,7 +237,9 @@ struct ListSectionView: View {
                       pingMode: pinger.mode,
                       annotation: annotation,
                       autoTags: store.settings.autoTags,
-                      isChainEntry: store.settings.chainEntryServerID == server.id)
+                      isChainEntry: store.settings.chainEntryServerID == server.id,
+                      isDetectingCountry: pinger.isDetectingCountry(server.id),
+                      showExitCountry: store.settings.detectExitCountryOnPing)
         }
         .contentShape(Rectangle())
         .id(server.id)
