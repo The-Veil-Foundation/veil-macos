@@ -78,10 +78,15 @@ jobs:
       - name: Fetch veil-core binary
         run: Scripts/fetch-veil-core.sh
 
-      - name: Build & test
+      - name: Test
         run: |
-          swift build -c release
-          swift test
+          xcodebuild \
+            -project Veil.xcodeproj \
+            -scheme Veil \
+            -configuration Debug \
+            -derivedDataPath .build/xcode \
+            -destination "platform=macOS" \
+            test
 
       - name: Package Veil.app
         run: Scripts/package-app.sh "${{ steps.version.outputs.version }}"

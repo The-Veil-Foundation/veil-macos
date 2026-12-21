@@ -1,0 +1,8 @@
+#include "Version.xcconfig"
+#include "Signing.xcconfig"
+
+MACOSX_DEPLOYMENT_TARGET = 14.0
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+ENABLE_HARDENED_RUNTIME = NO
+COMBINE_HIDPI_IMAGES = YES

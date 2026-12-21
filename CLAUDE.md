@@ -9,26 +9,22 @@ SwiftUI. Swift 6, macOS 14+. The iPhone/iPad app lives in `The-Veil-Foundation/v
 compiles `Sources/XrayClient/Models` and `Core` from this repository as a submodule, so keep
 those two folders building for iOS (`#if os(macOS)` around anything Mac-only).
 
-This is a **Swift Package Manager executable**, not an Xcode project. There is no `.xcodeproj`
-to open for the Mac app.
+This is an **Xcode project** (`Veil.xcodeproj`, generated from `project.yml` via `xcodegen generate`), with `Package.swift` kept alongside for `swift test` (used by `veil-ios` submodule checks). Signing and version settings live in `Config/` (`Signing.xcconfig`, `Version.xcconfig`, `Shared.xcconfig`).
 
 ## Build and run
 
 ```bash
-Scripts/fetch-veil-core.sh   # fetch the pinned release before running tests
+Scripts/fetch-veil-core.sh   # fetch the pinned release before building or testing
 # Or build from the adjacent veil-core checkout with Scripts/build-veil-core.sh
 
-swift build                  # compile check
-swift test                   # tests
-swift run XrayClient         # quick unbundled GUI launch (System Proxy / UI only)
-Scripts/run-app.sh release   # assemble Veil.app and launch it
+open Veil.xcodeproj          # build/run/debug in Xcode (Cmd+R / Cmd+U)
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode build
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode test -destination 'platform=macOS'
+Scripts/run-app.sh release   # build Veil.app via xcodebuild and launch it
+xcodegen generate            # regenerate Veil.xcodeproj after editing project.yml or adding files
 ```
 
-`swift run XrayClient` opens the GUI window directly for quick UI/System Proxy development,
-while `Scripts/run-app.sh release` builds the full `Veil.app` bundle (executable renamed to
-`Veil`, bundle id `org.veil.app`) required for the TUN helper, camera QR `Info.plist`
-permission, notifications, app icon, and the Liquid Glass SDK version stamp. The app is called
-**Veil** everywhere user-facing.
+Xcode builds the full `Veil.app` bundle directly (executable `Veil`, bundle id `org.veil.app`, compiled `Resources/AppIcon.icon` Liquid Glass icon, localizations, `veil-core`, and `Contents/Library/VeilHelper`). Free/ad-hoc signing is configured in `Config/Signing.xcconfig`; set `DEVELOPMENT_TEAM` and signing identity there (or in gitignored `Config/Signing.local.xcconfig`) when a paid Apple Developer membership is available. The app is called **Veil** everywhere user-facing.
 
 `Scripts/package-app.sh [version] [arch]` is the CI equivalent: no `open`, takes a version
 argument and an optional architecture. `x86_64` cross-builds the Intel archive and names it

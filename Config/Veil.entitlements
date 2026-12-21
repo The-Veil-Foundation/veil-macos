@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Ad-hoc / free account builds require no entitlements.
+	     When migrating to NetworkExtension / App Groups with a paid
+	     Apple Developer account, add the entitlements here. -->
+</dict>
+</plist>

@@ -26,6 +26,7 @@ DerivedData/
 *.xcuserdatad/
 xcuserdata/
 *.xcworkspace
+Config/Signing.local.xcconfig
 
 # Editor
 .vscode/

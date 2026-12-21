@@ -44,7 +44,26 @@ jobs:
       - name: Build
         env:
           CONFIGURATION: ${{ inputs.configuration || 'debug' }}
-        run: swift build -c "$CONFIGURATION"
+        run: |
+          if [ "$CONFIGURATION" = "release" ]; then
+            XCODE_CONFIG="Release"
+          else
+            XCODE_CONFIG="Debug"
+          fi
+          xcodebuild \
+            -project Veil.xcodeproj \
+            -scheme Veil \
+            -configuration "$XCODE_CONFIG" \
+            -derivedDataPath .build/xcode \
+            -destination "platform=macOS" \
+            build
 
       - name: Test
-        run: swift test
+        run: |
+          xcodebuild \
+            -project Veil.xcodeproj \
+            -scheme Veil \
+            -configuration Debug \
+            -derivedDataPath .build/xcode \
+            -destination "platform=macOS" \
+            test
