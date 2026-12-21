@@ -5,6 +5,13 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.24.1] — 2026-12-21
+
+### Fixes & Parity
+
+- Preserved full Xray JSON configs (`rawConfigJSON`) and passed them verbatim to `veil-core` so `finalmask`, `xhttpSettings`, `realitySettings`, `routing.rules`, `routing.balancers` strategies and `fallbackTag`, `burstObservatory`, and `dns` are kept intact. Single-object Xray JSON configs with `remarks` now import as one named profile with `alternates`, and JSON config lists store each entry's own object without duplicating it on alternates.
+- Automatic subscription fetching (`requestAs == .automatic` with no custom User-Agent) now probes with `Happ/3.0.0` first and uses it when the panel returns a full config, falling back to Veil's default User-Agent otherwise (while propagating `maxDevicesReached` immediately).
+
 ## [1.24.0] — 2026-12-21
 
 ### Features

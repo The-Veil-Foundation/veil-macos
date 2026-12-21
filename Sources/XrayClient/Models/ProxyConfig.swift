@@ -145,6 +145,12 @@ struct ProxyConfig: Codable, Identifiable, Equatable {
     /// active balancer strategy instead of a single fixed address.
     var alternates: [ProxyConfig]?
 
+    /// Complete Xray JSON document this server was imported from, when the
+    /// subscription delivered a full config instead of share links. Preserved
+    /// verbatim for `veil-core` so routing rules, balancers, strategies,
+    /// `fallbackTag`, `burstObservatory`, `dns`, and `finalmask` survive.
+    var rawConfigJSON: String?
+
     /// True when this entry represents a client-side balancer group.
     var isBalancer: Bool { !(alternates?.isEmpty ?? true) }
 

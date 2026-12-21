@@ -184,6 +184,18 @@ enum SubscriptionPayloadParser {
                                  text: String, wasBase64: Bool) -> SubscriptionPayload {
         let outbounds = (json["outbounds"] as? [[String: Any]]) ?? []
 
+        if !isSingBox(json, outbounds: outbounds),
+           nonEmpty((json["remarks"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)) != nil {
+            return fromJSONList([json], raw: raw, text: text, wasBase64: wasBase64)
+        }
+
+        return parseSingleJSON(json, raw: raw, text: text, wasBase64: wasBase64)
+    }
+
+    private static func parseSingleJSON(_ json: [String: Any], raw: String,
+                                        text: String, wasBase64: Bool) -> SubscriptionPayload {
+        let outbounds = (json["outbounds"] as? [[String: Any]]) ?? []
+
         if isSingBox(json, outbounds: outbounds) {
             let endpoints = (json["endpoints"] as? [[String: Any]]) ?? []
             let all = outbounds + endpoints
@@ -198,7 +210,12 @@ enum SubscriptionPayloadParser {
                                                 "selector", "urltest"]))
         }
 
-        let servers = xrayServers(outbounds)
+        let singleJSON = canonicalJSONString(json) ?? text
+        let servers = xrayServers(outbounds).map { server -> ProxyConfig in
+            var server = server
+            server.rawConfigJSON = singleJSON
+            return server
+        }
         let xraySkips = skipNotes(outbounds, produced: servers, typeKey: "protocol",
                                   structural: ["freedom", "blackhole", "dns", "loopback"])
         return SubscriptionPayload(
@@ -252,7 +269,7 @@ enum SubscriptionPayloadParser {
         var skipped: [String: Int] = [:]
 
         for (position, config) in configs.enumerated() {
-            let part = fromJSON(config, raw: raw, text: text, wasBase64: wasBase64)
+            let part = parseSingleJSON(config, raw: raw, text: text, wasBase64: wasBase64)
             format = format ?? part.format
             for note in part.skipped { skipped[note.label, default: 0] += note.count }
             guard !part.servers.isEmpty else { continue }
@@ -278,9 +295,13 @@ enum SubscriptionPayloadParser {
             var entry = members[0]
             entry.name = remarks ?? (part.servers.count == 1 ? entry.name : "Profile \(position + 1)")
             if entry.serverDescription == nil { entry.serverDescription = description }
+            if entry.rawConfigJSON == nil, part.format == .xrayJSON || part.format == .xrayBase64 {
+                entry.rawConfigJSON = canonicalJSONString(config)
+            }
             let rest = members.dropFirst().map { node -> ProxyConfig in
                 var node = node
                 node.alternates = nil
+                node.rawConfigJSON = nil
                 return node
             }
             entry.alternates = rest.isEmpty ? nil : Array(rest)
@@ -664,6 +685,14 @@ enum SubscriptionPayloadParser {
         if let number = value as? NSNumber { return number.intValue }
         if let string = value as? String { return Int(string) }
         return nil
+    }
+
+    private static func canonicalJSONString(_ object: [String: Any]) -> String? {
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
