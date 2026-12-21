@@ -15,13 +15,11 @@ final class RuleTargetReachTests: XCTestCase {
         var settings = AppSettings()
         settings.customRules = [RoutingRule(target: .server(peer.id), domains: ["office.example"])]
         let config = try await checkedVeilProfile(active, [active, peer], settings)
-        let profiles = try XCTUnwrap(config["profiles"] as? [String: [String: Any]])
-        let selected = try XCTUnwrap(profiles[ProfileTags.server(active.id)])
-        let outbounds = try XCTUnwrap(selected["outbounds"] as? [[String: Any]])
+        let sharedOutbounds = try XCTUnwrap(config["shared_outbounds"] as? [[String: Any]])
         let routing = try XCTUnwrap(config["options"] as? [String: Any])
         let rules = try XCTUnwrap(routing["routingRules"] as? [[String: Any]])
         let tag = ProfileTags.server(peer.id)
-        XCTAssertTrue(outbounds.contains { $0["tag"] as? String == tag && $0["protocol"] as? String == "wireguard" })
+        XCTAssertTrue(sharedOutbounds.contains { $0["tag"] as? String == tag && $0["protocol"] as? String == "wireguard" })
         XCTAssertEqual(rules.first?["outboundTag"] as? String, tag)
     }
 

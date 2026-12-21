@@ -5,6 +5,23 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.24.0] — 2026-12-21
+
+### Features
+
+- Added optional **Detect exit countries on ping** (**Settings → Ping**, off by default): after pinging, Veil automatically checks the real exit country of reachable servers without a cached country and displays its flag on server rows (prepending the flag when the name has none, skipping duplicates, and showing a `→ 🇳🇱` badge when the actual exit differs from the flag in the name).
+- Aligned the server list protocol badge width so `VLESS` and `HYSTERIA2` latency columns line up cleanly.
+
+### Performance & Core
+
+- Hoisted routing outbounds, balancers, and helper outbounds (`chain-entry`, `yggdrasil`) to top-level `shared_outbounds` and `shared_balancers` instead of duplicating them into every server profile, keeping large (3,000+ node) subscriptions compact and raising the helper config size guard to 16 MB.
+- Updated to Veil Core 0.2.7 with `shared_outbounds` and `shared_balancers` support.
+
+### Build & Infrastructure
+
+- Migrated the macOS app to a native Xcode project (`Veil.xcodeproj`, generated from `project.yml`) with `Config/` xcconfig files ready for Developer ID / `NetworkExtension` signing, removing manual `.app` bundling scripts, the `vtool` SDK stamp workaround, and committed precompiled icon binaries (`Assets.car` / `AppIcon.icns`).
+- Added `/android` and `/android/latest` release-cache routes and Android `User-Agent` tracking to the updates worker.
+
 ## [1.23.0] — 2026-12-19
 
 ### Features
