@@ -5,6 +5,13 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.24.2] — 2026-12-21
+
+### Fixes
+
+- Fixed tunnel recovery after wake from sleep and network outages: `lastNetwork` is now cleared on sleep, wake, disconnect, and before the online guard in `scheduleNetworkRefresh(force:)` so subsequent path updates always refresh the core instead of being suppressed by a stale snapshot.
+- Added a prompt watchdog health check (`initialDelay: .seconds(3)`) after wake and network restore instead of waiting 180–300 seconds, and increased the post-wake refresh settling delay from 500 ms to 1 s.
+
 ## [1.24.1] — 2026-12-21
 
 ### Fixes & Parity
