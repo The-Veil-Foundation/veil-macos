@@ -10,24 +10,28 @@ git clone https://github.com/<your-fork>/veil-macos.git && cd veil-macos
 Scripts/fetch-veil-core.sh
 ```
 
-Swift Package Manager includes the resulting executable as a resource. To test local core
-changes, install Rust with Cargo and run `Scripts/build-veil-core.sh` with a checkout at `../veil-core`.
+Xcode bundles the resulting executable into `Veil.app` via a build phase (and `Package.swift`
+includes it for `swift test`). To test local core changes, install Rust with Cargo and run
+`Scripts/build-veil-core.sh` with a checkout at `../veil-core`.
 
 Build and run:
 
 ```bash
-Scripts/run-app.sh release
+open Veil.xcodeproj          # build, run, and debug Veil.app in Xcode (Cmd+R / Cmd+U)
+# or from the command line:
+Scripts/run-app.sh release   # build Veil.app via xcodebuild and launch it
 ```
 
-`run-app.sh` assembles `Veil.app` (Info.plist, icon, privileged helper payload, SDK version
-stamp, ad-hoc codesign) and opens it. `swift run XrayClient` launches the GUI window directly
-for quick UI or System Proxy work, though a real `.app` bundle is still required for TUN mode,
-camera QR scanning, notifications, and the Liquid Glass look. `swift build` on its own is fine
-for a compile check.
+`Veil.xcodeproj` is generated from `project.yml` via `xcodegen generate` (run that after
+editing `project.yml` or adding/removing source files). Signing and version settings live in
+`Config/` (`Signing.xcconfig`, `Version.xcconfig`, `Shared.xcconfig`), with free ad-hoc signing
+configured by default.
 
 Tests:
 
 ```bash
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode test -destination 'platform=macOS'
+# or via SwiftPM (also used by veil-ios submodule checks):
 swift test
 ```
 
@@ -112,31 +116,37 @@ Branch off `main`:
 
 ## Pull Requests
 
-One logical change per PR. CI (`swift build` + `swift test` on macOS 26) has to be green.
+One logical change per PR. CI (`xcodebuild build` + `xcodebuild test` on macOS 26) has to be green.
 
 Checklist:
 
 - [ ] Tests added or updated
 - [ ] `CHANGELOG.md` updated under the next version heading
 - [ ] User-facing strings added to `Sources/XrayClient/Resources/Localizations/*.lproj/Localizable.strings`
-- [ ] `swift test` passes
+- [ ] `Veil.xcodeproj` regenerated via `xcodegen generate` if files or targets changed
+- [ ] `xcodebuild test` (or `swift test`) passes
 - [ ] TUN or helper changes: daemon reinstalled and the tunnel actually brought up once
 - [ ] Generated profiles pass `veil-core check -c`.
 
 ## Project Layout
 
 ```
-Package.swift               SPM manifest — three targets, one executable
+project.yml                 XcodeGen spec for Veil.xcodeproj
+Veil.xcodeproj/             Xcode project (Veil, VeilHelper, VeilHelperKit, XrayClientTests)
+Config/                     Shared.xcconfig, Signing.xcconfig, Version.xcconfig, Info.plist, entitlements
+Package.swift               SPM manifest kept alongside for swift test / veil-ios submodule
 Sources/XrayClient/
   App.swift                 app entry, menu-bar extra, lifecycle
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     link parsing, config builders, cores, tunnel, routing, updates
-  Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
-  Resources/                veil-core (built, gitignored)
+  Views/                    ContentView, MenuBarContent, SettingsView, RoutingSheet, …
+  Resources/                Localizations/*.lproj and veil-core (fetched, gitignored)
 Sources/VeilHelperKit/      XPC protocol + input validation shared with the helper
 Sources/VeilHelper/         the privileged launchd daemon (native TUN and recovery)
-Scripts/                    fetch-veil-core.sh, build-veil-core.sh, run-app.sh, make-icon.sh, *-daemon.sh
+Resources/                  AppIcon.icon (compiled natively by Xcode)
+Scripts/                    fetch-veil-core.sh, build-veil-core.sh, run-app.sh, package-app.sh, *-daemon.sh
 Tests/XrayClientTests/      parsers, link builder, config builders, security, routing
+worker/                     Cloudflare Worker update proxy
 docs/                       agents.md (local control API contract), design specs
 ```
 

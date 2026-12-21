@@ -151,15 +151,12 @@ Scripts/fetch-veil-core.sh   # downloads pinned veil-core (architecture detected
 # or build locally from ../veil-core:
 # Scripts/build-veil-core.sh
 
-Scripts/run-app.sh release   # build, package into Veil.app, launch
+Scripts/run-app.sh release   # build Veil.app via Xcode and launch
+# or open Veil.xcodeproj directly in Xcode (Cmd+R)
 ```
 
-> `swift run XrayClient` launches the window directly for quick UI/System Proxy development,
-> while `run-app.sh` builds the full `Veil.app` bundle needed for TUN, camera QR,
-> notifications, the app icon, and Liquid Glass styling.
-
 ```bash
-swift test
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode test -destination 'platform=macOS'
 ```
 
 Needs a Swift 6 toolchain (Xcode 16+). See [CONTRIBUTING.md](CONTRIBUTING.md) for the full

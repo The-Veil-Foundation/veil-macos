@@ -158,15 +158,12 @@ Scripts/fetch-veil-core.sh   # скачивает veil-core (архитекту�
 # или собрать локально из ../veil-core:
 # Scripts/build-veil-core.sh
 
-Scripts/run-app.sh release   # собрать, упаковать в Veil.app и запустить
+Scripts/run-app.sh release   # собрать Veil.app через Xcode и запустить
+# или открыть Veil.xcodeproj напрямую в Xcode (Cmd+R)
 ```
 
-> `swift run XrayClient` открывает окно напрямую для быстрой отладки UI и System Proxy, а
-> `run-app.sh` собирает полноценный бандл `Veil.app` для TUN, QR-сканера с камеры,
-> уведомлений, иконки и оформления Liquid Glass.
-
 ```bash
-swift test
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode test -destination 'platform=macOS'
 ```
 
 Нужен тулчейн Swift 6 (Xcode 16+). Полная настройка окружения, стиль кода и чек-лист для PR —

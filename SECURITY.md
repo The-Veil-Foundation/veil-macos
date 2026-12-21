@@ -10,7 +10,7 @@ long-term-support branches.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.19.x (current release) | yes |
+| Latest release | yes |
 | older releases | no — update first |
 
 ## Reporting a vulnerability
@@ -29,8 +29,8 @@ What helps:
 - the Veil version (Settings → About) and the macOS version;
 - whether the connection used System Proxy or TUN mode;
 - the steps that reproduce the problem and what you expected instead;
-- matching log lines from Console, filtered by `dev.local.veil` or
-  `dev.local.veil.helper`, with any address or token removed.
+- matching log lines from Console, filtered by `org.veil.app` or
+  `org.veil.app.helper`, with any address or token removed.
 
 We aim to acknowledge a report within seven days and to agree on a disclosure
 timeline with you. This is a volunteer project: there is no bug bounty and no
