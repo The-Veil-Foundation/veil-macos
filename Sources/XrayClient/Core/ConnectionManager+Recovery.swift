@@ -19,14 +19,27 @@ extension ConnectionManager {
 
     /// Read the active engine's failure window over loopback. A second
     /// failure confirms the problem before we restart the core.
-    func startWatchdog() {
+    /// When `initialDelay` is set (e.g. after wake or network restore), the
+    /// first check runs promptly instead of waiting for the idle interval.
+    func startWatchdog(initialDelay: Duration? = nil) {
         stopWatchdog()
         guard autoReconnect, isNetworkSatisfied, !isSleeping else { return }
         watchdogTask = Task { [weak self] in
             var failures = 0
+            var pendingInitialDelay = initialDelay
             while !Task.isCancelled {
-                let interval = failures > 0 ? 10 : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 300 : 180)
-                do { try await Task.sleep(for: .seconds(interval), tolerance: .seconds(2)) }
+                let delay: Duration
+                let tolerance: Duration
+                if let initial = pendingInitialDelay {
+                    pendingInitialDelay = nil
+                    delay = initial
+                    tolerance = .milliseconds(500)
+                } else {
+                    let interval = failures > 0 ? 10 : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 300 : 180)
+                    delay = .seconds(interval)
+                    tolerance = .seconds(2)
+                }
+                do { try await Task.sleep(for: delay, tolerance: tolerance) }
                 catch { return }
                 guard let self, let client = self.controlClient, !self.isReconnecting else { return }
                 let attempt = self.connectionAttempt
@@ -94,35 +107,39 @@ extension ConnectionManager {
         let restored = satisfied && !isNetworkSatisfied
         isNetworkSatisfied = satisfied
         guard satisfied else {
+            lastNetwork = nil
             networkRecoveryTask?.cancel()
             stopWatchdog()
             return
         }
-        if restored { startWatchdog() }
-        scheduleNetworkRefresh(force: restored)
+        let needsForcedRefresh = restored || lastNetwork == nil
+        if needsForcedRefresh { startWatchdog(initialDelay: .seconds(3)) }
+        scheduleNetworkRefresh(force: needsForcedRefresh)
     }
 
     private func handleWillSleep() {
         isSleeping = true
+        lastNetwork = nil
         networkRecoveryTask?.cancel()
         stopWatchdog()
     }
 
     private func handleDidWake() {
         isSleeping = false
-        startWatchdog()
-        scheduleNetworkRefresh(force: true)
+        lastNetwork = nil
+        startWatchdog(initialDelay: .seconds(3))
+        scheduleNetworkRefresh(force: true, delay: .seconds(1))
     }
 
     /// DNS and path notifications can describe the same transition. Coalesce
     /// them so the core cuts stale pipes only once and ignores its own DNS writes.
-    private func scheduleNetworkRefresh(force: Bool = false) {
-        guard isConnected, isNetworkSatisfied, !isSleeping, let client = controlClient else { return }
+    private func scheduleNetworkRefresh(force: Bool = false, delay: Duration = .milliseconds(500)) {
         if force { lastNetwork = nil }
+        guard isConnected, isNetworkSatisfied, !isSleeping, let client = controlClient else { return }
         networkRecoveryTask?.cancel()
         let attempt = connectionAttempt
         networkRecoveryTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            do { try await Task.sleep(for: delay) } catch { return }
             guard let self, self.connectionAttempt == attempt, self.isConnected else { return }
             let network = PhysicalInterface.snapshot()
             guard self.lastNetwork != network else { return }
