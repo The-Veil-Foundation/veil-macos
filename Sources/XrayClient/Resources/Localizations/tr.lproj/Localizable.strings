@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "İsteğe bağlı (otomatik oluşturulur)";
 "Link password" = "Bağlantı parolası";
 "Optional" = "İsteğe bağlı";
+"Detect exit countries on ping" = "Ping sırasında çıkış ülkelerini algıla";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "Ping sonrasında erişilebilir sunucuların gerçek çıkış ülkesini otomatik olarak kontrol eder ve her satırda bayrağını gösterir.";

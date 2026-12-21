@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "Opsional (dibuat otomatis)";
 "Link password" = "Kata sandi tautan";
 "Optional" = "Opsional";
+"Detect exit countries on ping" = "Deteksi negara keluar saat ping";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "Secara otomatis memeriksa negara keluar sebenarnya dari server yang terjangkau setelah ping dan menampilkan benderanya di setiap baris.";

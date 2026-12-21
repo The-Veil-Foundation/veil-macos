@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "Необязательно (создаётся автоматически)";
 "Link password" = "Пароль линка";
 "Optional" = "Необязательно";
+"Detect exit countries on ping" = "Определять страну выхода при пинге";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "Автоматически проверяет реальную страну выхода доступных серверов после пинга и показывает флаг в строке.";

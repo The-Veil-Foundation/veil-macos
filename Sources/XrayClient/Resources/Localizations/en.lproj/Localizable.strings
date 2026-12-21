@@ -593,3 +593,5 @@
 "Optional (auto-generated)" = "Optional (auto-generated)";
 "Link password" = "Link password";
 "Optional" = "Optional";
+"Detect exit countries on ping" = "Detect exit countries on ping";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row.";

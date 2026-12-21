@@ -592,3 +592,5 @@
 "Optional (auto-generated)" = "任意（自動生成）";
 "Link password" = "リンクパスワード";
 "Optional" = "任意";
+"Detect exit countries on ping" = "Ping時に出口国を検出";
+"Automatically checks the real exit country of reachable servers after pinging and shows its flag on each row." = "Ping後に応答したサーバーの実際の出口国を自動検出し、各行に国旗を表示します。";

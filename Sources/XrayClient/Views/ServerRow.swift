@@ -15,6 +15,10 @@ struct ServerRow: View {
     var autoTags = false
     /// True when this server is currently selected as the chain entry hop.
     var isChainEntry = false
+    /// True while this server's real exit country is being probed.
+    var isDetectingCountry = false
+    /// Whether to display the measured exit country flag on the row.
+    var showExitCountry = false
 
     @State private var isHovered = false
 
@@ -38,11 +42,36 @@ struct ServerRow: View {
                     .foregroundStyle(.secondary)
             }
 
+            let exitCode = showExitCountry ? annotation.exitCountry.flatMap(NodeFacets.normalizedCountryCode) : nil
+            let exitFlag = exitCode.map(NodeFacets.flag(for:)) ?? ""
+            let nameHasFlag = server.name.unicodeScalars.filter { (0x1F1E6...0x1F1FF).contains($0.value) }.count >= 2
+
+            if !exitFlag.isEmpty, !nameHasFlag {
+                Text(exitFlag)
+                    .font(.system(size: 13))
+                    .help(Text("\(NodeFacets.countryName(for: exitCode!)) (\(exitCode!))"))
+            } else if showExitCountry, isDetectingCountry, !nameHasFlag {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.65)
+                    .frame(width: 14, height: 14)
+                    .help(loc("Checking exit countries…"))
+            }
+
             Text(server.name)
                 .font(.system(size: 13, weight: isActive || isSelected ? .medium : .regular))
                 .foregroundStyle(annotation.hidden ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .truncationMode(.tail)
                 .layoutPriority(1)
+
+            if !exitFlag.isEmpty, nameHasFlag, !server.name.contains(exitFlag), let exitCode {
+                Text("→ \(exitFlag)")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5.5).padding(.vertical, 1.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    .help(Text("\(NodeFacets.countryName(for: exitCode)) (\(exitCode))"))
+            }
 
             // The user's own labels are drawn in the accent colour; the ones
             // read out of the name are plainer, because they are a reading
@@ -97,7 +126,7 @@ struct ServerRow: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .frame(minWidth: 56)
+                        .frame(minWidth: 68)
                         .background(Color.primary.opacity(0.055), in: Capsule())
                 }
             }

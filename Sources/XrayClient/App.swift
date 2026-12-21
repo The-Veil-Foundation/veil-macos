@@ -98,6 +98,17 @@ struct XrayClientApp: App {
         ThemeDissolve.warmUp()
         connection.loc = loc
         connection.bind(store)
+        pinger.onPingBatchFinished = { [weak store, weak pinger] servers, tunActive in
+            guard let store, let pinger, store.settings.detectExitCountryOnPing else { return }
+            let missing = servers.filter { server in
+                guard let reading = pinger.latency(for: server.id), reading != nil else { return false }
+                return store.annotation(for: server.id).exitCountry == nil
+            }
+            guard !missing.isEmpty else { return }
+            pinger.detectCountries(missing, tunActive: tunActive) { [weak store] detected in
+                store?.recordExitCountries(detected)
+            }
+        }
         NotificationManager.installDelegate()
         control.onLog = { [weak connection] line in
             connection?.appendLog(line)
