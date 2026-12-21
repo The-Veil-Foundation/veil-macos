@@ -1,0 +1,16 @@
+// Free / ad-hoc signing by default so anyone can build without a paid
+// Apple Developer membership.
+//
+// When a paid Apple Developer account is available (for Developer ID
+// notarization, SMAppService, or NetworkExtension):
+//   1. Create Config/Signing.local.xcconfig (gitignored) or edit below:
+//        CODE_SIGN_STYLE = Automatic
+//        DEVELOPMENT_TEAM = <YOUR_TEAM_ID>
+//        CODE_SIGN_IDENTITY = Apple Development
+//      (or "Developer ID Application" with Manual signing for notarized releases)
+//   2. Add the required entitlements to Config/Veil.entitlements.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"

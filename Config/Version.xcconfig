@@ -1,0 +1,3 @@
+// Single source of truth for the app version (synced with VERSION by Scripts/set-version.sh).
+MARKETING_VERSION = 1.23.0
+CURRENT_PROJECT_VERSION = 1.23.0
