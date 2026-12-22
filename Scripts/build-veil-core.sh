@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds the Rust veil-core binary from ../veil-core and installs it into
-# Sources/XrayClient/Resources/veil-core.
+# Sources/Veil/Resources/veil-core.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CORE_REPO="${VEIL_CORE_DIR:-${ROOT}/../veil-core}"
-DEST="${ROOT}/Sources/XrayClient/Resources/veil-core"
+DEST="${ROOT}/Sources/Veil/Resources/veil-core"
 
 if [ ! -f "${CORE_REPO}/Cargo.toml" ]; then
   echo "ERROR: veil-core repository not found at ${CORE_REPO}" >&2

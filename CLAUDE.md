@@ -6,8 +6,10 @@ Guidance for Claude Code (and other agents) working in this repository.
 
 **Veil** is a native macOS VPN client powered by Veil Core and written in
 SwiftUI. Swift 6, macOS 14+. The iPhone/iPad app lives in `The-Veil-Foundation/veil-ios` and
-compiles `Sources/XrayClient/Models` and `Core` from this repository as a submodule, so keep
-those two folders building for iOS (`#if os(macOS)` around anything Mac-only).
+pins a revision of this repository as a submodule. Keep `Sources/Veil/Models` and `Core`
+building for iOS (`#if os(macOS)` around anything Mac-only). When updating the iOS pin
+past the module rename, update both source group paths in the iOS Xcode project to
+`macos/Sources/Veil/Models` and `macos/Sources/Veil/Core` in the same commit.
 
 This is an **Xcode project** (`Veil.xcodeproj`, generated from `project.yml` via `xcodegen generate`), with `Package.swift` kept alongside for `swift test` (used by `veil-ios` submodule checks). Signing and version settings live in `Config/` (`Signing.xcconfig`, `Version.xcconfig`, `Shared.xcconfig`).
 
@@ -42,13 +44,13 @@ remain in Swift types and JSON formats. Tests need only the Veil Core executable
 ### Layout
 
 ```
-Sources/XrayClient/Models/      ProxyConfig, Subscription, AppSettings, Routing
-Sources/XrayClient/Core/        parsing, config builders, cores, tunnel, routing, updates
-Sources/XrayClient/Views/       ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
+Sources/Veil/Models/            ProxyConfig, Subscription, AppSettings, Routing
+Sources/Veil/Core/              parsing, config builders, cores, tunnel, routing, updates
+Sources/Veil/Views/             ContentView, MenuBarContent, SettingsView, RoutingSheet, …
 Sources/VeilHelperKit/          XPC protocol + input validation shared with the helper
 Sources/VeilHelper/             the privileged launchd daemon
 Scripts/                        fetch-*, cores.lock, run-app.sh, *-daemon.sh, set-version.sh
-Tests/XrayClientTests/          parsers, link builder, config builders, security, routing
+Tests/VeilTests/                parsers, link builder, config builders, security, routing
 docs/                           agents.md (MCP tools and the control contract), design specs
 ```
 
@@ -72,7 +74,7 @@ Reinstalling the daemon is unnecessary for the Swift test suite.
 
 ### Localization lives in `.lproj/Localizable.strings`
 
-`Sources/XrayClient/Resources/Localizations/<lang>.lproj/Localizable.strings` holds all
+`Sources/Veil/Resources/Localizations/<lang>.lproj/Localizable.strings` holds all
 translations, processed by SPM (`defaultLocalization: "en"`) and loaded by `Loc` via `Bundle`
 so language switching works live without restarting. Every user-facing string goes through
 `Loc`, and `LocalizationTests` verifies completeness across all 11 non-English languages.
@@ -88,7 +90,7 @@ Deleting from a collection bound to a `ForEach` must pass the id **by value**. R
 `$rule` binding inside `removeAll` traps with an exclusivity conflict (SIGABRT) — this was a
 real crash in `RoutingSheet`.
 
-### Xray routing
+### Geo routing
 
 Do not use `geoip:private`; it needs `geoip.dat`. Use explicit private CIDRs.
 

@@ -181,20 +181,20 @@ xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode te
 
 ## Другие платформы
 
-- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios). Собирает
-  `Sources/XrayClient/Models` и `Core` из этого репозитория через submodule, так что изменения там
-  попадают в оба приложения.
+- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios). Использует общие модели и код
+  из этого репозитория. Изменения попадают в iOS после обновления подмодуля.
 - **Android / Android TV** — [veil-android](https://github.com/The-Veil-Foundation/veil-android),
-  порт iOS-приложения на Kotlin Multiplatform с тем же ядром Xray.
+  клиент на Kotlin Multiplatform с ядром Veil Core.
 
 ## Структура проекта
 
 ```
-Sources/XrayClient/
-  App.swift                 точка входа, пункт в строке меню, жизненный цикл
+Sources/Veil/
+  Entry.swift               точка входа
+  VeilApp.swift             главное окно, строка меню и жизненный цикл приложения
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     разбор ссылок, сборка конфигов, ядра, туннель, маршруты, обновления
-  Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
+  Views/                    ContentView, MenuBarContent, SettingsView, RoutingSheet, …
   Resources/                veil-core (скачивается, не в git)
 Sources/VeilHelperKit/      XPC-протокол и валидация входных данных, общие с помощником
 Sources/VeilHelper/         привилегированный launchd-демон (запускает veil-core для TUN)

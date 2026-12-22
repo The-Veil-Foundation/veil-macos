@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}"
-if [ ! -x Sources/XrayClient/Resources/veil-core ]; then
+if [ ! -x Sources/Veil/Resources/veil-core ]; then
   echo "Missing veil-core. Run Scripts/fetch-veil-core.sh first." >&2
   exit 1
 fi

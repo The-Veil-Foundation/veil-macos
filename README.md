@@ -174,20 +174,20 @@ development setup, code style and PR checklist.
 
 ## Other platforms
 
-- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios). It compiles this
-  repository's `Sources/XrayClient/Models` and `Core` through a submodule, so changes there reach
-  both apps.
+- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios). It shares the models and core code
+  through a pinned submodule. Changes reach iOS when that pin is updated.
 - **Android / Android TV** — [veil-android](https://github.com/The-Veil-Foundation/veil-android),
-  a Kotlin Multiplatform port of the iOS app on the same Xray core.
+  a Kotlin Multiplatform client powered by Veil Core.
 
 ## Project layout
 
 ```
-Sources/XrayClient/
-  App.swift                 app entry, menu-bar extra, lifecycle
+Sources/Veil/
+  Entry.swift               executable entry point
+  VeilApp.swift             main window, menu bar and app lifecycle
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     link parsing, config builders, cores, tunnel, routing, updates
-  Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
+  Views/                    ContentView, MenuBarContent, SettingsView, RoutingSheet, …
   Resources/                veil-core (fetched, not in git)
 Sources/VeilHelperKit/      XPC protocol + input validation shared with the helper
 Sources/VeilHelper/         the privileged launchd daemon (runs veil-core for TUN)

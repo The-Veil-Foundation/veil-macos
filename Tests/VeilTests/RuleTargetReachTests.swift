@@ -1,0 +1,43 @@
+import XCTest
+@testable import Veil
+
+/// Whether a rule that names a specific node actually sends traffic there.
+///
+/// "This domain through the WireGuard peer" is the thing routing is for, and it
+/// is also the thing that fails silently: the rule is stored, the UI shows it,
+/// and the traffic goes out of the default outbound because the node it names
+/// was never built into the configuration.
+final class RuleTargetReachTests: XCTestCase {
+
+    func testVeilCoreLoadsTheRuleAndItsWireGuardTarget() async throws {
+        let active = vless("NL-01")
+        let peer = wireguard("Home")
+        var settings = AppSettings()
+        settings.customRules = [RoutingRule(target: .server(peer.id), domains: ["office.example"])]
+        let config = try await checkedVeilProfile(active, [active, peer], settings)
+        let sharedOutbounds = try XCTUnwrap(config["shared_outbounds"] as? [[String: Any]])
+        let routing = try XCTUnwrap(config["options"] as? [String: Any])
+        let rules = try XCTUnwrap(routing["routingRules"] as? [[String: Any]])
+        let tag = ProfileTags.server(peer.id)
+        XCTAssertTrue(sharedOutbounds.contains { $0["tag"] as? String == tag && $0["protocol"] as? String == "wireguard" })
+        XCTAssertEqual(rules.first?["outboundTag"] as? String, tag)
+    }
+
+    // MARK: - Helpers
+
+    private func vless(_ name: String) -> ProxyConfig {
+        var node = ProxyConfig(name: name, proto: .vless, address: "1.2.3.4", port: 443)
+        node.uuid = UUID().uuidString
+        node.security = .tls
+        node.sni = "example.com"
+        return node
+    }
+
+    private func wireguard(_ name: String) -> ProxyConfig {
+        var node = ProxyConfig(name: name, proto: .wireguard, address: "5.6.7.8", port: 51820)
+        node.privateKey = "SL1yR4sCSlTfAkFLAo0T0LOQkpCVQ0kSKXJ3Zm1IeVk="
+        node.peerPublicKey = "1J0kRXNnaUdRb3BWWkR0QlhzUGxKc2JFaGZ0VnZBUT0="
+        node.localAddresses = ["10.0.0.2/32"]
+        return node
+    }
+}

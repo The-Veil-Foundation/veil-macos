@@ -5,6 +5,10 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed the macOS Swift module and SwiftPM executable from `XrayClient` to `Veil`. Use `swift run Veil` for local development. Existing settings and subscriptions stay in place.
+
 ### Added
 
 - Open `veil://add/` links from subscription pages, the clipboard or a QR code. Veil shows the subscription URL and device ID settings for review before contacting the provider.
