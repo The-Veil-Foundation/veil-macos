@@ -33,4 +33,5 @@ Config/Signing.local.xcconfig
 
 # Local tooling / caches
 .gstack/
+.spannercg/
 worker/.wrangler/

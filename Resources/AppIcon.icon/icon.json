@@ -14,10 +14,12 @@
           "name" : "Shield left"
         },
         {
+          "blend-mode" : "multiply",
           "fill" : {
             "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
           },
           "glass" : true,
+          "hidden" : false,
           "image-name" : "ShieldRight.svg",
           "name" : "Shield right"
         }
