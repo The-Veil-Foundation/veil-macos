@@ -5,6 +5,10 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Open `veil://add/` links from subscription pages, the clipboard or a QR code. Veil shows the subscription URL and device ID settings for review before contacting the provider.
+
 ## [1.24.2] — 2026-12-21
 
 ### Fixes

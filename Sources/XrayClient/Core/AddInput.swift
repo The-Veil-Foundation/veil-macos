@@ -25,6 +25,23 @@ enum AddInput: Equatable {
 /// (`vless://` … vs `http(s)://`), so links are tried first and a URL is only
 /// considered once nothing parsed as a server.
 enum AddInputClassifier {
+    /// Remnawave templates can embed the URL literally or encode it as a whole.
+    /// Reading just the outer URL's path would strip signed queries and fragments.
+    static func subscriptionFromDeepLink(_ raw: String) -> String? {
+        let prefix = "veil://add/"
+        guard raw.prefix(prefix.count).lowercased() == prefix else { return nil }
+        let payload = String(raw.dropFirst(prefix.count))
+        // Never unescape a literal URL: %2F, %26, etc. may be part of a token.
+        let literal = payload.prefix(8).lowercased()
+        let candidate = literal.hasPrefix("https://") || literal.hasPrefix("http://")
+            ? payload : payload.removingPercentEncoding
+        guard let candidate,
+              !candidate.contains(where: { $0.isWhitespace || $0 == "\\" }),
+              candidate.rangeOfCharacter(from: .controlCharacters) == nil,
+              let url = URL(string: candidate, encodingInvalidCharacters: false),
+              url.user == nil, url.password == nil else { return nil }
+        return subscriptionURL(candidate)
+    }
 
     /// Returns the trimmed URL when `raw` is a single-line `http(s)://` URL with
     /// a non-empty host — the one shape that could be either a subscription URL
@@ -36,6 +53,9 @@ enum AddInputClassifier {
     static func classify(_ raw: String, httpPreference: HTTPInputRole? = nil) -> AddInput {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .unrecognized }
+        if trimmed.prefix(7).lowercased() == "veil://" {
+            return subscriptionFromDeepLink(trimmed).map(AddInput.subscription) ?? .unrecognized
+        }
 
         if let httpPreference, let url = subscriptionURL(trimmed) {
             switch httpPreference {

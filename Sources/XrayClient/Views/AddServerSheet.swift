@@ -11,7 +11,7 @@ struct AddServerSheet: View {
     @Environment(Loc.self) private var loc
     @Environment(\.dismiss) private var dismiss
 
-    @State private var text = ""
+    @State private var text: String
     @State private var nameText = ""
     @State private var isLoading = false
     @State private var separateID = true
@@ -23,6 +23,12 @@ struct AddServerSheet: View {
     @State private var requestAs: SubscriptionRequestProfile = .automatic
     @State private var httpRoleOverride: HTTPInputRole?
     @FocusState private var editorFocused: Bool
+
+    init(subscriptionURL: String? = nil) {
+        _text = State(initialValue: subscriptionURL ?? "")
+        // A bare host with a port can otherwise be detected as an HTTP proxy.
+        _httpRoleOverride = State(initialValue: subscriptionURL == nil ? nil : .subscription)
+    }
 
     private var ambiguousHTTP: String? { AddInputClassifier.ambiguousHTTPURL(text) }
     private var autoInput: AddInput { AddInputClassifier.classify(text) }

@@ -12,7 +12,13 @@ struct ContentView: View {
     @Environment(UpdateChecker.self) private var updater
     @Environment(Loc.self) private var loc
 
-    @State private var showAddSheet = false
+    private struct AddDraft: Identifiable {
+        let id = UUID()
+        var subscriptionURL: String?
+    }
+
+    @State private var addDraft: AddDraft?
+    @State private var pendingSubscription: String?
     @State private var showRouteSheet = false
     @State private var showLog = false
     @State private var isRefreshing = false
@@ -118,6 +124,22 @@ struct ContentView: View {
         store.subscriptions.isEmpty && !connection.isConnected && connection.state != .connecting
     }
 
+    private func openSubscription(_ url: URL) {
+        guard let subscription = AddInputClassifier.subscriptionFromDeepLink(url.absoluteString) else { return }
+        openWindow(id: WindowID.main)
+        NSApp.activate()
+        // Never overwrite an edit or interrupt an import. Keep at most one waiting link.
+        guard addDraft?.subscriptionURL != subscription else { return }
+        pendingSubscription = subscription
+        presentPendingSubscription()
+    }
+
+    private func presentPendingSubscription() {
+        guard addDraft == nil, !showRouteSheet, let pendingSubscription else { return }
+        self.pendingSubscription = nil
+        addDraft = AddDraft(subscriptionURL: pendingSubscription)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if needsFirstServer {
@@ -163,8 +185,13 @@ struct ContentView: View {
             }
         }
         .environment(\.compactLayout, isCompact)
-        .sheet(isPresented: $showAddSheet) { AddServerSheet().amoledSurface() }
-        .sheet(isPresented: $showRouteSheet) { RouteChainSheet().amoledSurface() }
+        .onOpenURL(perform: openSubscription)
+        .sheet(item: $addDraft, onDismiss: presentPendingSubscription) { draft in
+            AddServerSheet(subscriptionURL: draft.subscriptionURL).amoledSurface()
+        }
+        .sheet(isPresented: $showRouteSheet, onDismiss: presentPendingSubscription) {
+            RouteChainSheet().amoledSurface()
+        }
         // Measure once on the first appearance, so the list carries latencies
         // without the user having to know a Test Ping button exists.
         .task {
@@ -792,7 +819,7 @@ struct ContentView: View {
             .frame(maxWidth: 380)
             .padding(.top, 20)
 
-            Button { showAddSheet = true } label: {
+            Button { addDraft = AddDraft() } label: {
                 Label(loc("Add Server"), systemImage: "plus")
                     .font(.headline)
                     .frame(minWidth: 180, minHeight: 32)
@@ -844,7 +871,7 @@ struct ContentView: View {
 
     private var dockListActions: some View {
         HStack(spacing: 8) {
-            Button { showAddSheet = true } label: {
+            Button { addDraft = AddDraft() } label: {
                 ViewThatFits(in: .horizontal) {
                     if !isCompact {
                         Label(loc("Add"), systemImage: "plus")

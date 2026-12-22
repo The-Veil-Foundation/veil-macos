@@ -131,6 +131,16 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
    act on the remembered server.
 4. **Route** — *Settings → Routing → Configure…*. Pick a preset or build your own rules.
 
+### Subscription links
+
+Open `veil://add/https://panel.example.com/sub/example` to review a subscription in Veil.
+You can also paste the link into **Add** or scan it as a QR code. Veil contacts the
+provider only after you confirm with **Add**.
+
+For a Remnawave subscription page, use `veil://add/{{SUBSCRIPTION_LINK}}` as the macOS
+button link. The destination must be an HTTP or HTTPS URL without embedded credentials.
+You can percent-encode the entire destination once to preserve special characters.
+
 ## How it works
 
 ```

@@ -58,6 +58,42 @@ final class AddInputTests: XCTestCase {
                        .subscription("http://panel.example.com/s"))
     }
 
+    func testVeilAddPreservesSignedSubscriptionURL() throws {
+        let target = "https://panel.example.com:8443/sub/a%2Fb?sig=a+b%26c%3D&tag=1&tag=2#Home"
+        let raw = "veil://add/" + target
+        let opened = try XCTUnwrap(URL(string: raw))
+        XCTAssertEqual(AddInputClassifier.subscriptionFromDeepLink(opened.absoluteString), target)
+        XCTAssertEqual(AddInputClassifier.classify(raw), .subscription(target))
+    }
+
+    func testVeilAddUnwrapsExactlyOneEncodingLayer() throws {
+        let target = "https://panel.example.org/sub/a%2Fb?q=%2B%23%25&lang=ru"
+        let encoded = try XCTUnwrap(target.addingPercentEncoding(withAllowedCharacters: .alphanumerics))
+        XCTAssertEqual(AddInputClassifier.classify("VEIL://ADD/" + encoded), .subscription(target))
+        let twice = try XCTUnwrap(encoded.addingPercentEncoding(withAllowedCharacters: .alphanumerics))
+        XCTAssertEqual(AddInputClassifier.classify("veil://add/" + twice), .unrecognized)
+    }
+
+    func testVeilAddTreatsHostWithPortAsSubscription() {
+        let target = "http://127.0.0.1:8080"
+        XCTAssertEqual(AddInputClassifier.classify("veil://add/" + target), .subscription(target))
+        XCTAssertEqual(AddInputClassifier.classify(target, httpPreference: .subscription), .subscription(target))
+    }
+
+    func testVeilAddRejectsOtherCommandsAndInvalidDestinations() {
+        for raw in [
+            "other://add/https://example.com", "veil://remove/https://example.com",
+            "veil://add.evil/https://example.com", "veil://add@evil/https://example.com",
+            "veil://add/", "veil://add/https:///sub", "veil://add/file:///tmp/sub",
+            "veil://add/veil://add/https://example.com", "veil://add/https://good.example@evil.example",
+            "veil://add/https%3A%2F%2Fexample.com%0Ahttps%3A%2F%2Fother.example",
+            "veil://add/https://example.com/sub\n" + vless, "veil://add/" + vless
+        ] {
+            XCTAssertNil(AddInputClassifier.subscriptionFromDeepLink(raw))
+            XCTAssertEqual(AddInputClassifier.classify(raw), .unrecognized)
+        }
+    }
+
     /// Some panels hand out the subscription URL base64-wrapped.
     func testBase64WrappedSubscriptionURL() {
         let encoded = Data("https://panel.example.com/sub/abc".utf8).base64EncodedString()
