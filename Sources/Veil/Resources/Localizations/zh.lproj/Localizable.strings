@@ -18,6 +18,7 @@
 "Add" = "添加";
 "Add DNS rule" = "添加 DNS 规则";
 "Add Server" = "添加服务器";
+"Add Server or Subscription…" = "添加服务器或订阅…";
 "Add a server first." = "请先添加服务器。";
 "Paste a server or subscription link, or scan a QR code." = "粘贴服务器链接或订阅链接，或扫描二维码。";
 "Add a tag…" = "添加标签…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "可供助手使用";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "来自 allow-domains 项目的现成域名与子网列表。选中后会添加一条匹配其中全部条目的规则。";
 "Refresh" = "刷新";
+"Refresh Subscriptions" = "刷新订阅";
 "Refresh now" = "立即刷新";
 "Refuse these names" = "拒绝这些域名";
 "Refused" = "已拒绝";

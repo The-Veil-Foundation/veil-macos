@@ -5,6 +5,47 @@ import XCTest
 
 final class StorePersistenceTests: XCTestCase {
     @MainActor
+    func testSubscriptionRemovalRechecksActiveServerAndGroupAtConfirmation() throws {
+        let previous = Keychain.swapVaultForTesting(Keychain.inMemoryVaultForTesting())
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))
+        defer {
+            store.flushPendingSave()
+            _ = Keychain.swapVaultForTesting(previous)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let node = ProxyConfig(name: "Alpha", proto: .vless, address: "node.example", port: 443)
+        let group = ServerGroup(name: "Fastest", kind: .urltest, memberIDs: [node.id])
+        let id = try XCTUnwrap(store.addOrUpdateSubscription(name: "Panel", url: "https://panel.example/sub",
+                                                            servers: [node], groups: [group],
+                                                            metadata: .init(), format: .links))
+        store.select(group.id)
+        store.setChainEntry(node.id)
+        store.annotate(node.id) { $0.tags = ["Pinned"] }
+        XCTAssertTrue(store.canRemoveSubscription(id: id, protecting: []))
+        // A connection started after the menu opened.
+        for active in [node.id, group.id] {
+            XCTAssertFalse(store.canRemoveSubscription(id: id, protecting: [active]))
+            store.removeSubscription(id: id, protecting: [active])
+            XCTAssertEqual(store.subscriptions.first?.id, id)
+            XCTAssertEqual(store.selectedServerID, group.id)
+            XCTAssertEqual(store.annotation(for: node.id).tags, ["Pinned"])
+        }
+        store.removeSubscription(id: id, protecting: [])
+        XCTAssertTrue(store.subscriptions.isEmpty)
+        XCTAssertNil(store.selectedServerID)
+        XCTAssertNil(store.settings.lastSelectedServerID)
+        XCTAssertNil(store.settings.chainEntryServerID)
+        XCTAssertNil(store.settings.nodeAnnotations[node.id])
+        XCTAssertFalse(store.canRemoveSubscription(id: id, protecting: []))
+
+        store.addManualServer(node)
+        let manual = try XCTUnwrap(store.subscriptions.first?.id)
+        store.removeSubscription(id: manual, protecting: [])
+        XCTAssertEqual(store.allServers.first?.id, node.id)
+    }
+
+    @MainActor
     func testUndoAndRedoManualDeletionPreserveSelectionOrderAndLaterEdits() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))

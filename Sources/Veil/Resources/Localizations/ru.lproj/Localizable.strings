@@ -18,6 +18,7 @@
 "Add" = "Добавить";
 "Add DNS rule" = "Добавить правило DNS";
 "Add Server" = "Добавить сервер";
+"Add Server or Subscription…" = "Добавить сервер или подписку…";
 "Add a server first." = "Сначала добавьте сервер.";
 "Paste a server or subscription link, or scan a QR code." = "Вставьте ссылку на сервер или подписку либо отсканируйте QR-код.";
 "Add a tag…" = "Добавить тег…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "Готово для ассистентов";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "Готовые списки доменов и подсетей из проекта allow-domains. Выбранный список добавляет правило, которое ловит всё из него.";
 "Refresh" = "Обновить";
+"Refresh Subscriptions" = "Обновить подписки";
 "Refresh now" = "Обновить сейчас";
 "Refuse these names" = "Отклонять эти имена";
 "Refused" = "Отклоняется";

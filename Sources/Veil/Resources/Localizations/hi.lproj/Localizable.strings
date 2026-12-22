@@ -18,6 +18,7 @@
 "Add" = "जोड़ें";
 "Add DNS rule" = "DNS नियम जोड़ें";
 "Add Server" = "सर्वर जोड़ें";
+"Add Server or Subscription…" = "सर्वर या सदस्यता जोड़ें…";
 "Add a server first." = "पहले एक सर्वर जोड़ें।";
 "Paste a server or subscription link, or scan a QR code." = "सर्वर या सदस्यता का लिंक पेस्ट करें या QR कोड स्कैन करें।";
 "Add a tag…" = "टैग जोड़ें…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "सहायकों के लिए तैयार";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "allow-domains परियोजना की तैयार डोमेन और सबनेट सूचियाँ। कोई चुनने पर एक नियम जुड़ता है जो उसकी सारी प्रविष्टियों से मेल खाता है।";
 "Refresh" = "ताज़ा करें";
+"Refresh Subscriptions" = "सदस्यताएँ रीफ़्रेश करें";
 "Refresh now" = "अभी ताज़ा करें";
 "Refuse these names" = "इन नामों को अस्वीकार करें";
 "Refused" = "अस्वीकृत";

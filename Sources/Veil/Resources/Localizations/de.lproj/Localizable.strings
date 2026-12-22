@@ -18,6 +18,7 @@
 "Add" = "Hinzufügen";
 "Add DNS rule" = "DNS-Regel hinzufügen";
 "Add Server" = "Server hinzufügen";
+"Add Server or Subscription…" = "Server oder Abonnement hinzufügen…";
 "Add a server first." = "Zuerst einen Server hinzufügen.";
 "Paste a server or subscription link, or scan a QR code." = "Füge einen Server- oder Abo-Link ein oder scanne einen QR-Code.";
 "Add a tag…" = "Tag hinzufügen…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "Bereit für Assistenten";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "Fertige Domain- und Subnetzlisten aus dem Projekt allow-domains. Eine Auswahl fügt eine Regel hinzu, die alles darin trifft.";
 "Refresh" = "Aktualisieren";
+"Refresh Subscriptions" = "Abonnements aktualisieren";
 "Refresh now" = "Jetzt aktualisieren";
 "Refuse these names" = "Diese Namen ablehnen";
 "Refused" = "Abgelehnt";

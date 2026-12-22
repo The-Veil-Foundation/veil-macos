@@ -548,11 +548,40 @@ extension View {
     }
 }
 
+/// Only the frontmost main window publishes these commands. A missing
+/// action disables its menu item and shortcut, including in other windows.
+struct MainWindowActions {
+    var add: (() -> Void)?
+    var search: (() -> Void)?
+    var refresh: (() -> Void)?
+    var ping: (() -> Void)?
+    var disconnect: (() -> Void)?
+    var route: (() -> Void)?
+    var log: (() -> Void)?
+}
+
+struct ServerListActions {
+    var connect: (() -> Void)?
+    var delete: (() -> Void)?
+    var copyLink: (() -> Void)?
+    var rename: (() -> Void)?
+    var showQR: (() -> Void)?
+    var listFocused: Bool
+    var connected: Bool
+}
+
+extension FocusedValues {
+    @Entry var mainWindowActions: MainWindowActions?
+    @Entry var serverListActions: ServerListActions?
+}
+
 /// The application menu: About, Check for Updates, Settings.
 ///
 /// The standard About panel is replaced so the version, the build and the
 /// project links sit together; everything else in the menu is AppKit's own.
 private struct VeilCommands: Commands {
+    @FocusedValue(\.mainWindowActions) private var main
+    @FocusedValue(\.serverListActions) private var list
     let loc: Loc
     let updater: UpdateChecker
     let store: ServerStore
@@ -575,6 +604,46 @@ private struct VeilCommands: Commands {
                     }
                 }
             }
+        }
+        CommandMenu(loc("Server")) {
+            Button(loc("Add Server or Subscription…")) { main?.add?() }
+                .keyboardShortcut("n")
+                .disabled(main?.add == nil)
+            Button(loc("Search servers…")) { main?.search?() }
+                .keyboardShortcut("f")
+                .disabled(main?.search == nil)
+            Divider()
+            Button(loc("Refresh Subscriptions")) { main?.refresh?() }
+                .keyboardShortcut("r")
+                .disabled(main?.refresh == nil)
+            Button(loc("Test Ping")) { main?.ping?() }
+                .keyboardShortcut("t")
+                .disabled(main?.ping == nil)
+            Divider()
+            Button(loc("Rename and tag…")) { list?.rename?() }
+                .disabled(list?.rename == nil)
+            Button(loc("Copy link")) { list?.copyLink?() }
+                .disabled(list?.copyLink == nil)
+            Button(loc("Show QR code")) { list?.showQR?() }
+                .disabled(list?.showQR == nil)
+            Divider()
+            Button(loc("Delete Selected"), role: .destructive) { list?.delete?() }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(list?.delete == nil)
+        }
+        CommandMenu(loc("Connection")) {
+            Button(list?.connected == true ? loc("Switch here") : loc("Connect")) {
+                list?.connect?()
+            }
+            .keyboardShortcut(list?.listFocused == true ? .defaultAction : nil)
+            .disabled(list?.connect == nil)
+            Button(loc("Disconnect")) { main?.disconnect?() }
+                .disabled(main?.disconnect == nil)
+            Divider()
+            Button(loc("Route & Relay Chain…")) { main?.route?() }
+                .disabled(main?.route == nil)
+            Button(loc("Log")) { main?.log?() }
+                .disabled(main?.log == nil)
         }
         CommandGroup(after: .toolbar) {
             // Routing is a set of panes in Settings now, not a window of its

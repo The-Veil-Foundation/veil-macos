@@ -7,13 +7,28 @@ import SwiftUI
 /// feeds the keyboard navigation order in `ContentView`, so the two cannot
 /// disagree about what is on screen.
 struct ServerListView: View {
-    @Environment(ServerStore.self) private var store
-    let filter: ListFilter
+    /// A remembered selection may be filtered out or inside a collapsed section.
+    static func selectedRow(in sections: [ListSection], id: UUID?) -> ProxyConfig? {
+        guard let id else { return nil }
+        for section in sections where !section.isCollapsed {
+            if let row = section.groups.first(where: { $0.id == id })
+                ?? section.servers.first(where: { $0.id == id }) { return row }
+        }
+        return nil
+    }
+
+    static func copyLink(for server: ProxyConfig) {
+        let link = LinkBuilder.link(for: server)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+    }
+
+    let sections: [ListSection]
     var selectionMode: Bool = false
     var selectedForDeletion: Binding<Set<UUID>> = .constant([])
 
     var body: some View {
-        ForEach(store.listSections(filter: filter)) { section in
+        ForEach(sections) { section in
             ListSectionView(section: section,
                             selectionMode: selectionMode,
                             selectedForDeletion: selectedForDeletion)
@@ -101,7 +116,7 @@ struct ListSectionView: View {
             set: { if !$0 { pendingDeletion = nil } }
         ), presenting: pendingDeletion) { server in
             Button(loc("Delete"), role: .destructive) {
-                if server.id != connection.activeServerID {
+                if !connection.protectedServerIDs.contains(server.id) {
                     store.deleteManualServers(ids: [server.id], undoManager: undoManager, action: loc("Delete"))
                 }
             }
@@ -206,7 +221,7 @@ struct ListSectionView: View {
 
     private func serverRow(_ server: ProxyConfig) -> some View {
         let isActive = connection.activeServerID == server.id
-        let isLocked = isActive && connection.isConnected
+        let isLocked = connection.protectedServerIDs.contains(server.id)
         let annotation = store.annotation(for: server.id)
 
         return HStack(spacing: 8) {
@@ -344,15 +359,12 @@ struct ListSectionView: View {
             }
         }
         Divider()
-        Button(loc("Copy link")) {
-            let link = LinkBuilder.link(for: server)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(link, forType: .string)
-        }
+        Button(loc("Copy link")) { ServerListView.copyLink(for: server) }
         Button(loc("Show QR code")) { qrServer = server }
         if subscription?.isManual == true && !isLocked {
             Divider()
             Button(loc("Delete"), role: .destructive) {
+                guard !connection.protectedServerIDs.contains(server.id) else { return }
                 if undoManager?.isUndoRegistrationEnabled == true {
                     store.deleteManualServers(ids: [server.id], undoManager: undoManager, action: loc("Delete"))
                 } else {

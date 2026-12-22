@@ -18,6 +18,7 @@
 "Add" = "追加";
 "Add DNS rule" = "DNS ルールを追加";
 "Add Server" = "サーバーを追加";
+"Add Server or Subscription…" = "サーバーまたはサブスクリプションを追加…";
 "Add a server first." = "先にサーバーを追加してください。";
 "Paste a server or subscription link, or scan a QR code." = "サーバーまたはサブスクリプションのリンクを貼り付けるか、QRコードをスキャンしてください。";
 "Add a tag…" = "タグを追加…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "アシスタントの準備完了";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "allow-domains プロジェクトが公開しているドメインとサブネットの既製リストです。選ぶと、その全項目に一致するルールが追加されます。";
 "Refresh" = "更新";
+"Refresh Subscriptions" = "サブスクリプションを更新";
 "Refresh now" = "今すぐ更新";
 "Refuse these names" = "これらの名前を拒否";
 "Refused" = "拒否";

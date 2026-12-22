@@ -238,15 +238,7 @@ struct SubscriptionHeader: View {
                     set: { store.setAutoUpdate($0, id: subscription.id) }
                 ))
                 Divider()
-                // Can't remove a subscription that holds the active server.
-                let holdsActive = connection.isConnected
-                    && subscription.servers.contains { $0.id == connection.activeServerID }
-                Button(role: .destructive) {
-                    store.removeSubscription(id: subscription.id)
-                } label: {
-                    Label(loc("Remove"), systemImage: "trash")
-                }
-                .disabled(holdsActive)
+                RemoveSubscriptionButton(id: subscription.id)
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -374,5 +366,28 @@ private struct HeaderIconButton: View {
         .onHover { isHovered = $0 }
         .help(title)
         .accessibilityLabel(title)
+    }
+}
+
+// The header menu and both source pickers present one dialog on the main
+// window, so closing the menu never dismisses the confirmation.
+extension EnvironmentValues {
+    @Entry var subscriptionRemoval: Binding<UUID?> = .constant(nil)
+}
+
+struct RemoveSubscriptionButton: View {
+    @Environment(\.subscriptionRemoval) private var removal
+    @Environment(ServerStore.self) private var store
+    @Environment(ConnectionManager.self) private var connection
+    @Environment(Loc.self) private var loc
+    let id: UUID
+
+    var body: some View {
+        Button(role: .destructive) {
+            removal.wrappedValue = id
+        } label: {
+            Label(loc("Remove"), systemImage: "trash")
+        }
+        .disabled(!store.canRemoveSubscription(id: id, protecting: connection.protectedServerIDs))
     }
 }

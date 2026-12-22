@@ -30,6 +30,18 @@ import VeilHelperKit
 final class ConnectionManager {
     private(set) var state: ConnectionState = .disconnected
     private(set) var activeServerID: UUID?
+    private var switchingServerID: UUID?
+
+    /// During a switch the current and destination servers are both in use.
+    /// A selector group can send traffic to any one of its members.
+    var protectedServerIDs: Set<UUID> {
+        guard modeLocked else { return [] }
+        var ids = Set([activeServerID, activeServer?.id, switchingServerID, settings.chainEntryServerID].compactMap { $0 })
+        for group in settings.serverGroups + subscriptionGroups where ids.contains(group.id) {
+            ids.formUnion(group.memberIDs)
+        }
+        return ids
+    }
     private(set) var activeServerName: String = ""
     var logs: String = ""
     struct RunningCore: Equatable, Sendable {
@@ -287,6 +299,7 @@ final class ConnectionManager {
     /// Reuse the running selector when the target and routing are unchanged.
     func connect(to server: ProxyConfig, forceTransportRefresh: Bool = false) {
         connectionAttempt = UUID()
+        switchingServerID = nil
         if let store { applyStore(store) }
         let routingUnchanged = appliedRouting == settings.routingFingerprint
         appliedRouting = settings.routingFingerprint
@@ -314,6 +327,7 @@ final class ConnectionManager {
     private func selectInsteadOfRestart(_ server: ProxyConfig) {
         guard let port = activeControlPort,
               let tag = activeSelectableTargets[server.id] else { return }
+        switchingServerID = server.id
         let attempt = connectionAttempt
         let client = ControlAPIClient(port: port, secret: controlSecret)
         logEvent(.info, component: .connection, "switching server via selector", attempt: attempt)
@@ -328,6 +342,7 @@ final class ConnectionManager {
                 await MainActor.run {
                     guard let self, self.connectionAttempt == attempt,
                           self.state == .connected else { return }
+                    self.switchingServerID = nil
                     self.activeServer = server
                     self.activeServerID = server.id
                     self.activeServerName = server.name
@@ -340,6 +355,7 @@ final class ConnectionManager {
                                   "selector switch failed — restarting core",
                                   fields: [("error", error.localizedDescription)],
                                   attempt: attempt)
+                    self.switchingServerID = nil
                     self.restartConnect(to: server)
                 }
             }
@@ -630,6 +646,7 @@ final class ConnectionManager {
 
     func disconnect() {
         connectionAttempt = UUID()
+        switchingServerID = nil
         networkRecoveryTask?.cancel()
         networkRecoveryTask = nil
         lastNetwork = nil

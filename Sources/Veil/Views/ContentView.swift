@@ -35,7 +35,10 @@ struct ContentView: View {
     /// IDs selected for multi-delete in the Manual group.
     @State private var selectedForDeletion: Set<UUID> = []
     @State private var selectionMode = false
-    @State private var confirmDeletion = false
+    @State private var pendingDeletion: Set<UUID>?
+    @State private var removingSubscriptionID: UUID?
+    @State private var editingServer: ProxyConfig?
+    @State private var qrServer: ProxyConfig?
     /// True when a helper is installed but pinned to a different build of Veil.
     @State private var helperStale = false
     @State private var helperBusy = false
@@ -57,15 +60,6 @@ struct ContentView: View {
     @FocusState private var listFocused: Bool
     @FocusState private var searchFocused: Bool
 
-    /// Servers in on-screen order across all groups, honouring collapse state,
-    /// search text, the alive filter, and ping sort. This is the order the
-    /// up/down arrow keys walk through.
-    private var navigableServers: [ProxyConfig] {
-        store.listSections(filter: listFilter).flatMap { section in
-            section.isCollapsed ? [] : section.groups + section.servers
-        }
-    }
-
     /// Everything the list header asks of the list, in one value. The rows on
     /// screen and the order the arrow keys walk are built from this same
     /// filter, so they cannot drift apart.
@@ -81,30 +75,76 @@ struct ContentView: View {
         return filter
     }
 
-    /// Moves the selection up or down the visible list. Selecting a server while
-    /// connected switches to it immediately (matching tap behaviour); while
-    /// disconnected it just highlights, and Enter connects.
-    private func moveSelection(by delta: Int) {
-        let list = navigableServers
-        guard !list.isEmpty else { return }
-        let currentIdx = list.firstIndex { $0.id == store.selectedServerID }
-        let nextIdx: Int
-        if let currentIdx {
-            nextIdx = min(max(currentIdx + delta, 0), list.count - 1)
+    /// Arrows move the highlight. Only Return starts or switches a connection.
+    private func moveSelection(by delta: Int, in sections: [ListSection]) {
+        guard !selectionMode else { return }
+        let rows = sections.flatMap { $0.isCollapsed ? [] : $0.groups + $0.servers }
+        guard !rows.isEmpty else { return }
+        let index: Int
+        if let current = rows.firstIndex(where: { $0.id == store.selectedServerID }) {
+            index = min(max(current + delta, 0), rows.count - 1)
         } else {
-            // No selection yet: down picks the first, up picks the last.
-            nextIdx = delta > 0 ? 0 : list.count - 1
+            index = delta > 0 ? 0 : rows.count - 1
         }
-        let target = list[nextIdx].id
+        let target = rows[index].id
         store.select(target)
         keyboardScrollTargetID = target
     }
 
-    /// Connects to the currently-selected server (Enter / Return).
-    private func connectSelected() {
-        if let s = store.server(withID: store.selectedServerID) {
-            connection.connect(to: s)
+    private var presentingDialog: Bool {
+        addDraft != nil || showRouteSheet || editingServer != nil || qrServer != nil
+            || removingSubscriptionID != nil || pendingDeletion != nil
+    }
+
+    private var mainActions: MainWindowActions? {
+        guard !presentingDialog, !selectionMode else { return nil }
+        var actions = MainWindowActions(add: { addDraft = AddDraft() })
+        guard !needsFirstServer else { return actions }
+        if mode == .connection || !store.settings.showSourcesTab {
+            actions.search = { searchFocused = true }
+            actions.route = { showRouteSheet = true }
         }
+        if !isRefreshing && store.subscriptions.contains(where: { !$0.isManual }) {
+            actions.refresh = refreshSubscriptions
+        }
+        if !pinger.isBusy && !isRefreshing && store.subscriptions.contains(where: { !$0.servers.isEmpty }) {
+            actions.ping = testPing
+        }
+        if connection.modeLocked { actions.disconnect = connection.disconnect }
+        actions.log = { withAnimation(.snappy(duration: 0.2)) { showLog.toggle() } }
+        return actions
+    }
+
+    private func listActions(in sections: [ListSection]) -> ServerListActions {
+        var actions = ServerListActions(listFocused: listFocused, connected: connection.isConnected)
+        guard !presentingDialog else { return actions }
+        if selectionMode {
+            let ids = selectedForDeletion.intersection(deletableManualIDs)
+            if !ids.isEmpty && !searchFocused { actions.delete = { requestDeletion(ids) } }
+            return actions
+        }
+        guard let server = ServerListView.selectedRow(in: sections, id: store.selectedServerID) else {
+            return actions
+        }
+        if connection.state != .connecting && (!connection.isConnected || connection.activeServerID != server.id) {
+            actions.connect = {
+                // A refresh or keystroke can change the list while the menu is open.
+                guard !selectionMode, !presentingDialog, connection.state != .connecting,
+                      store.selectedServerID == server.id,
+                      let current = ServerListView.selectedRow(in: store.listSections(filter: listFilter),
+                                                               id: server.id) else { return }
+                connection.connect(to: current)
+            }
+        }
+        // Group rows can connect, but never expose a member's link or edit it.
+        guard let source = store.subscriptionContaining(serverID: server.id) else { return actions }
+        actions.rename = { editingServer = server }
+        actions.showQR = { qrServer = server }
+        actions.copyLink = { ServerListView.copyLink(for: server) }
+        if source.isManual && !searchFocused && !connection.protectedServerIDs.contains(server.id) {
+            actions.delete = { requestDeletion([server.id]) }
+        }
+        return actions
     }
 
     private var showStaleHelperBanner: Bool {
@@ -185,7 +225,34 @@ struct ContentView: View {
             }
         }
         .environment(\.compactLayout, isCompact)
+        .focusedSceneValue(\.mainWindowActions, mainActions)
+        .environment(\.subscriptionRemoval, $removingSubscriptionID)
+        .confirmationDialog(loc("Remove this subscription?"), isPresented: Binding(
+            get: { removingSubscriptionID != nil },
+            set: { if !$0 { removingSubscriptionID = nil } }
+        ), titleVisibility: .visible, presenting: removingSubscriptionID) { id in
+            Button(loc("Remove"), role: .destructive) {
+                store.removeSubscription(id: id, protecting: connection.protectedServerIDs)
+            }
+            .disabled(!store.canRemoveSubscription(id: id, protecting: connection.protectedServerIDs))
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: { id in
+            if let source = store.subscriptions.first(where: { $0.id == id }) {
+                Text(verbatim: "\(source.name) · \(String(format: loc("%d servers"), source.servers.count))")
+            }
+        }
         .onOpenURL(perform: openSubscription)
+        .sheet(item: $editingServer) { NodeAnnotationSheet(server: $0).amoledSurface() }
+        .sheet(item: $qrServer) { QRDisplaySheet(server: $0).amoledSurface() }
+        .confirmationDialog(loc("Delete Selected"), isPresented: Binding(
+            get: { pendingDeletion != nil },
+            set: { if !$0 { pendingDeletion = nil } }
+        ), presenting: pendingDeletion) { ids in
+            Button(loc("Delete"), role: .destructive) { deleteSelected(ids) }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: { ids in
+            Text(String(format: loc("%d servers"), ids.count))
+        }
         .sheet(item: $addDraft, onDismiss: presentPendingSubscription) { draft in
             AddServerSheet(subscriptionURL: draft.subscriptionURL).amoledSurface()
         }
@@ -408,6 +475,12 @@ struct ContentView: View {
                 .textFieldStyle(.plain)
                 .font(.callout)
                 .focused($searchFocused)
+                .onKeyPress(.downArrow) {
+                    guard !selectionMode else { return .ignored }
+                    listFocused = true
+                    moveSelection(by: 1, in: store.listSections(filter: listFilter))
+                    return .handled
+                }
 
             if !searchText.isEmpty {
                 Button {
@@ -696,12 +769,29 @@ struct ContentView: View {
         if set.contains(value) { set.remove(value) } else { set.insert(value) }
     }
 
+    private func refreshSubscriptions() {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        Task {
+            let hadPing = pinger.isBusy || pinger.hasResults
+            await SubscriptionService.refreshAll(store)
+            isRefreshing = false
+            // A refresh can replace every node. Discard stale measurements.
+            pinger.clear()
+            if hadPing { testPing() }
+        }
+    }
+
+    private func testPing() {
+        guard !pinger.isBusy else { return }
+        pinger.test(store.allServers, tunActive: tunActive)
+    }
+
     /// Measures every server, unless a measurement is already there or running.
     /// Both list filters are meaningless without one, so they ask for it rather
     /// than showing an empty list and leaving the user to guess why.
     private func pingAllIfUntested() {
-        guard !pinger.hasResults, !pinger.isBusy else { return }
-        pinger.test(store.allServers, tunActive: tunActive)
+        if !pinger.hasResults { testPing() }
     }
 
     // MARK: - Server list (collapsible groups)
@@ -720,10 +810,12 @@ struct ContentView: View {
         let selection = FilterSelection(countries: selectedCountries, tags: selectedTags,
                                         aliveOnly: aliveOnly, sortByPing: sortByPing,
                                         grouping: store.settings.listGrouping)
+        let sections = store.listSections(filter: listFilter)
+        let actions = listActions(in: sections)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ServerListView(filter: listFilter,
+                    ServerListView(sections: sections,
                                    selectionMode: selectionMode,
                                    selectedForDeletion: $selectedForDeletion)
                 }
@@ -749,9 +841,14 @@ struct ContentView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($listFocused)
-        .onKeyPress(.upArrow) { moveSelection(by: -1); return .handled }
-        .onKeyPress(.downArrow) { moveSelection(by: 1); return .handled }
-        .onKeyPress(.return) { connectSelected(); return .handled }
+        .focusedSceneValue(\.serverListActions, actions)
+        .onKeyPress(.upArrow) { moveSelection(by: -1, in: sections); return .handled }
+        .onKeyPress(.downArrow) { moveSelection(by: 1, in: sections); return .handled }
+        .onKeyPress(.return) {
+            guard listFocused, let connect = actions.connect else { return .ignored }
+            connect()
+            return .handled
+        }
         .onAppear { listFocused = true }
     }
 
@@ -900,18 +997,7 @@ struct ContentView: View {
                     isBusy: isRefreshing,
                     isDisabled: isRefreshing
                 ) {
-                    Task {
-                        let hadPing = pinger.isBusy || pinger.hasResults
-                        isRefreshing = true
-                        await SubscriptionService.refreshAll(store)
-                        isRefreshing = false
-                        // A refresh can replace every node, so the latencies on
-                        // screen now belong to servers that may be gone.
-                        pinger.clear()
-                        if hadPing {
-                            pinger.test(store.allServers, tunActive: tunActive)
-                        }
-                    }
+                    refreshSubscriptions()
                 }
 
                 DockIconButton(
@@ -923,7 +1009,7 @@ struct ContentView: View {
                     if pinger.isBusy || pinger.hasResults {
                         pinger.clear()
                     } else {
-                        pinger.test(store.allServers, tunActive: tunActive)
+                        testPing()
                     }
                 }
 
@@ -1005,21 +1091,30 @@ struct ContentView: View {
         }
     }
 
+    private var deletableManualIDs: Set<UUID> {
+        Set(store.subscriptions.filter(\.isManual).flatMap { $0.servers.map(\.id) })
+            .subtracting(connection.protectedServerIDs)
+    }
+
+    private func requestDeletion(_ ids: Set<UUID>) {
+        if undoManager?.isUndoRegistrationEnabled == true {
+            deleteSelected(ids)
+        } else {
+            pendingDeletion = ids
+        }
+    }
+
     private func deleteSelected(_ ids: Set<UUID>) {
-        var ids = ids
-        if let active = connection.activeServerID { ids.remove(active) }
-        store.deleteManualServers(ids: ids, undoManager: undoManager, action: loc("Delete Selected"))
+        let safeIDs = ids.intersection(deletableManualIDs)
+        guard !safeIDs.isEmpty else { return }
+        store.deleteManualServers(ids: safeIDs, undoManager: undoManager, action: loc("Delete Selected"))
         selectedForDeletion.removeAll()
         selectionMode = false
     }
 
     /// Bar shown in multi-select mode: select-all / delete-selected / cancel.
     private var deletionBar: some View {
-        // The active server can't be deleted while connected.
-        let activeID = connection.isConnected ? connection.activeServerID : nil
-        let manualIDs = Set(store.subscriptions.filter(\.isManual)
-            .flatMap { $0.servers.map(\.id) })
-            .subtracting(activeID.map { [$0] } ?? [])
+        let manualIDs = deletableManualIDs
         let deletable = selectedForDeletion.intersection(manualIDs)
         let allSelected = !manualIDs.isEmpty && selectedForDeletion == manualIDs
         return HStack(spacing: 8) {
@@ -1036,23 +1131,13 @@ struct ContentView: View {
                 .background(.primary.opacity(0.08), in: Capsule())
             Spacer()
             Button(role: .destructive) {
-                if undoManager?.isUndoRegistrationEnabled == true {
-                    deleteSelected(deletable)
-                } else {
-                    confirmDeletion = true
-                }
+                requestDeletion(deletable)
             } label: {
                 Label(loc("Delete Selected"), systemImage: "trash")
             }
             .buttonBorderShape(.capsule)
             .glassProminentButton().tint(.red)
             .disabled(deletable.isEmpty)
-            .confirmationDialog(loc("Delete Selected"), isPresented: $confirmDeletion) {
-                Button(loc("Delete"), role: .destructive) { deleteSelected(deletable) }
-                Button(loc("Cancel"), role: .cancel) {}
-            } message: {
-                Text(String(format: loc("%d servers"), deletable.count))
-            }
             Button(loc("Cancel")) {
                 selectionMode = false
                 selectedForDeletion.removeAll()

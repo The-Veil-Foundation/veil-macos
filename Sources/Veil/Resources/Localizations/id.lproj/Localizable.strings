@@ -18,6 +18,7 @@
 "Add" = "Tambah";
 "Add DNS rule" = "Tambah aturan DNS";
 "Add Server" = "Tambah server";
+"Add Server or Subscription…" = "Tambah server atau langganan…";
 "Add a server first." = "Tambahkan server dulu.";
 "Paste a server or subscription link, or scan a QR code." = "Tempel tautan server atau langganan, atau pindai kode QR.";
 "Add a tag…" = "Tambah tag…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "Siap untuk asisten";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "Daftar domain dan subnet siap pakai dari proyek allow-domains. Memilih satu akan menambah aturan yang cocok dengan seluruh isinya.";
 "Refresh" = "Segarkan";
+"Refresh Subscriptions" = "Perbarui langganan";
 "Refresh now" = "Segarkan sekarang";
 "Refuse these names" = "Tolak nama-nama ini";
 "Refused" = "Ditolak";

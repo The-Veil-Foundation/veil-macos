@@ -19,6 +19,7 @@
 "Add" = "Add";
 "Add DNS rule" = "Add DNS rule";
 "Add Server" = "Add Server";
+"Add Server or Subscription…" = "Add Server or Subscription…";
 "Add a server first." = "Add a server first.";
 "Paste a server or subscription link, or scan a QR code." = "Paste a server or subscription link, or scan a QR code.";
 "Add a tag…" = "Add a tag…";
@@ -313,6 +314,7 @@
 "Ready for assistants" = "Ready for assistants";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it.";
 "Refresh" = "Refresh";
+"Refresh Subscriptions" = "Refresh Subscriptions";
 "Refresh now" = "Refresh now";
 "Refuse these names" = "Refuse these names";
 "Refused" = "Refused";

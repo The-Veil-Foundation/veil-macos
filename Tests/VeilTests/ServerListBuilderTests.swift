@@ -9,6 +9,29 @@ import XCTest
 final class ServerListBuilderTests: XCTestCase {
 
     @MainActor
+    func testListCommandsOnlyTargetAVisibleSelection() {
+        let alpha = node(named: "Alpha")
+        let beta = node(named: "Beta")
+        let group = node(named: "Fastest")
+        var source = ListSource(id: UUID(), name: "Panel", groupRows: [group], servers: [alpha, beta])
+        func target(_ id: UUID?, search: String = "") -> UUID? {
+            let sections = ServerListBuilder.sections(sources: [source], annotations: [:],
+                                                       grouping: .subscription, filter: ListFilter(search: search))
+            return ServerListView.selectedRow(in: sections, id: id)?.id
+        }
+
+        XCTAssertNil(target(nil))
+        XCTAssertEqual(target(alpha.id), alpha.id)
+        XCTAssertNil(target(alpha.id, search: "Beta"))
+        XCTAssertNil(target(alpha.id, search: "Omega"))
+        XCTAssertEqual(target(beta.id, search: "Beta"), beta.id)
+        XCTAssertEqual(target(group.id), group.id)
+        source.isCollapsed = true
+        XCTAssertNil(target(group.id))
+        XCTAssertNil(target(beta.id))
+    }
+
+    @MainActor
     func testFilterOptionsFollowEditsAndRepeatedSelections() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = ServerStore(fileURL: directory.appendingPathComponent("store.json"))

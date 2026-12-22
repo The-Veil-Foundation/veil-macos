@@ -18,6 +18,7 @@
 "Add" = "إضافة";
 "Add DNS rule" = "إضافة قاعدة DNS";
 "Add Server" = "إضافة خادم";
+"Add Server or Subscription…" = "إضافة خادم أو اشتراك…";
 "Add a server first." = "أضف خادمًا أولًا.";
 "Paste a server or subscription link, or scan a QR code." = "ألصق رابط خادم أو اشتراك، أو امسح رمز QR ضوئيًا.";
 "Add a tag…" = "إضافة وسم…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "جاهز للمساعدين";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "قوائم نطاقات وشبكات فرعية جاهزة من مشروع allow-domains. اختيار قائمة يضيف قاعدة تطابق كل ما فيها.";
 "Refresh" = "تحديث";
+"Refresh Subscriptions" = "تحديث الاشتراكات";
 "Refresh now" = "تحديث الآن";
 "Refuse these names" = "رفض هذه الأسماء";
 "Refused" = "مرفوض";

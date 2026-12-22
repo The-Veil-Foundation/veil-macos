@@ -167,9 +167,7 @@ struct SourcesView: View {
             Button(loc("Refresh now")) { refresh(source) }
             Button(loc("Copy subscription link")) { copyURL(of: source) }
             Divider()
-            Button(loc("Remove"), role: .destructive) {
-                store.removeSubscription(id: source.id)
-            }
+            RemoveSubscriptionButton(id: source.id)
         }
     }
 

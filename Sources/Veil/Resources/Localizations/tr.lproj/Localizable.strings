@@ -18,6 +18,7 @@
 "Add" = "Ekle";
 "Add DNS rule" = "DNS kuralı ekle";
 "Add Server" = "Sunucu ekle";
+"Add Server or Subscription…" = "Sunucu veya abonelik ekle…";
 "Add a server first." = "Önce bir sunucu ekleyin.";
 "Paste a server or subscription link, or scan a QR code." = "Sunucu veya abonelik bağlantısını yapıştırın ya da QR kodu tarayın.";
 "Add a tag…" = "Etiket ekle…";
@@ -312,6 +313,7 @@
 "Ready for assistants" = "Asistanlar için hazır";
 "Ready-made domain and subnet lists from the allow-domains project. Picking one adds a rule that matches everything in it." = "allow-domains projesinden hazır alan adı ve alt ağ listeleri. Birini seçmek, içindeki her şeyle eşleşen bir kural ekler.";
 "Refresh" = "Yenile";
+"Refresh Subscriptions" = "Abonelikleri yenile";
 "Refresh now" = "Şimdi yenile";
 "Refuse these names" = "Bu adları reddet";
 "Refused" = "Reddedildi";

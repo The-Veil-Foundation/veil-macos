@@ -376,12 +376,22 @@ final class ServerStore {
         save()
     }
 
-    func removeSubscription(id: UUID) {
-        // The annotations belong to the source: tags on nodes that are about to
-        // stop existing have nothing left to describe.
-        if let going = subscriptions.first(where: { $0.id == id }) {
-            for server in going.servers { settings.nodeAnnotations[server.id] = nil }
-        }
+    func canRemoveSubscription(id: UUID, protecting protectedIDs: Set<UUID>) -> Bool {
+        guard let source = subscriptions.first(where: { $0.id == id }), !source.isManual else { return false }
+        return !source.servers.contains { protectedIDs.contains($0.id) }
+            && !source.declaredGroups.contains { protectedIDs.contains($0.id) }
+    }
+
+    /// Check the current source again after confirmation: it may have refreshed
+    /// or become active while the dialog was open.
+    func removeSubscription(id: UUID, protecting protectedIDs: Set<UUID> = []) {
+        guard canRemoveSubscription(id: id, protecting: protectedIDs),
+              let source = subscriptions.first(where: { $0.id == id }) else { return }
+        let removed = Set(source.servers.map(\.id) + source.declaredGroups.map(\.id))
+        for serverID in removed { settings.nodeAnnotations[serverID] = nil }
+        if let selectedServerID, removed.contains(selectedServerID) { self.selectedServerID = nil }
+        if let last = settings.lastSelectedServerID, removed.contains(last) { settings.lastSelectedServerID = nil }
+        if let entry = settings.chainEntryServerID, removed.contains(entry) { settings.chainEntryServerID = nil }
         refreshTokens[id] = nil
         subscriptions.removeAll { $0.id == id }
         Keychain.remove(account: KeychainAccount.subscriptionURL(id))
