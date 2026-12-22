@@ -58,6 +58,14 @@ targets:
     postBuildScripts:
       - name: Bundle veil-core & VeilHelper
         basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Sources/Veil/Resources/veil-core
+          - $(BUILT_PRODUCTS_DIR)/VeilHelper
+          - $(SRCROOT)/Scripts/install-daemon.sh
+          - $(SRCROOT)/Scripts/uninstall-daemon.sh
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper
         script: |
           set -euo pipefail
           CORE_SRC="${SRCROOT}/Sources/Veil/Resources/veil-core"
@@ -94,6 +102,8 @@ targets:
 
       - name: Stamp VeilGitCommit
         basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         script: |
           set -euo pipefail
           COMMIT="$(git -C "${SRCROOT}" rev-parse --short=8 HEAD 2>/dev/null || echo "${MARKETING_VERSION}")"

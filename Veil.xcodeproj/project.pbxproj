@@ -901,6 +901,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
 			name = "Stamp VeilGitCommit";
 			outputFileListPaths = (
@@ -920,11 +921,17 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/Sources/Veil/Resources/veil-core",
+				"$(BUILT_PRODUCTS_DIR)/VeilHelper",
+				"$(SRCROOT)/Scripts/install-daemon.sh",
+				"$(SRCROOT)/Scripts/uninstall-daemon.sh",
 			);
 			name = "Bundle veil-core & VeilHelper";
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
