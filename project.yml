@@ -3,10 +3,17 @@ options:
   bundleIdPrefix: org.veil
   deploymentTarget:
     macOS: "14.0"
-  xcodeVersion: "26.0"
+  xcodeVersion: "27.2"
   defaultConfig: Debug
   createIntermediateGroups: true
   developmentLanguage: en
+
+settings:
+  base:
+    CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 
 configFiles:
   Debug: Config/Shared.xcconfig
