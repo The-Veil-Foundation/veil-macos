@@ -3,10 +3,18 @@ options:
   bundleIdPrefix: org.veil
   deploymentTarget:
     macOS: "14.0"
-  xcodeVersion: "26.0"
+  xcodeVersion: "27.2"
   defaultConfig: Debug
   createIntermediateGroups: true
   developmentLanguage: en
+
+settings:
+  base:
+    CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
+    DEAD_CODE_STRIPPING: YES
+    # Build scripts copy & sign VeilHelper files and read git HEAD to stamp VeilGitCommit into Info.plist.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 
 configFiles:
   Debug: Config/Shared.xcconfig
@@ -31,17 +39,17 @@ targets:
     type: application
     platform: macOS
     sources:
-      - path: Sources/XrayClient
+      - path: Sources/Veil
         excludes:
           - "Resources/**"
-      - path: Sources/XrayClient/Resources/Localizations
+      - path: Sources/Veil/Resources/Localizations
         buildPhase: resources
       - path: Resources/AppIcon.icon
         buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Veil
-        PRODUCT_MODULE_NAME: XrayClient
+        PRODUCT_MODULE_NAME: Veil
         PRODUCT_BUNDLE_IDENTIFIER: org.veil.app
         INFOPLIST_FILE: Config/Veil-Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/Veil.entitlements
@@ -58,9 +66,20 @@ targets:
     postBuildScripts:
       - name: Bundle veil-core & VeilHelper
         basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Sources/Veil/Resources/veil-core
+          - $(BUILT_PRODUCTS_DIR)/VeilHelper
+          - $(SRCROOT)/Scripts/install-daemon.sh
+          - $(SRCROOT)/Scripts/uninstall-daemon.sh
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/VeilHelper
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/veil-core
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/install-daemon.sh
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/uninstall-daemon.sh
         script: |
           set -euo pipefail
-          CORE_SRC="${SRCROOT}/Sources/XrayClient/Resources/veil-core"
+          CORE_SRC="${SRCROOT}/Sources/Veil/Resources/veil-core"
           if [ ! -x "${CORE_SRC}" ]; then
             echo "error: Missing veil-core at ${CORE_SRC}. Run Scripts/fetch-veil-core.sh first." >&2
             exit 1
@@ -94,6 +113,8 @@ targets:
 
       - name: Stamp VeilGitCommit
         basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         script: |
           set -euo pipefail
           COMMIT="$(git -C "${SRCROOT}" rev-parse --short=8 HEAD 2>/dev/null || echo "${MARKETING_VERSION}")"
@@ -101,11 +122,11 @@ targets:
           /usr/libexec/PlistBuddy -c "Delete :VeilGitCommit" "${PLIST}" >/dev/null 2>&1 || true
           /usr/libexec/PlistBuddy -c "Add :VeilGitCommit string ${COMMIT}" "${PLIST}"
 
-  XrayClientTests:
+  VeilTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: Tests/XrayClientTests
+      - path: Tests/VeilTests
     dependencies:
       - target: Veil
       - target: VeilHelperKit
@@ -121,8 +142,8 @@ schemes:
     build:
       targets:
         Veil: all
-        XrayClientTests: [test]
+        VeilTests: [test]
     test:
       config: Debug
       targets:
-        - XrayClientTests
+        - VeilTests

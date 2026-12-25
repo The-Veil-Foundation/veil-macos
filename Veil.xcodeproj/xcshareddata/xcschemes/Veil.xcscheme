@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
-   LastUpgradeVersion = "2600"
+   LastUpgradeVersion = "2720"
    version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
@@ -30,9 +30,9 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "15749E60CD24B49565FFB6A0"
-               BuildableName = "XrayClientTests.xctest"
-               BlueprintName = "XrayClientTests"
+               BlueprintIdentifier = "338C9D959FD018C1D3BD15A3"
+               BuildableName = "VeilTests.xctest"
+               BlueprintName = "VeilTests"
                ReferencedContainer = "container:Veil.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -59,9 +59,9 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "15749E60CD24B49565FFB6A0"
-               BuildableName = "XrayClientTests.xctest"
-               BlueprintName = "XrayClientTests"
+               BlueprintIdentifier = "338C9D959FD018C1D3BD15A3"
+               BuildableName = "VeilTests.xctest"
+               BlueprintName = "VeilTests"
                ReferencedContainer = "container:Veil.xcodeproj">
             </BuildableReference>
          </TestableReference>

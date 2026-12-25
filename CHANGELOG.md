@@ -5,6 +5,20 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+
+- Removing a subscription now asks for confirmation in both the server list and Sources. Veil protects subscriptions in use by a connection, including group members and chain entries.
+- Renamed the macOS Swift module and SwiftPM executable from `XrayClient` to `Veil`. Use `swift run Veil` for local development. Existing settings and subscriptions stay in place.
+
+### Added
+
+- Open `veil://add/` links from subscription pages, the clipboard or a QR code. Veil shows the subscription URL and device ID settings for review before contacting the provider.
+- Use the Server and Connection menus to add servers or subscriptions (⌘N), search (⌘F), refresh subscriptions (⌘R), test latency (⌘T), and delete selected manual servers (⌘⌫).
+
+### Fixes
+
+- Return in the server list only connects to a visible selection. Filtering, collapsing a section, or selecting servers for deletion can no longer trigger a connection to a hidden row.
+
 ## [1.24.2] — 2026-12-21
 
 ### Fixes

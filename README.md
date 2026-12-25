@@ -131,6 +131,16 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
    act on the remembered server.
 4. **Route** — *Settings → Routing → Configure…*. Pick a preset or build your own rules.
 
+### Subscription links
+
+Open `veil://add/https://panel.example.com/sub/example` to review a subscription in Veil.
+You can also paste the link into **Add** or scan it as a QR code. Veil contacts the
+provider only after you confirm with **Add**.
+
+For a Remnawave subscription page, use `veil://add/{{SUBSCRIPTION_LINK}}` as the macOS
+button link. The destination must be an HTTP or HTTPS URL without embedded credentials.
+You can percent-encode the entire destination once to preserve special characters.
+
 ## How it works
 
 ```
@@ -164,20 +174,20 @@ development setup, code style and PR checklist.
 
 ## Other platforms
 
-- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios). It compiles this
-  repository's `Sources/XrayClient/Models` and `Core` through a submodule, so changes there reach
-  both apps.
+- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios). It shares the models and core code
+  through a pinned submodule. Changes reach iOS when that pin is updated.
 - **Android / Android TV** — [veil-android](https://github.com/The-Veil-Foundation/veil-android),
-  a Kotlin Multiplatform port of the iOS app on the same Xray core.
+  a Kotlin Multiplatform client powered by Veil Core.
 
 ## Project layout
 
 ```
-Sources/XrayClient/
-  App.swift                 app entry, menu-bar extra, lifecycle
+Sources/Veil/
+  Entry.swift               executable entry point
+  VeilApp.swift             main window, menu bar and app lifecycle
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     link parsing, config builders, cores, tunnel, routing, updates
-  Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
+  Views/                    ContentView, MenuBarContent, SettingsView, RoutingSheet, …
   Resources/                veil-core (fetched, not in git)
 Sources/VeilHelperKit/      XPC protocol + input validation shared with the helper
 Sources/VeilHelper/         the privileged launchd daemon (runs veil-core for TUN)

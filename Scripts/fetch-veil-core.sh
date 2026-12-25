@@ -17,7 +17,7 @@ case "${ARCH}" in
 esac
 
 BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
-DEST="${ROOT}/Sources/XrayClient/Resources/veil-core"
+DEST="${ROOT}/Sources/Veil/Resources/veil-core"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 

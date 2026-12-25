@@ -69,7 +69,7 @@ log show --predicate 'subsystem == "org.veil.app.helper"' --last 10m
 Check a generated run profile without opening sockets or setting up TUN.
 
 ```bash
-Sources/XrayClient/Resources/veil-core check -c <file>
+Sources/Veil/Resources/veil-core check -c <file>
 ```
 
 ## Code Style
@@ -87,7 +87,7 @@ There is no linter config; match the surrounding code. The short version:
 ### Localization
 
 Translations live in standard Apple `.lproj/Localizable.strings` resource bundles under
-`Sources/XrayClient/Resources/Localizations/` (`defaultLocalization: "en"` in `Package.swift`).
+`Sources/Veil/Resources/Localizations/` (`defaultLocalization: "en"` in `Package.swift`).
 The English string **is** the key, and `Loc` loads the selected `<lang>.lproj` bundle directly
 so language switching works live without a restart.
 
@@ -122,7 +122,7 @@ Checklist:
 
 - [ ] Tests added or updated
 - [ ] `CHANGELOG.md` updated under the next version heading
-- [ ] User-facing strings added to `Sources/XrayClient/Resources/Localizations/*.lproj/Localizable.strings`
+- [ ] User-facing strings added to `Sources/Veil/Resources/Localizations/*.lproj/Localizable.strings`
 - [ ] `Veil.xcodeproj` regenerated via `xcodegen generate` if files or targets changed
 - [ ] `xcodebuild test` (or `swift test`) passes
 - [ ] TUN or helper changes: daemon reinstalled and the tunnel actually brought up once
@@ -132,11 +132,12 @@ Checklist:
 
 ```
 project.yml                 XcodeGen spec for Veil.xcodeproj
-Veil.xcodeproj/             Xcode project (Veil, VeilHelper, VeilHelperKit, XrayClientTests)
+Veil.xcodeproj/             Xcode project (Veil, VeilHelper, VeilHelperKit, VeilTests)
 Config/                     Shared.xcconfig, Signing.xcconfig, Version.xcconfig, Info.plist, entitlements
 Package.swift               SPM manifest kept alongside for swift test / veil-ios submodule
-Sources/XrayClient/
-  App.swift                 app entry, menu-bar extra, lifecycle
+Sources/Veil/
+  Entry.swift               executable entry point
+  VeilApp.swift             main window, menu bar and app lifecycle
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     link parsing, config builders, cores, tunnel, routing, updates
   Views/                    ContentView, MenuBarContent, SettingsView, RoutingSheet, …
@@ -145,7 +146,7 @@ Sources/VeilHelperKit/      XPC protocol + input validation shared with the help
 Sources/VeilHelper/         the privileged launchd daemon (native TUN and recovery)
 Resources/                  AppIcon.icon (compiled natively by Xcode)
 Scripts/                    fetch-veil-core.sh, build-veil-core.sh, run-app.sh, package-app.sh, *-daemon.sh
-Tests/XrayClientTests/      parsers, link builder, config builders, security, routing
+Tests/VeilTests/            parsers, link builder, config builders, security, routing
 worker/                     Cloudflare Worker update proxy
 docs/                       agents.md (local control API contract), design specs
 ```
@@ -159,7 +160,7 @@ A protocol touches four places:
 2. `Core/LinkParser.swift` — parse the `scheme://` share link, and
    `Core/LinkBuilder.swift` — build it back. They must round-trip.
 3. `Core/VeilCoreProfileBuilder.swift` — emit the outbound.
-4. `Tests/XrayClientTests/ParserTests.swift` — a real-world link, parsed and rebuilt.
+4. `Tests/VeilTests/ParserTests.swift` — a real-world link, parsed and rebuilt.
 
 Then validate a generated config with the core's own checker.
 

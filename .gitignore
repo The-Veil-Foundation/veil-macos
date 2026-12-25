@@ -11,10 +11,10 @@ Package.resolved
 Veil.app/
 
 # Bundled Veil Core and local binaries left by older versions
-Sources/XrayClient/Resources/xray
-Sources/XrayClient/Resources/sing-box
-Sources/XrayClient/Resources/tun2socks
-Sources/XrayClient/Resources/veil-core
+Sources/Veil/Resources/xray
+Sources/Veil/Resources/sing-box
+Sources/Veil/Resources/tun2socks
+Sources/Veil/Resources/veil-core
 
 # Release artifacts
 *.zip
@@ -33,4 +33,5 @@ Config/Signing.local.xcconfig
 
 # Local tooling / caches
 .gstack/
+.spannercg/
 worker/.wrangler/
