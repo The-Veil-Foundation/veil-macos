@@ -12,7 +12,8 @@ settings:
   base:
     CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
     DEAD_CODE_STRIPPING: YES
-    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # Build scripts copy & sign VeilHelper files and read git HEAD to stamp VeilGitCommit into Info.plist.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
     STRING_CATALOG_GENERATE_SYMBOLS: YES
 
 configFiles:
@@ -72,7 +73,10 @@ targets:
           - $(SRCROOT)/Scripts/uninstall-daemon.sh
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core
-          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/VeilHelper
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/veil-core
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/install-daemon.sh
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/uninstall-daemon.sh
         script: |
           set -euo pipefail
           CORE_SRC="${SRCROOT}/Sources/Veil/Resources/veil-core"

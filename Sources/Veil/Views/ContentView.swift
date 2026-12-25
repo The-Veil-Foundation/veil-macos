@@ -175,7 +175,8 @@ struct ContentView: View {
     }
 
     private func presentPendingSubscription() {
-        guard addDraft == nil, !showRouteSheet, let pendingSubscription else { return }
+        guard addDraft == nil, !showRouteSheet, editingServer == nil, qrServer == nil,
+              let pendingSubscription else { return }
         self.pendingSubscription = nil
         addDraft = AddDraft(subscriptionURL: pendingSubscription)
     }
@@ -242,8 +243,8 @@ struct ContentView: View {
             }
         }
         .onOpenURL(perform: openSubscription)
-        .sheet(item: $editingServer) { NodeAnnotationSheet(server: $0).amoledSurface() }
-        .sheet(item: $qrServer) { QRDisplaySheet(server: $0).amoledSurface() }
+        .sheet(item: $editingServer, onDismiss: presentPendingSubscription) { NodeAnnotationSheet(server: $0).amoledSurface() }
+        .sheet(item: $qrServer, onDismiss: presentPendingSubscription) { QRDisplaySheet(server: $0).amoledSurface() }
         .confirmationDialog(loc("Delete Selected"), isPresented: Binding(
             get: { pendingDeletion != nil },
             set: { if !$0 { pendingDeletion = nil } }
