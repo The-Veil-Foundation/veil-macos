@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Downloads the pinned veil-core binary for macOS from GitHub Releases and
-# verifies its SHA-256 checksum against SHA256SUMS.
+# Download the pinned Veil Core release and verify the selected macOS asset.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VEIL_CORE_VERSION:-0.2.0}"
+VERSION="${VEIL_CORE_VERSION:-0.2.7}"
 REPO="${VEIL_CORE_REPO:-The-Veil-Foundation/veil-core}"
 ARCH="${TARGET_ARCH:-$(uname -m)}"
 
@@ -18,13 +17,13 @@ case "${ARCH}" in
 esac
 
 BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
-DEST="${ROOT}/Sources/XrayClient/Resources/veil-core"
+DEST="${ROOT}/Sources/Veil/Resources/veil-core"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
 echo "Fetching ${ASSET} (v${VERSION}) from ${REPO}..."
-curl -fsSL "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
-curl -fsSL "${BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
+curl -fsSL --retry 3 "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
+curl -fsSL --retry 3 "${BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
 
 EXPECTED="$(awk -v f="${ASSET}" '$2 == f { print $1; exit }' "${TMP_DIR}/SHA256SUMS")"
 if [ -z "${EXPECTED}" ]; then

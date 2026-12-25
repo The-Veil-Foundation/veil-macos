@@ -5,6 +5,113 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+
+- Removing a subscription now asks for confirmation in both the server list and Sources. Veil protects subscriptions in use by a connection, including group members and chain entries.
+- Renamed the macOS Swift module and SwiftPM executable from `XrayClient` to `Veil`. Use `swift run Veil` for local development. Existing settings and subscriptions stay in place.
+
+### Added
+
+- Interactive macOS desktop widgets (`Small`, `Medium`, and `Large`) showing live connection status, mode, uptime, ping, one-click connect/disconnect, and quick server switching in Full Color, Tinted, and Clear Liquid Glass styles.
+- Open `veil://add/` links from subscription pages, the clipboard or a QR code. Veil shows the subscription URL and device ID settings for review before contacting the provider.
+- Use the Server and Connection menus to add servers or subscriptions (⌘N), search (⌘F), refresh subscriptions (⌘R), test latency (⌘T), and delete selected manual servers (⌘⌫).
+
+### Fixes
+
+- Return in the server list only connects to a visible selection. Filtering, collapsing a section, or selecting servers for deletion can no longer trigger a connection to a hidden row.
+
+## [1.24.2] — 2026-12-21
+
+### Fixes
+
+- Fixed tunnel recovery after wake from sleep and network outages: `lastNetwork` is now cleared on sleep, wake, disconnect, and before the online guard in `scheduleNetworkRefresh(force:)` so subsequent path updates always refresh the core instead of being suppressed by a stale snapshot.
+- Added a prompt watchdog health check (`initialDelay: .seconds(3)`) after wake and network restore instead of waiting 180–300 seconds, and increased the post-wake refresh settling delay from 500 ms to 1 s.
+
+## [1.24.1] — 2026-12-21
+
+### Fixes & Parity
+
+- Preserved full Xray JSON configs (`rawConfigJSON`) and passed them verbatim to `veil-core` so `finalmask`, `xhttpSettings`, `realitySettings`, `routing.rules`, `routing.balancers` strategies and `fallbackTag`, `burstObservatory`, and `dns` are kept intact. Single-object Xray JSON configs with `remarks` now import as one named profile with `alternates`, and JSON config lists store each entry's own object without duplicating it on alternates.
+- Automatic subscription fetching (`requestAs == .automatic` with no custom User-Agent) now probes with `Happ/3.0.0` first and uses it when the panel returns a full config, falling back to Veil's default User-Agent otherwise (while propagating `maxDevicesReached` immediately).
+
+## [1.24.0] — 2026-12-21
+
+### Features
+
+- Added optional **Detect exit countries on ping** (**Settings → Ping**, off by default): after pinging, Veil automatically checks the real exit country of reachable servers without a cached country and displays its flag on server rows (prepending the flag when the name has none, skipping duplicates, and showing a `→ 🇳🇱` badge when the actual exit differs from the flag in the name).
+- Aligned the server list protocol badge width so `VLESS` and `HYSTERIA2` latency columns line up cleanly.
+
+### Performance & Core
+
+- Hoisted routing outbounds, balancers, and helper outbounds (`chain-entry`, `yggdrasil`) to top-level `shared_outbounds` and `shared_balancers` instead of duplicating them into every server profile, keeping large (3,000+ node) subscriptions compact and raising the helper config size guard to 16 MB.
+- Updated to Veil Core 0.2.7 with `shared_outbounds` and `shared_balancers` support.
+
+### Build & Infrastructure
+
+- Migrated the macOS app to a native Xcode project (`Veil.xcodeproj`, generated from `project.yml`) with `Config/` xcconfig files ready for Developer ID / `NetworkExtension` signing, removing manual `.app` bundling scripts, the `vtool` SDK stamp workaround, and committed precompiled icon binaries (`Assets.car` / `AppIcon.icns`).
+- Added `/android` and `/android/latest` release-cache routes and Android `User-Agent` tracking to the updates worker.
+
+## [1.23.0] — 2026-12-19
+
+### Features
+
+- Added **Node chain (Relay)** support (`Entry → Exit`) so you can route traffic through an entry server (such as a local relay) before reaching the exit server, with a **Route** card below the connection header, a `Route & Relay Chain` editor sheet (including entry/exit swap), server row **Entry** badges, context menu actions, and a **Node chain** section in **Settings → Tunnel**.
+- Added native **Yggdrasil (`200::/7`)** mesh support backed by Veil Core 0.2.6 (`petrified` Ironwood + `smoltcp` IPv6), with peer URI configuration (`tls://`, `tcp://`, `ws://`, `wss://`, `quic://`), optional dialing of Yggdrasil peers through the selected chain entry server (`Entry → Yggdrasil → 200::/7`), optional private key / link password (redacted from diagnostics), and full ping / exit-country / speedtest support for `200::/7` nodes.
+
+### Core
+
+- Updated to Veil Core 0.2.6 with native Yggdrasil v0.5 outbound support (`dialerProxy` chaining and `UtlsGolang` Ed25519 TLS peer handshakes) and explicit UDP-only exit guards for TUIC and WireGuard in server chains.
+
+## [1.22.0] — 2026-12-19
+
+### Features
+
+- Show user server groups (**Groups** submenu) and subscription-declared balancer groups in the menu bar, respecting pinned subscription order.
+- Added batch exit-country checks through Veil Core (`veil-core countries`) from the filter menu, subscription menu, and Settings, with local persistence in node annotations and automatic country-group matching.
+- Stream live speedtest progress (selected server, phase, progress bar, and live Ping / Download / Upload readings) in the node diagnostic sheet.
+
+### Fixes
+
+- Updated to Veil Core 0.2.5, fixing exit-country checks (`ProbeUrl::parse` splitting on the comma in `ipwho.is` query parameters), adding NDJSON speedtest progress streaming, and broadening debug core log filtering.
+- Enabled vertical scroll-wheel scrolling over the horizontal country/tag filter chip bar and compact source picker.
+- Captured a baseline core log cursor before starting TUN so stale log lines from earlier sessions no longer appear on a fresh connection.
+
+## [1.21.2] — 2026-12-19
+
+### Updates
+
+- Fixed update checks failing with HTTP `403` when behind shared VPN exit IPs by caching the latest release payload in the update proxy with stale-if-error fallback and pushing new releases straight from the release workflow.
+- Added privacy-preserving daily, weekly, and monthly active installation counters (`X-Veil-Ping: d,w,m`) sent only to the update proxy, without any IP addresses, device IDs, or cross-request identifiers.
+
+## [1.21.1] — 2026-12-19
+
+### Diagnostics
+
+- Copy a redacted report from the connection screen, logs or settings. Reports include the last failure and recent connection events, even after a successful retry.
+
+### Fixes
+
+- Improved System Proxy service selection and error reporting. Veil now warns when proxy settings cannot be reapplied after a network change and lets you retry failed restores.
+- Updated to Veil Core 0.2.4, fixing HTTP `GET` latency probes stalling for ~1.5–2.5 s (or timing out) while waiting for EOF on `204 No Content`, `304`, and `Content-Length` responses.
+
+## [1.21.0] — 2026-12-18
+
+### Before connecting
+
+If you use TUN, reinstall the privileged helper from **Settings → Tunnel** after updating. This release requires helper protocol v12. System Proxy works without the helper.
+
+### Network diagnostics
+
+- Veil Core 0.2.3 measures TCP, ICMP and HTTP HEAD/GET latency and streams results as nodes respond. Under TUN, checks use the physical network interface.
+- Hardened DNS caching in Veil Core after full libFuzzer runs across all 10 targets (truncated `SERVFAIL` responses are no longer cached) and cleaned up unused Swift code and 63 unused localization keys across all 12 languages.
+- Check a node’s exit country or run a speed test from its context menu. Country filters and grouping use the measured result for the current session.
+- Select **First available** to use the first healthy node in a group.
+
+### Connection reliability
+
+- Validate profiles before connecting and read traffic counters and connection health from Veil Core.
+- Refresh the physical network after a change and restore DNS and routes after an interrupted tunnel.
+
 ## [1.20.1] — 2026-12-16
 
 ### Settings and usability

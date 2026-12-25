@@ -78,10 +78,15 @@ jobs:
       - name: Fetch veil-core binary
         run: Scripts/fetch-veil-core.sh
 
-      - name: Build & test
+      - name: Test
         run: |
-          swift build -c release
-          swift test
+          xcodebuild \
+            -project Veil.xcodeproj \
+            -scheme Veil \
+            -configuration Debug \
+            -derivedDataPath .build/xcode \
+            -destination "platform=macOS" \
+            test
 
       - name: Package Veil.app
         run: Scripts/package-app.sh "${{ steps.version.outputs.version }}"
@@ -143,3 +148,22 @@ jobs:
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
           files: dist/Veil-x86_64.app.zip
+
+      - name: Push latest release to update proxy cache
+        if: ${{ !inputs.draft && !inputs.prerelease }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_PUBLISH_TOKEN: ${{ secrets.UPDATE_PUBLISH_TOKEN }}
+          UPDATE_PUBLISH_URL: ${{ secrets.UPDATE_PUBLISH_URL }}
+        run: |
+          if [ -z "$UPDATE_PUBLISH_TOKEN" ]; then
+            echo "UPDATE_PUBLISH_TOKEN not set; skipping update proxy cache push."
+            exit 0
+          fi
+          publish_url="${UPDATE_PUBLISH_URL:-https://veil-updates.faustyu.xyz/publish}"
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > latest-release.json
+          curl -fsS -X POST "$publish_url" \
+            -H "Authorization: Bearer ${UPDATE_PUBLISH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -H "Expect:" \
+            --data-binary @latest-release.json

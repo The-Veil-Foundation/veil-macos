@@ -1,0 +1,184 @@
+name: Veil
+options:
+  bundleIdPrefix: org.veil
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "27.2"
+  defaultConfig: Debug
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
+    DEAD_CODE_STRIPPING: YES
+    # Build scripts copy & sign VeilHelper files and read git HEAD to stamp VeilGitCommit into Info.plist.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
+
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+
+targets:
+  VeilHelperKit:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/VeilHelperKit
+
+  VeilWidgetShared:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/VeilWidgetShared
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  VeilWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/VeilWidgets
+    dependencies:
+      - target: VeilWidgetShared
+    settings:
+      base:
+        PRODUCT_NAME: VeilWidgets
+        PRODUCT_MODULE_NAME: VeilWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app.widgets
+        INFOPLIST_FILE: Config/VeilWidgets-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/VeilWidgets.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
+
+  VeilHelper:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/VeilHelper
+    dependencies:
+      - target: VeilHelperKit
+
+  Veil:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Veil
+        excludes:
+          - "Resources/**"
+      - path: Sources/Veil/Resources/Localizations
+        buildPhase: resources
+      - path: Resources/AppIcon.icon
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Veil
+        PRODUCT_MODULE_NAME: Veil
+        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app
+        INFOPLIST_FILE: Config/Veil-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Veil.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
+    dependencies:
+      - target: VeilHelperKit
+      - target: VeilWidgetShared
+      - target: VeilWidgets
+        embed: true
+        codeSign: true
+      - target: VeilHelper
+        embed: false
+        link: false
+        codeSign: false
+    postBuildScripts:
+      - name: Bundle veil-core & VeilHelper
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Sources/Veil/Resources/veil-core
+          - $(BUILT_PRODUCTS_DIR)/VeilHelper
+          - $(SRCROOT)/Scripts/install-daemon.sh
+          - $(SRCROOT)/Scripts/uninstall-daemon.sh
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/VeilHelper
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/veil-core
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/install-daemon.sh
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/uninstall-daemon.sh
+        script: |
+          set -euo pipefail
+          CORE_SRC="${SRCROOT}/Sources/Veil/Resources/veil-core"
+          if [ ! -x "${CORE_SRC}" ]; then
+            echo "error: Missing veil-core at ${CORE_SRC}. Run Scripts/fetch-veil-core.sh first." >&2
+            exit 1
+          fi
+
+          RES_DIR="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          mkdir -p "${RES_DIR}"
+          cp -f "${CORE_SRC}" "${RES_DIR}/veil-core"
+          chmod +x "${RES_DIR}/veil-core"
+
+          HELPER_DIR="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/VeilHelper"
+          mkdir -p "${HELPER_DIR}"
+          cp -f "${BUILT_PRODUCTS_DIR}/VeilHelper" "${HELPER_DIR}/VeilHelper"
+          # The routing core runs as root when the native TUN inbound is used, so the
+          # helper gets its own copy: root must not execute a binary inside a bundle
+          # the user can write to.
+          cp -f "${CORE_SRC}" "${HELPER_DIR}/veil-core"
+          cp -f "${SRCROOT}/Scripts/install-daemon.sh" "${HELPER_DIR}/install-daemon.sh"
+          cp -f "${SRCROOT}/Scripts/uninstall-daemon.sh" "${HELPER_DIR}/uninstall-daemon.sh"
+          chmod +x "${HELPER_DIR}/VeilHelper" "${HELPER_DIR}/veil-core" \
+            "${HELPER_DIR}/install-daemon.sh" "${HELPER_DIR}/uninstall-daemon.sh"
+
+          SIGN_ID="${EXPANDED_CODE_SIGN_IDENTITY:-${CODE_SIGN_IDENTITY:--}}"
+          SIGN_FLAGS=(--force --sign "${SIGN_ID}")
+          if [ "${ENABLE_HARDENED_RUNTIME:-NO}" = "YES" ] && [ "${SIGN_ID}" != "-" ]; then
+            SIGN_FLAGS+=(--options runtime)
+          fi
+          codesign "${SIGN_FLAGS[@]}" "${RES_DIR}/veil-core"
+          codesign "${SIGN_FLAGS[@]}" "${HELPER_DIR}/veil-core"
+          codesign "${SIGN_FLAGS[@]}" "${HELPER_DIR}/VeilHelper"
+
+      - name: Stamp VeilGitCommit
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          set -euo pipefail
+          COMMIT="$(git -C "${SRCROOT}" rev-parse --short=8 HEAD 2>/dev/null || echo "${MARKETING_VERSION}")"
+          PLIST="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+          /usr/libexec/PlistBuddy -c "Delete :VeilGitCommit" "${PLIST}" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :VeilGitCommit string ${COMMIT}" "${PLIST}"
+
+  VeilTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/VeilTests
+    dependencies:
+      - target: Veil
+      - target: VeilHelperKit
+      - target: VeilWidgetShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Veil.app/Contents/MacOS/Veil
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  Veil:
+    build:
+      targets:
+        Veil: all
+        VeilTests: [test]
+    test:
+      config: Debug
+      targets:
+        - VeilTests

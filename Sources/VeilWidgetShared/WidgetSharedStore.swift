@@ -32,13 +32,10 @@ public enum WidgetShared {
     }
 
     public static func saveSnapshot(_ snapshot: WidgetSnapshot) {
-        let fm = FileManager.default
-        let dir = directoryURL
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
-        try? data.write(to: snapshotURL, options: .atomic)
+        writePrivateFile(data, to: snapshotURL)
     }
 
     public static func loadSnapshot() -> WidgetSnapshot? {
@@ -49,14 +46,20 @@ public enum WidgetShared {
     }
 
     public static func writeCommand(_ command: WidgetCommand) {
-        let fm = FileManager.default
-        let dir = directoryURL
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(command) else { return }
-        try? data.write(to: commandURL, options: .atomic)
+        writePrivateFile(data, to: commandURL)
         postCommandNotification()
+    }
+
+    private static func writePrivateFile(_ data: Data, to url: URL) {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
+        try? data.write(to: url, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     /// Reads and deletes any pending widget command younger than 30 seconds.

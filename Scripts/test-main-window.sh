@@ -19,7 +19,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 
 swiftc -swift-version 6 -parse-as-library \
-    "$ROOT/Sources/XrayClient/Views/WindowID.swift" \
+    "$ROOT/Sources/Veil/Views/WindowID.swift" \
     "$ROOT/Tests/WindowSmokeTest.swift" \
     -o "$APP/Contents/MacOS/WindowSmokeTest"
 "$APP/Contents/MacOS/WindowSmokeTest"

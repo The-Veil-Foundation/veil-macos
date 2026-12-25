@@ -6,29 +6,27 @@ Guidance for Claude Code (and other agents) working in this repository.
 
 **Veil** is a native macOS VPN client powered by Veil Core and written in
 SwiftUI. Swift 6, macOS 14+. The iPhone/iPad app lives in `The-Veil-Foundation/veil-ios` and
-compiles `Sources/XrayClient/Models` and `Core` from this repository as a submodule, so keep
-those two folders building for iOS (`#if os(macOS)` around anything Mac-only).
+pins a revision of this repository as a submodule. Keep `Sources/Veil/Models` and `Core`
+building for iOS (`#if os(macOS)` around anything Mac-only). When updating the iOS pin
+past the module rename, update both source group paths in the iOS Xcode project to
+`macos/Sources/Veil/Models` and `macos/Sources/Veil/Core` in the same commit.
 
-This is a **Swift Package Manager executable**, not an Xcode project. There is no `.xcodeproj`
-to open for the Mac app.
+This is an **Xcode project** (`Veil.xcodeproj`, generated from `project.yml` via `xcodegen generate`), with `Package.swift` kept alongside for `swift test` (used by `veil-ios` submodule checks). Signing and version settings live in `Config/` (`Signing.xcconfig`, `Version.xcconfig`, `Shared.xcconfig`).
 
 ## Build and run
 
 ```bash
-Scripts/fetch-veil-core.sh   # fetch the pinned release before running tests
+Scripts/fetch-veil-core.sh   # fetch the pinned release before building or testing
 # Or build from the adjacent veil-core checkout with Scripts/build-veil-core.sh
 
-swift build                  # compile check
-swift test                   # tests
-swift run XrayClient         # quick unbundled GUI launch (System Proxy / UI only)
-Scripts/run-app.sh release   # assemble Veil.app and launch it
+open Veil.xcodeproj          # build/run/debug in Xcode (Cmd+R / Cmd+U)
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode build
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode test -destination 'platform=macOS'
+Scripts/run-app.sh release   # build Veil.app via xcodebuild and launch it
+xcodegen generate            # regenerate Veil.xcodeproj after editing project.yml or adding files
 ```
 
-`swift run XrayClient` opens the GUI window directly for quick UI/System Proxy development,
-while `Scripts/run-app.sh release` builds the full `Veil.app` bundle (executable renamed to
-`Veil`, bundle id `org.veil.app`) required for the TUN helper, camera QR `Info.plist`
-permission, notifications, app icon, and the Liquid Glass SDK version stamp. The app is called
-**Veil** everywhere user-facing.
+Xcode builds the full `Veil.app` bundle directly (executable `Veil`, bundle id `org.veil.app`, compiled `Resources/AppIcon.icon` Liquid Glass icon, localizations, `veil-core`, and `Contents/Library/VeilHelper`). Free/ad-hoc signing is configured in `Config/Signing.xcconfig`; set `DEVELOPMENT_TEAM` and signing identity there (or in gitignored `Config/Signing.local.xcconfig`) when a paid Apple Developer membership is available. The app is called **Veil** everywhere user-facing.
 
 `Scripts/package-app.sh [version] [arch]` is the CI equivalent: no `open`, takes a version
 argument and an optional architecture. `x86_64` cross-builds the Intel archive and names it
@@ -46,13 +44,13 @@ remain in Swift types and JSON formats. Tests need only the Veil Core executable
 ### Layout
 
 ```
-Sources/XrayClient/Models/      ProxyConfig, Subscription, AppSettings, Routing
-Sources/XrayClient/Core/        parsing, config builders, cores, tunnel, routing, updates
-Sources/XrayClient/Views/       ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
+Sources/Veil/Models/            ProxyConfig, Subscription, AppSettings, Routing
+Sources/Veil/Core/              parsing, config builders, cores, tunnel, routing, updates
+Sources/Veil/Views/             ContentView, MenuBarContent, SettingsView, RoutingSheet, …
 Sources/VeilHelperKit/          XPC protocol + input validation shared with the helper
 Sources/VeilHelper/             the privileged launchd daemon
 Scripts/                        fetch-*, cores.lock, run-app.sh, *-daemon.sh, set-version.sh
-Tests/XrayClientTests/          parsers, link builder, config builders, security, routing
+Tests/VeilTests/                parsers, link builder, config builders, security, routing
 docs/                           agents.md (MCP tools and the control contract), design specs
 ```
 
@@ -76,7 +74,7 @@ Reinstalling the daemon is unnecessary for the Swift test suite.
 
 ### Localization lives in `.lproj/Localizable.strings`
 
-`Sources/XrayClient/Resources/Localizations/<lang>.lproj/Localizable.strings` holds all
+`Sources/Veil/Resources/Localizations/<lang>.lproj/Localizable.strings` holds all
 translations, processed by SPM (`defaultLocalization: "en"`) and loaded by `Loc` via `Bundle`
 so language switching works live without restarting. Every user-facing string goes through
 `Loc`, and `LocalizationTests` verifies completeness across all 11 non-English languages.
@@ -92,7 +90,7 @@ Deleting from a collection bound to a `ForEach` must pass the id **by value**. R
 `$rule` binding inside `removeAll` traps with an exclusivity conflict (SIGABRT) — this was a
 real crash in `RoutingSheet`.
 
-### Xray routing
+### Geo routing
 
 Do not use `geoip:private`; it needs `geoip.dat`. Use explicit private CIDRs.
 

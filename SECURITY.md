@@ -1,7 +1,7 @@
 # Security Policy
 
 Veil is a macOS VPN client. It runs a privileged launchd helper for TUN mode
-and launches the bundled Xray-core, sing-box and tun2socks binaries.
+and launches the bundled Veil Core executable.
 
 ## Supported versions
 
@@ -10,7 +10,7 @@ long-term-support branches.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.19.x (current release) | yes |
+| Latest release | yes |
 | older releases | no — update first |
 
 ## Reporting a vulnerability
@@ -29,8 +29,8 @@ What helps:
 - the Veil version (Settings → About) and the macOS version;
 - whether the connection used System Proxy or TUN mode;
 - the steps that reproduce the problem and what you expected instead;
-- matching log lines from Console, filtered by `dev.local.veil` or
-  `dev.local.veil.helper`, with any address or token removed.
+- matching log lines from Console, filtered by `org.veil.app` or
+  `org.veil.app.helper`, with any address or token removed.
 
 We aim to acknowledge a report within seven days and to agree on a disclosure
 timeline with you. This is a volunteer project: there is no bug bounty and no
@@ -39,17 +39,17 @@ guaranteed fix date.
 ## Scope
 
 In scope: the app, its privileged helper and installer, the local control and
-MCP socket, the update flow, and the bundled core binaries as shipped.
+MCP socket, the update flow, and the bundled core as shipped.
 
 Out of scope: vulnerabilities in the upstream projects themselves — report
-those to Xray-core, sing-box or tun2socks — and anything that already requires
+those to the relevant upstream maintainers — and anything that already requires
 the user's account, their admin password, or root.
 
 ## What Veil already does
 
 - No third-party Swift dependencies.
-- Bundled cores are pinned by version and SHA-256 in `Scripts/cores.lock` and
-  verified before packaging.
+- The default build downloads a pinned Veil Core release and verifies the
+  architecture-specific binary against the release SHA-256 manifest.
 - A downloaded update is checked against the SHA-256 GitHub publishes for the
   release asset before it is unpacked. This does not replace signing, which
   needs a paid Apple Developer membership the project does not have.

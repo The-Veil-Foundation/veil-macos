@@ -14,14 +14,6 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     private let log = Logger(subsystem: "org.veil.app.helper", category: "tunnel")
     private let lock = NSLock()
 
-    private let device = "utun123"
-    private let tunAddress = "198.18.0.1"
-    private let tunPeer = "198.18.0.2"
-    private let tunGateway = "198.18.0.1"
-    private let mtu = 1500
-
-    private var state: TunnelState?
-    private var tun2socks: Process?
     private var core: Process?
 
     /// Largest a log may grow to before it is emptied in place.
@@ -48,7 +40,6 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
             self.lock.lock()
             defer { self.lock.unlock() }
             self.trimLog(VeilHelperInfo.coreLogPath)
-            self.trimLog(VeilHelperInfo.logPath)
         }
         timer.resume()
         logTrimmer = timer
@@ -71,129 +62,11 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         reply(VeilHelperInfo.protocolVersion)
     }
 
-    func startTunnel(socksHost: String,
-                     socksPort: Int,
-                     serverIPs: [String],
-                     dnsServers: [String],
-                     reply: @escaping (String?) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-
-        guard HelperValidation.isLoopback(socksHost) else {
-            return reply("SOCKS host must be the loopback address")
-        }
-        guard HelperValidation.isPort(socksPort) else {
-            return reply("SOCKS port out of range")
-        }
-        let servers = HelperValidation.sanitizeAddresses(serverIPs)
-        let resolvers = HelperValidation.sanitizeResolvers(dnsServers)
-
-        // Already up: this is a server switch, so only re-pin.
-        if isTunnelRunning() {
-            repin(servers)
-            return reply(nil)
-        }
-
-        guard let original = NetworkOps.defaultRoute() else {
-            return reply("Could not determine the current default gateway")
-        }
-        log.info("bringing tunnel up on \(self.device, privacy: .public)")
-
-        var newState = TunnelState(device: device,
-                                   originalGateway: original.gateway,
-                                   originalInterface: original.interface)
-
-        guard let process = launchTun2socks(socksHost: socksHost,
-                                            socksPort: socksPort,
-                                            interface: original.interface) else {
-            return reply("tun2socks is not installed alongside the helper")
-        }
-        tun2socks = process
-        newState.tun2socksPID = process.processIdentifier
-
-        guard waitForInterface(process) else {
-            let detail = lastLogLine().map { ": \($0)" } ?? ""
-            process.terminate()
-            tun2socks = nil
-            return reply("\(device) did not come up\(detail)")
-        }
-
-        guard NetworkOps.configureInterface(device, address: tunAddress,
-                                            peer: tunPeer, mtu: mtu) else {
-            process.terminate()
-            tun2socks = nil
-            return reply("Could not configure \(device)")
-        }
-
-        for ip in servers {
-            NetworkOps.deleteHostRoute(ip)
-            NetworkOps.addHostRoute(ip, gateway: original.gateway)
-        }
-        newState.pinnedIPs = servers
-        NetworkOps.addSplitDefaults(gateway: tunGateway)
-
-        if !resolvers.isEmpty {
-            for service in NetworkOps.networkServices() {
-                newState.savedDNS[service] = NetworkOps.dnsServers(for: service)
-                NetworkOps.setDNSServers(resolvers, for: service)
-            }
-        }
-
-        state = newState
-        newState.save()
-        log.info("tunnel up, pinned \(servers.count, privacy: .public) server address(es)")
-        reply(nil)
-    }
-
-    func stopTunnel(reply: @escaping (String?) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        teardown()
-        reply(nil)
-    }
-
-    func pinServerIPs(_ ips: [String], reply: @escaping (String?) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        guard state != nil else { return reply("The tunnel is not up") }
-        repin(HelperValidation.sanitizeAddresses(ips))
-        reply(nil)
-    }
-
-    func addProbeRoutes(_ ips: [String], reply: @escaping (String?) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        guard var current = state else { return reply("The tunnel is not up") }
-        let wanted = HelperValidation.sanitizeAddresses(ips)
-        for ip in wanted where !current.pinnedIPs.contains(ip) {
-            NetworkOps.addHostRoute(ip, gateway: current.originalGateway)
-            if !current.probeIPs.contains(ip) { current.probeIPs.append(ip) }
-        }
-        state = current
-        current.save()
-        reply(nil)
-    }
-
-    func removeProbeRoutes(reply: @escaping (String?) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        guard var current = state else { return reply(nil) }
-        for ip in current.probeIPs { NetworkOps.deleteHostRoute(ip) }
-        current.probeIPs = []
-        state = current
-        current.save()
-        reply(nil)
-    }
-
-    func tunnelStatus(reply: @escaping (Bool, String?) -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        reply(isTunnelRunning(), state?.device)
-    }
-
-    // MARK: - Native core (sing-box owns the TUN)
-
     func startCore(config: Data, reply: @escaping (String?) -> Void) {
         lock.lock(); defer { lock.unlock() }
         if isCoreRunning() {
             return reply(restartCore(with: config))
         }
-        // A tun2socks tunnel and a native core cannot both own the routes.
-        if isTunnelRunning() { teardown() }
         reply(launchCore(with: config))
     }
 
@@ -244,10 +117,7 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     private func launchCore(with config: Data) -> String? {
         let sanitized: Data
         do {
-            sanitized = try CoreConfigGuard.sanitize(
-                config,
-                cachePath: VeilHelperInfo.coreCachePath,
-                workingDirectory: VeilHelperInfo.coreWorkingDirectory)
+            sanitized = try CoreConfigGuard.sanitize(config)
         } catch {
             log.error("refused core config: \(error.localizedDescription, privacy: .public)")
             return error.localizedDescription
@@ -262,14 +132,8 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
     /// once: the check walks the whole document, and a large profile made that
     /// walk a visible part of every server switch.
     private func launchSanitizedCore(_ sanitized: Data) -> String? {
-        let isVeilCore: Bool = {
-            guard let obj = try? JSONSerialization.jsonObject(with: sanitized) as? [String: Any] else {
-                return false
-            }
-            return CoreConfigGuard.isVeilCoreConfig(obj)
-        }()
-
-        let binary = isVeilCore ? VeilHelperInfo.veilCorePath : VeilHelperInfo.singBoxPath
+        let binary = VeilHelperInfo.veilCorePath
+        guard recoverNetwork() else { return "Could not restore the previous tunnel's network settings" }
         guard FileManager.default.isExecutableFile(atPath: binary) else {
             return "The routing core is not installed alongside the helper. Reinstall it in Settings."
         }
@@ -283,17 +147,16 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
-        if isVeilCore {
-            process.arguments = [
-                "run",
-                "-c", VeilHelperInfo.coreConfigPath
-            ]
-        } else {
-            process.arguments = [
-                "run",
-                "-c", VeilHelperInfo.coreConfigPath,
-                "-D", VeilHelperInfo.coreWorkingDirectory
-            ]
+        process.arguments = ["run", "-c", VeilHelperInfo.coreConfigPath]
+        process.environment = ["VEIL_TUN_RECOVERY": VeilHelperInfo.recoveryPath]
+        process.terminationHandler = { [weak self] child in
+            guard let self else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            guard self.core === child else { return }
+            self.core = nil
+            TunnelState.clear()
+            _ = self.recoverNetwork()
         }
         attachLog(VeilHelperInfo.coreLogPath, to: process)
         let beforeStart = coreLog()?.cursor
@@ -305,37 +168,27 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
             return "The routing core could not be started: \(error.localizedDescription)"
         }
 
+        TunnelState(corePID: process.processIdentifier).save()
         // A configuration the core rejects is fatal within milliseconds, so a
         // short wait turns "it is not working" into the core's own message.
         if !survivesStartup(process, newDeviceSince: devicesBefore) {
+            TunnelState.clear()
+            _ = recoverNetwork()
             let lines = beforeStart.flatMap { coreLog()?.lines(after: $0, limit: 3) } ?? []
             let detail = lines.isEmpty ? "" : ": " + lines.joined(separator: "\n")
             return "The routing core exited on startup\(detail)"
         }
 
         core = process
-        var newState = state ?? TunnelState(device: "",
-                                            originalGateway: "",
-                                            originalInterface: "")
-        newState.corePID = process.processIdentifier
-        state = newState
-        newState.save()
         log.info("routing core up (pid \(process.processIdentifier, privacy: .public))")
         return nil
     }
 
-    /// Swaps the configuration by restarting the core.
-    ///
-    /// sing-box has no in-place reload, and doing it as stop-then-start means a
-    /// bad config takes the tunnel down with it — so the new configuration is
-    /// validated before anything is stopped.
+    /// Validate the replacement before stopping the running core.
     private func restartCore(with config: Data) -> String? {
         let sanitized: Data
         do {
-            sanitized = try CoreConfigGuard.sanitize(
-                config,
-                cachePath: VeilHelperInfo.coreCachePath,
-                workingDirectory: VeilHelperInfo.coreWorkingDirectory)
+            sanitized = try CoreConfigGuard.sanitize(config)
         } catch {
             return error.localizedDescription
         }
@@ -347,31 +200,19 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         if let process = core, process.isRunning {
             process.terminate()
             _ = waitForExit(process, timeout: 5)
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        } else if let pid = state?.corePID, pid > 0, kill(pid, 0) == 0 {
-            kill(pid, SIGTERM)
-        }
-        core = nil
-        if var current = state {
-            current.corePID = nil
-            state = current
-            if current.corePID == nil && current.tun2socksPID == nil
-                && current.pinnedIPs.isEmpty && current.probeIPs.isEmpty
-                && current.savedDNS.isEmpty {
-                state = nil
-                TunnelState.clear()
-            } else {
-                current.save()
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+                process.waitUntilExit()
             }
         }
+        core = nil
+        TunnelState.clear()
+        _ = recoverNetwork()
+        try? FileManager.default.removeItem(atPath: VeilHelperInfo.coreConfigPath)
         log.info("routing core down")
     }
 
-    private func isCoreRunning() -> Bool {
-        if let process = core, process.isRunning { return true }
-        if let pid = state?.corePID, pid > 0, kill(pid, 0) == 0 { return true }
-        return false
-    }
+    private func isCoreRunning() -> Bool { core?.isRunning == true }
 
     /// True when the core is up.
     ///
@@ -505,116 +346,36 @@ final class HelperService: NSObject, VeilHelperProtocol, @unchecked Sendable {
         return text
     }
 
-    // MARK: - Internals
-
-    private func isTunnelRunning() -> Bool {
-        guard state != nil else { return false }
-        if let process = tun2socks, process.isRunning { return true }
-        if let pid = state?.tun2socksPID, pid > 0, kill(pid, 0) == 0 { return true }
-        return false
-    }
-
-    private func repin(_ ips: [String]) {
-        guard var current = state else { return }
-        for ip in ips where !current.pinnedIPs.contains(ip) {
-            NetworkOps.addHostRoute(ip, gateway: current.originalGateway)
-            current.pinnedIPs.append(ip)
-        }
-        // A switch can leave the split defaults behind if the route table was
-        // reshuffled (sleep/wake, Wi-Fi change), so reassert them.
-        NetworkOps.addSplitDefaults(gateway: tunGateway)
-        state = current
-        current.save()
-    }
-
-    private func launchTun2socks(socksHost: String, socksPort: Int,
-                                 interface: String) -> Process? {
-        let binary = VeilHelperInfo.tun2socksPath
-        guard FileManager.default.isExecutableFile(atPath: binary) else { return nil }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: binary)
-        process.arguments = Tun2socksArguments.build(device: device,
-                                                     socksHost: socksHost,
-                                                     socksPort: socksPort,
-                                                     interface: interface)
-        // The log lives next to the helper (root-owned, 0600) rather than in
-        // /tmp, where anything could read or pre-create it.
-        let logPath = VeilHelperInfo.logPath
-        if !FileManager.default.fileExists(atPath: logPath) {
-            FileManager.default.createFile(atPath: logPath, contents: nil,
-                                           attributes: [.posixPermissions: 0o600])
-        }
-        if let handle = FileHandle(forWritingAtPath: logPath) {
-            handle.seekToEndOfFile()
-            process.standardOutput = handle
-            process.standardError = handle
-        }
+    /// The core knows which physical routes and DNS settings it changed.
+    /// A clean shutdown removes the snapshot and needs no recovery process.
+    private func recoverNetwork() -> Bool {
+        guard FileManager.default.fileExists(atPath: VeilHelperInfo.recoveryPath) else { return true }
+        let recover = Process()
+        recover.executableURL = URL(fileURLWithPath: VeilHelperInfo.veilCorePath)
+        recover.arguments = ["recover"]
+        recover.environment = ["VEIL_TUN_RECOVERY": VeilHelperInfo.recoveryPath]
         do {
-            try process.run()
-            return process
+            try recover.run()
+            recover.waitUntilExit()
+            return recover.terminationStatus == 0
         } catch {
-            log.error("tun2socks failed to start: \(error.localizedDescription, privacy: .public)")
-            return nil
+            log.error("network recovery failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
-    private func waitForInterface(_ process: Process) -> Bool {
-        for _ in 0..<25 {
-            if NetworkOps.interfaceExists(device) { return true }
-            // A tun2socks that rejected its arguments is already gone; waiting
-            // out the full five seconds only delays the error.
-            if !process.isRunning { return false }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        return false
-    }
-
-    /// Last non-empty line tun2socks wrote, so a failure to start says why
-    /// instead of only saying that the interface never appeared.
-    private func lastLogLine() -> String? {
-        guard let text = HelperService.logTail(VeilHelperInfo.logPath) else { return nil }
-        let line = text.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard let line else { return nil }
-        return String(line.prefix(300))
-    }
-
-    /// Undoes everything recorded in the state, in the reverse order it was
-    /// applied. Safe to call when nothing is up.
-    private func teardown() {
-        let current = state ?? TunnelState.load()
-
-        stopCoreProcess()
-        NetworkOps.removeSplitDefaults()
-
-        if let current {
-            for ip in current.pinnedIPs + current.probeIPs {
-                NetworkOps.deleteHostRoute(ip)
-            }
-            for (service, servers) in current.savedDNS {
-                NetworkOps.setDNSServers(servers, for: service)
-            }
-        }
-
-        if let process = tun2socks, process.isRunning {
-            process.terminate()
-        } else if let pid = current?.tun2socksPID, pid > 0 {
-            kill(pid, SIGTERM)
-        }
-        tun2socks = nil
-        state = nil
-        TunnelState.clear()
-        log.info("tunnel down")
-    }
-
-    /// A helper that was killed while a tunnel was up leaves the machine with
-    /// no route to the internet. On startup, put it back.
     private func recoverOrphanedTunnel() {
-        guard let orphan = TunnelState.load() else { return }
-        log.info("recovering orphaned tunnel from a previous run")
-        state = orphan
-        lock.lock()
-        teardown()
-        lock.unlock()
+        // The PID may have been reused since the helper last ran.
+        if let pid = TunnelState.load()?.corePID, pid > 0 {
+            var path = [CChar](repeating: 0, count: 4096)
+            let length = proc_pidpath(pid, &path, UInt32(path.count))
+            if length > 0, String(decoding: path.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self) == VeilHelperInfo.veilCorePath {
+                kill(pid, SIGTERM)
+                for _ in 0..<100 where kill(pid, 0) == 0 { Thread.sleep(forTimeInterval: 0.05) }
+                if kill(pid, 0) == 0 { kill(pid, SIGKILL) }
+            }
+        }
+        TunnelState.clear()
+        _ = recoverNetwork()
     }
 }

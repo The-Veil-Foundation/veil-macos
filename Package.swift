@@ -5,12 +5,12 @@ import PackageDescription
 var clientResources: [Resource] = [
     .process("Resources/Localizations")
 ]
-if FileManager.default.fileExists(atPath: "Sources/XrayClient/Resources/veil-core") {
+if FileManager.default.fileExists(atPath: "Sources/Veil/Resources/veil-core") {
     clientResources.append(.copy("Resources/veil-core"))
 }
 
 let package = Package(
-    name: "XrayClient",
+    name: "Veil",
     defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
@@ -50,21 +50,19 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "XrayClient",
+            name: "Veil",
             dependencies: ["VeilHelperKit", "VeilWidgetShared"],
-            path: "Sources/XrayClient",
-            // Legacy xray/sing-box binaries are no longer bundled on macOS
-            // (veil-core handles all protocols natively). tun2socks runs inside
-            // the privileged helper if present, not the app bundle.
+            path: "Sources/Veil",
+            // Older checkouts may still have these untracked executables.
             exclude: ["Resources/tun2socks", "Resources/xray", "Resources/sing-box"].filter {
-                FileManager.default.fileExists(atPath: "Sources/XrayClient/\($0)")
+                FileManager.default.fileExists(atPath: "Sources/Veil/\($0)")
             },
             resources: clientResources
         ),
         .testTarget(
-            name: "XrayClientTests",
-            dependencies: ["XrayClient", "VeilHelperKit", "VeilWidgetShared"],
-            path: "Tests/XrayClientTests"
+            name: "VeilTests",
+            dependencies: ["Veil", "VeilHelperKit", "VeilWidgetShared"],
+            path: "Tests/VeilTests"
         )
     ]
 )

@@ -7,26 +7,6 @@ import Foundation
 /// in the app should not become a root bug.
 public enum HelperValidation {
 
-    /// Upper bound on how many addresses one call may pin. A subscription with
-    /// thousands of nodes must not be able to turn one call into thousands of
-    /// `route` invocations.
-    public static let maxAddresses = 64
-
-    /// Strict dotted-quad IPv4. No hostnames, no ranges, no CIDR: the helper
-    /// only ever pins single hosts.
-    public static func isIPv4(_ value: String) -> Bool {
-        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4 else { return false }
-        for part in parts {
-            guard !part.isEmpty, part.count <= 3,
-                  part.allSatisfy({ $0.isASCII && $0.isNumber }),
-                  let number = Int(part), number <= 255 else { return false }
-            // Reject leading zeros: `010` is octal to some resolvers.
-            if part.count > 1 && part.first == "0" { return false }
-        }
-        return true
-    }
-
     public static func isPort(_ value: Int) -> Bool {
         (1...65535).contains(value)
     }
@@ -37,47 +17,6 @@ public enum HelperValidation {
         host == "127.0.0.1" || host == "localhost" || host == "::1"
     }
 
-    /// Validated, de-duplicated and capped address list.
-    public static func sanitizeAddresses(_ values: [String]) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for value in values {
-            let trimmed = value.trimmingCharacters(in: .whitespaces)
-            guard isIPv4(trimmed), !seen.contains(trimmed) else { continue }
-            seen.insert(trimmed)
-            result.append(trimmed)
-            if result.count == maxAddresses { break }
-        }
-        return result
-    }
-
-    /// Resolvers to hand the system. Same rules as any other address, plus a
-    /// small cap — macOS ignores anything past the first few anyway.
-    public static func sanitizeResolvers(_ values: [String]) -> [String] {
-        Array(sanitizeAddresses(values).prefix(4))
-    }
-}
-
-/// The command line the helper starts `tun2socks` with.
-///
-/// It lives here, beside the validation, because getting it wrong is silent:
-/// tun2socks answers an unparseable argument by printing its usage and exiting,
-/// and all the helper sees is an interface that never appeared.
-public enum Tun2socksArguments {
-
-    /// tun2socks 2.7 parses POSIX-style flags, so every long name needs two
-    /// dashes — `-device` is read as the shorthand `-d` with the value
-    /// `evice`, which starts nothing.
-    public static func build(device: String,
-                             socksHost: String,
-                             socksPort: Int,
-                             interface: String) -> [String] {
-        [
-            "--device", device,
-            "--proxy", "socks5://\(socksHost):\(socksPort)",
-            "--interface", interface,
-        ]
-    }
 }
 
 /// Vets the routing-core configuration before root runs it.
@@ -96,7 +35,7 @@ public enum CoreConfigGuard {
         case notAnObject
         case unknownSection(String)
         case forbiddenKey(String)
-        case localRuleSet
+        case invalidProfile
         case remoteController(String)
         case encodingFailed
 
@@ -110,8 +49,8 @@ public enum CoreConfigGuard {
                 return "Configuration has an unsupported top-level section: \(key)"
             case .forbiddenKey(let key):
                 return "Configuration names a path the helper will not open: \(key)"
-            case .localRuleSet:
-                return "Local rule-sets are not allowed in a privileged configuration"
+            case .invalidProfile:
+                return "Expected a Veil Core profile with an active server"
             case .remoteController(let value):
                 return "The control API must listen on the loopback, not \(value)"
             case .encodingFailed:
@@ -120,19 +59,15 @@ public enum CoreConfigGuard {
         }
     }
 
-    /// A configuration bigger than this is a bug, not a profile.
-    public static let maxConfigBytes = 4 * 1024 * 1024
-
-    /// Sections the sing-box core is allowed to have.
-    public static let allowedSections: Set<String> = [
-        "log", "dns", "inbounds", "outbounds", "endpoints", "route",
-        "experimental", "ntp", "certificate"
-    ]
+    /// A configuration bigger than this is a bug, not a profile. Matches
+    /// `SubscriptionFetcher.maxBodyBytes` so large subscriptions still run.
+    public static let maxConfigBytes = 16 * 1024 * 1024
 
     /// Sections the veil-core (Rust) runner is allowed to have.
     public static let allowedVeilCoreSections: Set<String> = [
         "log_level", "socks_port", "http_port", "tun", "control",
-        "active", "profiles", "options", "geo_dir"
+        "active", "profiles", "shared_outbounds", "shared_balancers",
+        "options", "geo_dir"
     ]
 
     /// Returns true when a parsed JSON config targets `veil-core` rather than `sing-box`.
@@ -153,14 +88,7 @@ public enum CoreConfigGuard {
         "command_server"
     ]
 
-    /// Returns the configuration the helper should actually write.
-    ///
-    /// - Parameters:
-    ///   - cachePath: where the core may keep its cache and rule-sets.
-    ///   - workingDirectory: the only directory the core is given.
-    public static func sanitize(_ data: Data,
-                                cachePath: String,
-                                workingDirectory: String) throws -> Data {
+    public static func sanitize(_ data: Data) throws -> Data {
         guard data.count <= maxConfigBytes else {
             throw GuardError.tooLarge(data.count)
         }
@@ -168,75 +96,32 @@ public enum CoreConfigGuard {
         guard var config = parsed as? [String: Any] else {
             throw GuardError.notAnObject
         }
-        let veilCore = isVeilCoreConfig(config)
-        let allowed = veilCore ? allowedVeilCoreSections : allowedSections
+        let allowed = allowedVeilCoreSections
         for key in config.keys where !allowed.contains(key) {
             throw GuardError.unknownSection(key)
         }
         try reject(config)
 
-        if veilCore {
-            if let control = config["control"] as? [String: Any],
-               let listen = control["listen"] as? String,
-               !listen.isEmpty,
-               !isLoopbackEndpoint(listen) {
-                throw GuardError.remoteController(listen)
-            }
-            if let geoDir = config["geo_dir"] as? String, !geoDir.isEmpty {
-                let normalized = (geoDir as NSString).standardizingPath
-                if !normalized.hasPrefix("/")
-                    || geoDir.contains("..")
-                    || !normalized.hasSuffix("/XrayClient/geo") {
-                    config.removeValue(forKey: "geo_dir")
-                } else {
-                    config["geo_dir"] = normalized
-                }
-            }
-            guard let encoded = try? JSONSerialization.data(withJSONObject: config,
-                                                            options: [.sortedKeys]) else {
-                throw GuardError.encodingFailed
-            }
-            return encoded
+        guard isVeilCoreConfig(config), let active = config["active"] as? String,
+              (config["profiles"] as? [String: Any])?[active] != nil else {
+            throw GuardError.invalidProfile
         }
-
-        // The core's stdout is already captured into a root-owned log, so it
-        // must not also be told to open a file of its own.
-        if var log = config["log"] as? [String: Any] {
-            log.removeValue(forKey: "output")
-            config["log"] = log
+        if let control = config["control"] as? [String: Any],
+           let listen = control["listen"] as? String,
+           !listen.isEmpty,
+           !isLoopbackEndpoint(listen) {
+            throw GuardError.remoteController(listen)
         }
-
-        // Rule-sets may be fetched, never read from a path the app chose.
-        if var route = config["route"] as? [String: Any],
-           let sets = route["rule_set"] as? [[String: Any]] {
-            for set in sets where (set["type"] as? String) == "local" {
-                throw GuardError.localRuleSet
+        if let geoDir = config["geo_dir"] as? String, !geoDir.isEmpty {
+            let normalized = (geoDir as NSString).standardizingPath
+            if !normalized.hasPrefix("/")
+                || geoDir.contains("..")
+                || !normalized.hasSuffix("/XrayClient/geo") {
+                config.removeValue(forKey: "geo_dir")
+            } else {
+                config["geo_dir"] = normalized
             }
-            route["rule_set"] = sets
-            config["route"] = route
         }
-
-        // The cache file is the one path the core legitimately writes, and the
-        // helper picks it.
-        var experimental = config["experimental"] as? [String: Any] ?? [:]
-        if !experimental.isEmpty || config["experimental"] != nil {
-            if let api = experimental["clash_api"] as? [String: Any] {
-                if let controller = api["external_controller"] as? String,
-                   !isLoopbackEndpoint(controller) {
-                    throw GuardError.remoteController(controller)
-                }
-                for key in forbiddenKeys where api[key] != nil {
-                    throw GuardError.forbiddenKey(key)
-                }
-            }
-            if var cache = experimental["cache_file"] as? [String: Any] {
-                cache["path"] = cachePath
-                experimental["cache_file"] = cache
-            }
-            config["experimental"] = experimental
-        }
-        _ = workingDirectory
-
         guard let encoded = try? JSONSerialization.data(withJSONObject: config,
                                                         options: [.sortedKeys]) else {
             throw GuardError.encodingFailed

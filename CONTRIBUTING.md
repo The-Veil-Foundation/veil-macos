@@ -2,39 +2,36 @@
 
 ## Setup
 
-Requirements: macOS 14.0+, a Swift 6 toolchain (Xcode 16+; CI builds on Xcode 26 for the
-macOS 26 SDK). Optional: GitHub CLI (`gh`).
-
-Fork the repo on GitHub, then:
+Install Xcode with a Swift 6 toolchain. Veil targets macOS 14+.
+Fork the repo, then download the pinned Veil Core release before running tests.
 
 ```bash
-git clone https://github.com/<your-fork>/veil.git && cd veil
-Scripts/fetch-xray.sh
-Scripts/fetch-singbox.sh
-Scripts/fetch-tun2socks.sh
+git clone https://github.com/<your-fork>/veil-macos.git && cd veil-macos
+Scripts/fetch-veil-core.sh
 ```
 
-Veil is a **Swift Package Manager executable**, not an Xcode project — there is nothing to
-generate and nothing to open. The three core binaries are declared as SPM resources but are
-gitignored, so `swift build` fails until you have fetched them. Each fetch script verifies the
-download against the version and SHA-256 pinned in `Scripts/cores.lock` and aborts on a
-mismatch.
+Xcode bundles the resulting executable into `Veil.app` via a build phase (and `Package.swift`
+includes it for `swift test`). To test local core changes, install Rust with Cargo and run
+`Scripts/build-veil-core.sh` with a checkout at `../veil-core`.
 
 Build and run:
 
 ```bash
-Scripts/run-app.sh release
+open Veil.xcodeproj          # build, run, and debug Veil.app in Xcode (Cmd+R / Cmd+U)
+# or from the command line:
+Scripts/run-app.sh release   # build Veil.app via xcodebuild and launch it
 ```
 
-`run-app.sh` assembles `Veil.app` (Info.plist, icon, privileged helper payload, SDK version
-stamp, ad-hoc codesign) and opens it. `swift run XrayClient` launches the GUI window directly
-for quick UI or System Proxy work, though a real `.app` bundle is still required for TUN mode,
-camera QR scanning, notifications, and the Liquid Glass look. `swift build` on its own is fine
-for a compile check.
+`Veil.xcodeproj` is generated from `project.yml` via `xcodegen generate` (run that after
+editing `project.yml` or adding/removing source files). Signing and version settings live in
+`Config/` (`Signing.xcconfig`, `Version.xcconfig`, `Shared.xcconfig`), with free ad-hoc signing
+configured by default.
 
 Tests:
 
 ```bash
+xcodebuild -project Veil.xcodeproj -scheme Veil -derivedDataPath .build/xcode test -destination 'platform=macOS'
+# or via SwiftPM (also used by veil-ios submodule checks):
 swift test
 ```
 
@@ -46,28 +43,16 @@ scene and checks that repeated opens, minimization and closing work.
 Scripts/test-main-window.sh
 ```
 
-### Bumping a core
+### Updating Veil Core
 
-Pin the new version in `Scripts/cores.lock`, then record its hashes:
-
-```bash
-RECORD_HASHES=1 Scripts/fetch-xray.sh      # and fetch-singbox.sh / fetch-tun2socks.sh
-```
-
-Then **smoke-test the actual invocation**, not just the build. A core release can change its
-CLI: tun2socks 2.7 moved to POSIX flags, parsed `-device` as `-d evice`, and exited with a
-usage message — which shipped as a TUN mode that never came up.
+Update the default version in `Scripts/fetch-veil-core.sh` and rerun the script for both architectures.
+Verify profile validation, live probes, System Proxy and TUN before shipping.
 
 ### Working on TUN mode
 
 TUN runs through a root launchd daemon (`Sources/VeilHelper`) that talks to the app over XPC.
 The daemon pins its client by ad-hoc code hash, so **it must be reinstalled after every rebuild
-of the app** — otherwise it refuses the new binary and TUN will not start. Reinstall from
-*Settings → Tunnel*, or:
-
-```bash
-Scripts/install-daemon.sh
-```
+of the app** — otherwise it refuses the new binary and TUN will not start. Reinstall from *Settings → Tunnel*.
 
 Bump `VeilHelperInfo.protocolVersion` whenever helper behaviour changes, so an app running
 against an already-installed older daemon rejects it instead of driving it.
@@ -75,17 +60,16 @@ against an already-installed older daemon rejects it instead of driving it.
 Helper logs are root-owned:
 
 ```bash
-sudo tail /Library/Application\ Support/Veil/helper/tun2socks.log
+sudo tail /Library/Application\ Support/Veil/helper/core.log
 log show --predicate 'subsystem == "org.veil.app.helper"' --last 10m
 ```
 
 ### Validating generated configs
 
-Both config builders emit JSON that the cores themselves can check:
+Check a generated run profile without opening sockets or setting up TUN.
 
 ```bash
-Sources/XrayClient/Resources/xray run -test -config <file>
-Sources/XrayClient/Resources/sing-box check -c <file>
+Sources/Veil/Resources/veil-core check -c <file>
 ```
 
 ## Code Style
@@ -103,7 +87,7 @@ There is no linter config; match the surrounding code. The short version:
 ### Localization
 
 Translations live in standard Apple `.lproj/Localizable.strings` resource bundles under
-`Sources/XrayClient/Resources/Localizations/` (`defaultLocalization: "en"` in `Package.swift`).
+`Sources/Veil/Resources/Localizations/` (`defaultLocalization: "en"` in `Package.swift`).
 The English string **is** the key, and `Loc` loads the selected `<lang>.lproj` bundle directly
 so language switching works live without a restart.
 
@@ -117,8 +101,8 @@ One line, imperative mood, no prefix and no body. Describe the behaviour that ch
 code that changed.
 
 ```
-Start tun2socks with flags it can parse
-Fix sing-box startup failure: drop direct DNS detour
+Handle cancellation during latency checks
+Restore physical DNS when the tunnel stops
 Let a rule name the app it is for
 ```
 
@@ -132,32 +116,38 @@ Branch off `main`:
 
 ## Pull Requests
 
-One logical change per PR. CI (`swift build` + `swift test` on macOS 26) has to be green.
+One logical change per PR. CI (`xcodebuild build` + `xcodebuild test` on macOS 26) has to be green.
 
 Checklist:
 
 - [ ] Tests added or updated
 - [ ] `CHANGELOG.md` updated under the next version heading
-- [ ] User-facing strings added to `Sources/XrayClient/Resources/Localizations/*.lproj/Localizable.strings`
-- [ ] `swift test` passes
+- [ ] User-facing strings added to `Sources/Veil/Resources/Localizations/*.lproj/Localizable.strings`
+- [ ] `Veil.xcodeproj` regenerated via `xcodegen generate` if files or targets changed
+- [ ] `xcodebuild test` (or `swift test`) passes
 - [ ] TUN or helper changes: daemon reinstalled and the tunnel actually brought up once
-- [ ] Core or config-builder changes: generated config validated with `xray run -test` /
-      `sing-box check`
+- [ ] Generated profiles pass `veil-core check -c`.
 
 ## Project Layout
 
 ```
-Package.swift               SPM manifest — three targets, one executable
-Sources/XrayClient/
-  App.swift                 app entry, menu-bar extra, lifecycle
+project.yml                 XcodeGen spec for Veil.xcodeproj
+Veil.xcodeproj/             Xcode project (Veil, VeilHelper, VeilHelperKit, VeilTests)
+Config/                     Shared.xcconfig, Signing.xcconfig, Version.xcconfig, Info.plist, entitlements
+Package.swift               SPM manifest kept alongside for swift test / veil-ios submodule
+Sources/Veil/
+  Entry.swift               executable entry point
+  VeilApp.swift             main window, menu bar and app lifecycle
   Models/                   ProxyConfig, Subscription, AppSettings, Routing
   Core/                     link parsing, config builders, cores, tunnel, routing, updates
-  Views/                    ContentView, MenuBarContent, SettingsSheet, RoutingSheet, …
-  Resources/                xray, sing-box, tun2socks (fetched, gitignored)
+  Views/                    ContentView, MenuBarContent, SettingsView, RoutingSheet, …
+  Resources/                Localizations/*.lproj and veil-core (fetched, gitignored)
 Sources/VeilHelperKit/      XPC protocol + input validation shared with the helper
-Sources/VeilHelper/         the privileged launchd daemon (routes, DNS, tun2socks)
-Scripts/                    fetch-*, cores.lock, run-app.sh, make-icon.sh, *-daemon.sh
-Tests/XrayClientTests/      parsers, link builder, config builders, security, routing
+Sources/VeilHelper/         the privileged launchd daemon (native TUN and recovery)
+Resources/                  AppIcon.icon (compiled natively by Xcode)
+Scripts/                    fetch-veil-core.sh, build-veil-core.sh, run-app.sh, package-app.sh, *-daemon.sh
+Tests/VeilTests/            parsers, link builder, config builders, security, routing
+worker/                     Cloudflare Worker update proxy
 docs/                       agents.md (local control API contract), design specs
 ```
 
@@ -165,12 +155,12 @@ docs/                       agents.md (local control API contract), design specs
 
 A protocol touches four places:
 
-1. `Models/ProxyConfig.swift` — a `ProxyProtocol` case, any new fields, and the `engine`
-   computed property that decides whether Xray or sing-box handles it.
+1. `Models/ProxyConfig.swift` — add a `ProxyProtocol` case and any new fields.
+
 2. `Core/LinkParser.swift` — parse the `scheme://` share link, and
    `Core/LinkBuilder.swift` — build it back. They must round-trip.
-3. `Core/XrayConfigBuilder.swift` or `Core/SingBoxProfileBuilder.swift` — emit the outbound.
-4. `Tests/XrayClientTests/ParserTests.swift` — a real-world link, parsed and rebuilt.
+3. `Core/VeilCoreProfileBuilder.swift` — emit the outbound.
+4. `Tests/VeilTests/ParserTests.swift` — a real-world link, parsed and rebuilt.
 
 Then validate a generated config with the core's own checker.
 
