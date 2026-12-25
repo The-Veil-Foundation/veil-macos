@@ -16,7 +16,9 @@ struct VeilMainWindow<Content: View>: Scene {
     var body: some Scene {
         Window("Veil", id: WindowID.main, content: content)
             .windowStyle(.hiddenTitleBar)
-            .handlesExternalEvents(matching: ["*"])
+            // URL events are routed explicitly by AppDelegate so silent widget links
+            // do not pop open the main window when Veil is closed to the menu bar.
+            .handlesExternalEvents(matching: [])
     }
 }
 

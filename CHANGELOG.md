@@ -12,6 +12,7 @@ All notable changes to Veil are recorded here. Versions follow
 
 ### Added
 
+- Interactive macOS desktop widgets (`Small`, `Medium`, and `Large`) showing live connection status, mode, uptime, ping, one-click connect/disconnect, and quick server switching in Full Color, Tinted, and Clear Liquid Glass styles.
 - Open `veil://add/` links from subscription pages, the clipboard or a QR code. Veil shows the subscription URL and device ID settings for review before contacting the provider.
 - Use the Server and Connection menus to add servers or subscriptions (⌘N), search (⌘F), refresh subscriptions (⌘R), test latency (⌘T), and delete selected manual servers (⌘⌫).
 

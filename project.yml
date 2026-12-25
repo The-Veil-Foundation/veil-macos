@@ -27,6 +27,36 @@ targets:
     sources:
       - path: Sources/VeilHelperKit
 
+  VeilWidgetShared:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/VeilWidgetShared
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  VeilWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/VeilWidgets
+    dependencies:
+      - target: VeilWidgetShared
+    settings:
+      base:
+        PRODUCT_NAME: VeilWidgets
+        PRODUCT_MODULE_NAME: VeilWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: org.veil.app.widgets
+        INFOPLIST_FILE: Config/VeilWidgets-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/VeilWidgets.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
+
   VeilHelper:
     type: tool
     platform: macOS
@@ -59,6 +89,10 @@ targets:
           ENABLE_TESTABILITY: YES
     dependencies:
       - target: VeilHelperKit
+      - target: VeilWidgetShared
+      - target: VeilWidgets
+        embed: true
+        codeSign: true
       - target: VeilHelper
         embed: false
         link: false
@@ -130,6 +164,7 @@ targets:
     dependencies:
       - target: Veil
       - target: VeilHelperKit
+      - target: VeilWidgetShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.veil.app.tests

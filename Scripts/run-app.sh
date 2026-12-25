@@ -59,6 +59,11 @@ fi
 
 rm -rf "${APP_DIR}"
 ditto "${BUILT_APP}" "${APP_DIR}"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_DIR}" >/dev/null 2>&1 || true
+if [ -d "${APP_DIR}/Contents/PlugIns/VeilWidgets.appex" ]; then
+  pluginkit -a "${APP_DIR}/Contents/PlugIns/VeilWidgets.appex" >/dev/null 2>&1 || true
+  pluginkit -e use -i org.veil.app.widgets >/dev/null 2>&1 || true
+fi
 
 echo "Launching ${APP_NAME}.app..."
 open "${APP_DIR}"

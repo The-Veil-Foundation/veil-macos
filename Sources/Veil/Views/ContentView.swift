@@ -11,6 +11,7 @@ struct ContentView: View {
     @Environment(PingTester.self) private var pinger
     @Environment(UpdateChecker.self) private var updater
     @Environment(Loc.self) private var loc
+    @Environment(DeepLinkCoordinator.self) private var deepLink
 
     private struct AddDraft: Identifiable {
         let id = UUID()
@@ -165,13 +166,22 @@ struct ContentView: View {
     }
 
     private func openSubscription(_ url: URL) {
-        guard let subscription = AddInputClassifier.subscriptionFromDeepLink(url.absoluteString) else { return }
+        guard case .addSubscription(let subscription) = VeilDeepLink.parse(url) else { return }
+        receiveSubscription(subscription)
+    }
+
+    private func receiveSubscription(_ subscription: String) {
         openWindow(id: WindowID.main)
         NSApp.activate()
         // Never overwrite an edit or interrupt an import. Keep at most one waiting link.
         guard addDraft?.subscriptionURL != subscription else { return }
         pendingSubscription = subscription
         presentPendingSubscription()
+    }
+
+    private func consumeDeepLinkSubscription() {
+        guard let subscription = deepLink.takePendingSubscription() else { return }
+        receiveSubscription(subscription)
     }
 
     private func presentPendingSubscription() {
@@ -243,6 +253,10 @@ struct ContentView: View {
             }
         }
         .onOpenURL(perform: openSubscription)
+        .onAppear { consumeDeepLinkSubscription() }
+        .onChange(of: deepLink.pendingSubscription) { _, _ in
+            consumeDeepLinkSubscription()
+        }
         .sheet(item: $editingServer, onDismiss: presentPendingSubscription) { NodeAnnotationSheet(server: $0).amoledSurface() }
         .sheet(item: $qrServer, onDismiss: presentPendingSubscription) { QRDisplaySheet(server: $0).amoledSurface() }
         .confirmationDialog(loc("Delete Selected"), isPresented: Binding(

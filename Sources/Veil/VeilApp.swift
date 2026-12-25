@@ -10,6 +10,8 @@ struct VeilApp: App {
     @State private var control = ControlServer()
     @State private var updater = UpdateChecker()
     @State private var menuBar = MenuBarController()
+    @State private var widgetBridge = WidgetBridge()
+    @State private var deepLink = DeepLinkCoordinator()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// Startup needs to be able to raise the update window when the previous
     /// install left a failure behind.
@@ -28,6 +30,7 @@ struct VeilApp: App {
                 .veilEnvironment(store: store, connection: connection,
                                  pinger: pinger, loc: loc, control: control,
                                  updater: updater)
+                .environment(deepLink)
                 .frame(minWidth: CompactLayout.minimumWidth, minHeight: 520)
                 .onAppear { startUp() }
         }
@@ -123,6 +126,13 @@ struct VeilApp: App {
         appDelegate.connection = connection
         menuBar.configure(store: store, connection: connection, loc: loc) { [openWindow] in
             openWindow(id: WindowID.main)
+        }
+        widgetBridge.start(store: store, connection: connection, pinger: pinger)
+        appDelegate.bindWidgetBridge(widgetBridge)
+        appDelegate.bindSubscriptionHandler { [deepLink, openWindow] subscription in
+            deepLink.enqueue(subscription)
+            openWindow(id: WindowID.main)
+            NSApp.activate()
         }
         if store.settings.notifyOnConnect {
             NotificationManager.requestAuthorization()
@@ -657,15 +667,95 @@ private struct VeilCommands: Commands {
     }
 }
 
+/// Classifies incoming `veil://` URLs between subscription imports (`veil://add/...`)
+/// and silent desktop widget actions (`veil://toggle`, `veil://disconnect`, `veil://connect/...`).
+enum VeilDeepLink: Equatable {
+    case addSubscription(String)
+    case widget(URL)
+
+    static func parse(_ url: URL) -> VeilDeepLink? {
+        if let subscription = AddInputClassifier.subscriptionFromDeepLink(url.absoluteString) {
+            return .addSubscription(subscription)
+        }
+        if WidgetBridge.isWidgetURL(url) {
+            return .widget(url)
+        }
+        return nil
+    }
+}
+
+/// Carries a pending `veil://add/` subscription URL from `AppDelegate` to `ContentView`,
+/// including when the app is launched cold or reopened from the menu bar tray.
+@MainActor
+@Observable
+final class DeepLinkCoordinator {
+    var pendingSubscription: String?
+
+    func enqueue(_ subscription: String) {
+        pendingSubscription = subscription
+    }
+
+    func takePendingSubscription() -> String? {
+        defer { pendingSubscription = nil }
+        return pendingSubscription
+    }
+}
+
 /// Handles "close to tray" and clean shutdown of the tunnel on quit so the
 /// network is never left routed through a stopped tunnel.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var store: ServerStore?
     weak var connection: ConnectionManager?
+    private weak var widgetBridge: WidgetBridge?
+    private var pendingWidgetURLs: [URL] = []
+    private var subscriptionHandler: ((String) -> Void)?
+    private var pendingSubscription: String?
     /// Set once the first window has run the start-up work.
     var didStartUp = false
     let instanceLock = InstanceLock()
     var refreshScheduler: NSBackgroundActivityScheduler?
+
+    @MainActor
+    func bindWidgetBridge(_ bridge: WidgetBridge) {
+        widgetBridge = bridge
+        let urls = pendingWidgetURLs
+        pendingWidgetURLs.removeAll()
+        for url in urls {
+            bridge.handleURL(url)
+        }
+    }
+
+    @MainActor
+    func bindSubscriptionHandler(_ handler: @escaping (String) -> Void) {
+        subscriptionHandler = handler
+        if let pending = pendingSubscription {
+            pendingSubscription = nil
+            handler(pending)
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in
+            for url in urls {
+                switch VeilDeepLink.parse(url) {
+                case .addSubscription(let subscription):
+                    if let handler = subscriptionHandler {
+                        handler(subscription)
+                    } else {
+                        pendingSubscription = subscription
+                    }
+                case .widget(let widgetURL):
+                    if let bridge = widgetBridge {
+                        bridge.handleURL(widgetURL)
+                    } else {
+                        pendingWidgetURLs.append(widgetURL)
+                    }
+                case nil:
+                    break
+                }
+            }
+        }
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Bare SPM executables (`swift run Veil`) start with `.prohibited`
