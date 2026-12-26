@@ -616,15 +616,11 @@
 "Pause" = "إيقاف مؤقت";
 "Paused" = "متوقف مؤقتاً";
 "Resume" = "استئناف";
-"Smart pick" = "اختيار ذكي";
 "Hold shield to connect" = "اضغط مطولاً على الدرع للاتصال";
 "When off, a single tap on the shield connects or disconnects immediately." = "عند الإيقاف، نقرة واحدة على الدرع تقوم بالاتصال أو القطع فوراً.";
 "Tap to connect" = "انقر للاتصال";
 "Tap to disconnect" = "انقر لقطع الاتصال";
-"Startup & failover" = "البدء والتبديل التلقائي";
 "Startup, On-Demand, profile" = "البدء، عند الطلب، الملف";
-"Auto-failover on server failure" = "التبديل التلقائي عند تعطل الخادم";
-"Failover" = "تبديل تلقائي";
 "Background balancer probes" = "فحوصات الموازن في الخلفية";
 "VPN On-Demand" = "VPN عند الطلب";
 "On-Demand" = "عند الطلب";

@@ -375,7 +375,6 @@ struct AppSettings: Codable, Equatable {
     var hysteriaKeepAlive: Bool = false
     var alwaysProxyHosts: [String] = []
     var balancerBackgroundProbes: Bool = false
-    var autoFailoverEnabled: Bool = true
     var requireHoldToConnect: Bool = true
     var spooferPreset: SpooferPreset = .happ
     var appIconChoice: AppIconChoice = .classic
@@ -482,7 +481,6 @@ struct AppSettings: Codable, Equatable {
         hysteriaKeepAlive = get(.hysteriaKeepAlive, false)
         alwaysProxyHosts = get(.alwaysProxyHosts, [])
         balancerBackgroundProbes = get(.balancerBackgroundProbes, false)
-        autoFailoverEnabled = get(.autoFailoverEnabled, true)
         requireHoldToConnect = get(.requireHoldToConnect, true)
         spooferPreset = get(.spooferPreset, .happ)
         appIconChoice = get(.appIconChoice, .classic)

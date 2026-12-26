@@ -616,15 +616,11 @@
 "Pause" = "रोकें";
 "Paused" = "रुका हुआ";
 "Resume" = "जारी रखें";
-"Smart pick" = "स्मार्ट पिक";
 "Hold shield to connect" = "कनेक्ट करने के लिए शील्ड दबाए रखें";
 "When off, a single tap on the shield connects or disconnects immediately." = "बंद होने पर, शील्ड पर एक टैप तुरंत कनेक्ट या डिस्कनेक्ट करता है।";
 "Tap to connect" = "कनेक्ट करने के लिए टैप करें";
 "Tap to disconnect" = "डिस्कनेक्ट करने के लिए टैप करें";
-"Startup & failover" = "स्टार्टअप और फ़ेलओवर";
 "Startup, On-Demand, profile" = "स्टार्टअप, ऑन-डिमांड, प्रोफ़ाइल";
-"Auto-failover on server failure" = "सर्वर विफलता पर ऑटो-फ़ेलओवर";
-"Failover" = "फ़ेलओवर";
 "Background balancer probes" = "बैकग्राउंड बैलेंसर प्रोब";
 "VPN On-Demand" = "VPN ऑन-डिमांड";
 "On-Demand" = "ऑन-डिमांड";

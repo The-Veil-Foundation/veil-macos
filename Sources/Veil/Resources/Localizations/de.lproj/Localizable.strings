@@ -616,15 +616,11 @@
 "Pause" = "Pause";
 "Paused" = "Pausiert";
 "Resume" = "Fortsetzen";
-"Smart pick" = "Smarte Auswahl";
 "Hold shield to connect" = "Schild zum Verbinden gedrückt halten";
 "When off, a single tap on the shield connects or disconnects immediately." = "Wenn deaktiviert, verbindet oder trennt ein einzelner Tipp sofort.";
 "Tap to connect" = "Tippen zum Verbinden";
 "Tap to disconnect" = "Tippen zum Trennen";
-"Startup & failover" = "Start & Failover";
 "Startup, On-Demand, profile" = "Start, On-Demand, Profil";
-"Auto-failover on server failure" = "Auto-Failover bei Serverausfall";
-"Failover" = "Failover";
 "Background balancer probes" = "Hintergrund-Balancer-Probes";
 "VPN On-Demand" = "VPN On-Demand";
 "On-Demand" = "On-Demand";

@@ -616,15 +616,11 @@
 "Pause" = "Пауза";
 "Paused" = "На паузе";
 "Resume" = "Возобновить";
-"Smart pick" = "Умный выбор";
 "Hold shield to connect" = "Удерживать щит для подключения";
 "When off, a single tap on the shield connects or disconnects immediately." = "Если выключено, одно касание по щиту сразу подключает или отключает VPN.";
 "Tap to connect" = "Нажмите для подключения";
 "Tap to disconnect" = "Нажмите для отключения";
-"Startup & failover" = "Запуск и отказоустойчивость";
 "Startup, On-Demand, profile" = "Запуск, On-Demand, профиль";
-"Auto-failover on server failure" = "Автопереключение при сбое сервера";
-"Failover" = "Автопереключение";
 "Background balancer probes" = "Фоновые пробы балансировщика";
 "VPN On-Demand" = "VPN по требованию (On-Demand)";
 "On-Demand" = "По требованию";

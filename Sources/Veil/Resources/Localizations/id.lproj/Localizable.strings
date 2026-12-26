@@ -616,15 +616,11 @@
 "Pause" = "Jeda";
 "Paused" = "Dijeda";
 "Resume" = "Lanjutkan";
-"Smart pick" = "Pilihan cerdas";
 "Hold shield to connect" = "Tahan perisai untuk terhubung";
 "When off, a single tap on the shield connects or disconnects immediately." = "Jika nonaktif, satu ketukan pada perisai langsung menghubungkan atau memutuskan.";
 "Tap to connect" = "Ketuk untuk terhubung";
 "Tap to disconnect" = "Ketuk untuk memutuskan";
-"Startup & failover" = "Startup & failover";
 "Startup, On-Demand, profile" = "Startup, On-Demand, profil";
-"Auto-failover on server failure" = "Failover otomatis saat gagal";
-"Failover" = "Failover";
 "Background balancer probes" = "Probe penyeimbang latar belakang";
 "VPN On-Demand" = "VPN On-Demand";
 "On-Demand" = "On-Demand";

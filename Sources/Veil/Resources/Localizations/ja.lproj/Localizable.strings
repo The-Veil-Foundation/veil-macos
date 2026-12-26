@@ -616,15 +616,11 @@
 "Pause" = "一時停止";
 "Paused" = "一時停止中";
 "Resume" = "再開";
-"Smart pick" = "スマート選択";
 "Hold shield to connect" = "シールド長押しで接続";
 "When off, a single tap on the shield connects or disconnects immediately." = "オフの場合、シールドをタップするだけで即座に接続・切断します。";
 "Tap to connect" = "タップして接続";
 "Tap to disconnect" = "タップして切断";
-"Startup & failover" = "起動とフェイルオーバー";
 "Startup, On-Demand, profile" = "起動、オンデマンド、プロファイル";
-"Auto-failover on server failure" = "障害時の自動フェイルオーバー";
-"Failover" = "フェイルオーバー";
 "Background balancer probes" = "バックグラウンド負荷分散プローブ";
 "VPN On-Demand" = "VPN オンデマンド";
 "On-Demand" = "オンデマンド";

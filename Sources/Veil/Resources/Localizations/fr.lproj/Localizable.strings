@@ -616,15 +616,11 @@
 "Pause" = "Pause";
 "Paused" = "En pause";
 "Resume" = "Reprendre";
-"Smart pick" = "Sélection intelligente";
 "Hold shield to connect" = "Maintenir le bouclier pour connecter";
 "When off, a single tap on the shield connects or disconnects immediately." = "Si désactivé, un simple appui sur le bouclier connecte ou déconnecte immédiatement.";
 "Tap to connect" = "Appuyez pour connecter";
 "Tap to disconnect" = "Appuyez pour déconnecter";
-"Startup & failover" = "Démarrage et bascule";
 "Startup, On-Demand, profile" = "Démarrage, à la demande, profil";
-"Auto-failover on server failure" = "Bascule auto en cas de panne";
-"Failover" = "Bascule";
 "Background balancer probes" = "Sondes d'équilibrage en arrière-plan";
 "VPN On-Demand" = "VPN à la demande";
 "On-Demand" = "À la demande";

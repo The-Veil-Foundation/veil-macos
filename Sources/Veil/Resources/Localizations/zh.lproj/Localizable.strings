@@ -616,15 +616,11 @@
 "Pause" = "暂停";
 "Paused" = "已暂停";
 "Resume" = "继续";
-"Smart pick" = "智能选择";
 "Hold shield to connect" = "长按盾牌以连接";
 "When off, a single tap on the shield connects or disconnects immediately." = "关闭后，轻点盾牌即可立即连接或断开。";
 "Tap to connect" = "轻点连接";
 "Tap to disconnect" = "轻点断开";
-"Startup & failover" = "启动与故障转移";
 "Startup, On-Demand, profile" = "启动、按需连接、配置";
-"Auto-failover on server failure" = "服务器故障时自动切换";
-"Failover" = "故障转移";
 "Background balancer probes" = "后台负载均衡探测";
 "VPN On-Demand" = "按需连接 VPN";
 "On-Demand" = "按需连接";

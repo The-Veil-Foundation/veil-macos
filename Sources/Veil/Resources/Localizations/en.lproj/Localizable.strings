@@ -617,15 +617,11 @@
 "Pause" = "Pause";
 "Paused" = "Paused";
 "Resume" = "Resume";
-"Smart pick" = "Smart pick";
 "Hold shield to connect" = "Hold shield to connect";
 "When off, a single tap on the shield connects or disconnects immediately." = "When off, a single tap on the shield connects or disconnects immediately.";
 "Tap to connect" = "Tap to connect";
 "Tap to disconnect" = "Tap to disconnect";
-"Startup & failover" = "Startup & failover";
 "Startup, On-Demand, profile" = "Startup, On-Demand, profile";
-"Auto-failover on server failure" = "Auto-failover on server failure";
-"Failover" = "Failover";
 "Background balancer probes" = "Background balancer probes";
 "VPN On-Demand" = "VPN On-Demand";
 "On-Demand" = "On-Demand";

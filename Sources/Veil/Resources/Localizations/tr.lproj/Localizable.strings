@@ -616,15 +616,11 @@
 "Pause" = "Duraklat";
 "Paused" = "Duraklatıldı";
 "Resume" = "Devam et";
-"Smart pick" = "Akıllı seçim";
 "Hold shield to connect" = "Bağlanmak için kalkanı basılı tut";
 "When off, a single tap on the shield connects or disconnects immediately." = "Kapalıyken kalkana tek dokunuş anında bağlanır veya bağlantıyı keser.";
 "Tap to connect" = "Bağlanmak için dokunun";
 "Tap to disconnect" = "Kesmek için dokunun";
-"Startup & failover" = "Başlangıç ve yedekleme";
 "Startup, On-Demand, profile" = "Başlangıç, İsteğe Bağlı, profil";
-"Auto-failover on server failure" = "Sunucu hatasında otomatik geçiş";
-"Failover" = "Otomatik geçiş";
 "Background balancer probes" = "Arka plan dengeleyici yoklamaları";
 "VPN On-Demand" = "İsteğe Bağlı VPN";
 "On-Demand" = "İsteğe Bağlı";
