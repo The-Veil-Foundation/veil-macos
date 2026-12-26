@@ -32,11 +32,7 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot.png">
-    <source media="(prefers-color-scheme: light)" srcset=".github/assets/screenshot-light.png">
-    <img src=".github/assets/screenshot.png" width="760" alt="Veil main window">
-  </picture>
+  <img src=".github/assets/banner.png" width="100%" alt="Veil for macOS">
 </p>
 
 ---
