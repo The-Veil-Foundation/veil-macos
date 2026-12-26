@@ -2,17 +2,6 @@
 #if os(iOS)
 import Foundation
 
-/// Local listening ports for the Xray inbounds. The system proxy points here.
-struct InboundPorts {
-    var socks: Int = 10808
-    var http: Int = 10809
-    let listen: String = "127.0.0.1"
-    /// Whether an HTTP inbound is opened next to the SOCKS one. Only the system
-    /// proxy needs it; a bridge is reached over SOCKS alone, and every inbound
-    /// nobody uses is a listening port for nothing.
-    var serveHTTP = true
-}
-
 /// How traffic reaches the core.
 ///
 /// The iOS NetworkExtension hands the utun descriptor to Xray directly,
@@ -462,7 +451,7 @@ enum XrayConfigBuilder {
                     "timeout": "5s"
                 ]
             ]]
-        case .roundRobin, .random:
+        case .roundRobin, .fallback, .random:
             return [:]
         }
     }
