@@ -104,21 +104,6 @@ enum SpooferPreset: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum AccentTheme: String, Codable, CaseIterable, Identifiable, Sendable {
-    case `default`, ocean, forest, sunset, lavender, monochrome
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .default: return "Default"
-        case .ocean: return "Ocean"
-        case .forest: return "Forest"
-        case .sunset: return "Sunset"
-        case .lavender: return "Lavender"
-        case .monochrome: return "Monochrome"
-        }
-    }
-}
-
 enum AppIconChoice: String, Codable, CaseIterable, Identifiable, Sendable {
     case classic, dark, light, monochrome
     var id: String { rawValue }
@@ -393,7 +378,6 @@ struct AppSettings: Codable, Equatable {
     var autoFailoverEnabled: Bool = true
     var requireHoldToConnect: Bool = true
     var spooferPreset: SpooferPreset = .happ
-    var accentTheme: AccentTheme = .default
     var appIconChoice: AppIconChoice = .classic
     var onDemandEnabled: Bool = false
     var onDemandMode: OnDemandMode = .always
@@ -501,7 +485,6 @@ struct AppSettings: Codable, Equatable {
         autoFailoverEnabled = get(.autoFailoverEnabled, true)
         requireHoldToConnect = get(.requireHoldToConnect, true)
         spooferPreset = get(.spooferPreset, .happ)
-        accentTheme = get(.accentTheme, .default)
         appIconChoice = get(.appIconChoice, .classic)
         onDemandEnabled = get(.onDemandEnabled, false)
         onDemandMode = get(.onDemandMode, .always)

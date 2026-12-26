@@ -5,8 +5,6 @@ import Foundation
 struct InboundPorts {
     var socks: Int = 10808
     var http: Int = 10809
-    let listen: String = "127.0.0.1"
-    var serveHTTP = true
 }
 
 /// Builds `veil-core run -c` and `veil-core ping -c` JSON payloads.
