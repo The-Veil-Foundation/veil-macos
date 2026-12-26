@@ -67,7 +67,7 @@ enum NodeRepresentation {
                 ? NodeJSON.endpoint(server, tag: server.name)
                 : NodeJSON.outbound(server, tag: server.name)
             #else
-            let object = XrayConfigBuilder.outbound(server, tag: server.name)
+            let object = VeilCoreProfileBuilder.outboundObject(for: server, tag: server.name)
             #endif
             guard let data = try? JSONSerialization.data(
                 withJSONObject: object,
