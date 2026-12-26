@@ -718,3 +718,21 @@
 "No servers yet" = "Belum ada server";
 "Failed to build profile." = "Gagal membuat profil.";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "Rantai rute";
+"Change" = "Ubah";
+"Exit" = "Keluar";
+"Mesh" = "Mesh";
+"Not configured" = "Belum dikonfigurasi";
+"Entry and exit are the same server — chain is bypassed." = "Server masuk dan keluar sama — rantai dilewati.";
+"Direct (no chain entry)" = "Langsung (tanpa node masuk)";
+"Chain entry" = "Node masuk";
+"Starting…" = "Memulai…";
+"Measuring latency…" = "Mengukur latensi…";
+"Testing download…" = "Menguji unduhan…";
+"Testing upload…" = "Menguji unggahan…";
+"Checking exit country…" = "Memeriksa negara keluar…";
+"Could not determine exit country." = "Tidak dapat menentukan negara keluar.";
+"Collecting…" = "Mengumpulkan…";
+"Veil Core recognises http, tls, quic and bittorrent." = "Veil Core mengenali http, tls, quic, dan bittorrent.";
+"Per-application matching is not available on iOS, so this rule is skipped." = "Pencocokan per aplikasi tidak tersedia di iOS, jadi aturan ini dilewati.";

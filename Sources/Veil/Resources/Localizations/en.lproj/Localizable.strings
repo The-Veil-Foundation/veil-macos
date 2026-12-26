@@ -719,3 +719,21 @@
 "No servers yet" = "No servers yet";
 "Failed to build profile." = "Failed to build profile.";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "Route chain";
+"Change" = "Change";
+"Exit" = "Exit";
+"Mesh" = "Mesh";
+"Not configured" = "Not configured";
+"Entry and exit are the same server — chain is bypassed." = "Entry and exit are the same server — chain is bypassed.";
+"Direct (no chain entry)" = "Direct (no chain entry)";
+"Chain entry" = "Chain entry";
+"Starting…" = "Starting…";
+"Measuring latency…" = "Measuring latency…";
+"Testing download…" = "Testing download…";
+"Testing upload…" = "Testing upload…";
+"Checking exit country…" = "Checking exit country…";
+"Could not determine exit country." = "Could not determine exit country.";
+"Collecting…" = "Collecting…";
+"Veil Core recognises http, tls, quic and bittorrent." = "Veil Core recognises http, tls, quic and bittorrent.";
+"Per-application matching is not available on iOS, so this rule is skipped." = "Per-application matching is not available on iOS, so this rule is skipped.";

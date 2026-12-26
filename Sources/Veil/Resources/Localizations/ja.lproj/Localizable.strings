@@ -718,3 +718,21 @@
 "No servers yet" = "サーバーがありません";
 "Failed to build profile." = "プロファイルの作成に失敗しました。";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "ルートチェーン";
+"Change" = "変更";
+"Exit" = "出口";
+"Mesh" = "Mesh";
+"Not configured" = "未設定";
+"Entry and exit are the same server — chain is bypassed." = "入口と出口が同じサーバーのため、チェーンはスキップされます。";
+"Direct (no chain entry)" = "直接（入口ノードなし）";
+"Chain entry" = "入口ノード";
+"Starting…" = "開始中…";
+"Measuring latency…" = "遅延を測定中…";
+"Testing download…" = "ダウンロードを測定中…";
+"Testing upload…" = "アップロードを測定中…";
+"Checking exit country…" = "出口の国を確認中…";
+"Could not determine exit country." = "出口の国を特定できませんでした。";
+"Collecting…" = "収集中…";
+"Veil Core recognises http, tls, quic and bittorrent." = "Veil Core は http、tls、quic、bittorrent を認識します。";
+"Per-application matching is not available on iOS, so this rule is skipped." = "iOS ではアプリ単位のルールは利用できないため、このルールはスキップされます。";

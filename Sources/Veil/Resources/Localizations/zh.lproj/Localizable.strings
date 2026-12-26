@@ -718,3 +718,21 @@
 "No servers yet" = "暂无服务器";
 "Failed to build profile." = "构建配置失败。";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "路由链";
+"Change" = "更改";
+"Exit" = "出口";
+"Mesh" = "Mesh";
+"Not configured" = "未配置";
+"Entry and exit are the same server — chain is bypassed." = "入口与出口为同一服务器，已跳过路由链。";
+"Direct (no chain entry)" = "直连（无入口节点）";
+"Chain entry" = "入口节点";
+"Starting…" = "正在启动…";
+"Measuring latency…" = "正在测量延迟…";
+"Testing download…" = "正在测试下载…";
+"Testing upload…" = "正在测试上传…";
+"Checking exit country…" = "正在检测出口国家…";
+"Could not determine exit country." = "无法确定出口国家。";
+"Collecting…" = "正在收集…";
+"Veil Core recognises http, tls, quic and bittorrent." = "Veil Core 可识别 http、tls、quic 和 bittorrent。";
+"Per-application matching is not available on iOS, so this rule is skipped." = "iOS 不支持按应用匹配，此规则将被跳过。";

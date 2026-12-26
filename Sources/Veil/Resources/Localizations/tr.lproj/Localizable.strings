@@ -718,3 +718,21 @@
 "No servers yet" = "Henüz sunucu yok";
 "Failed to build profile." = "Profil oluşturulamadı.";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "Rota zinciri";
+"Change" = "Değiştir";
+"Exit" = "Çıkış";
+"Mesh" = "Mesh";
+"Not configured" = "Yapılandırılmadı";
+"Entry and exit are the same server — chain is bypassed." = "Giriş ve çıkış aynı sunucu — zincir atlanıyor.";
+"Direct (no chain entry)" = "Doğrudan (giriş düğümü yok)";
+"Chain entry" = "Giriş düğümü";
+"Starting…" = "Başlatılıyor…";
+"Measuring latency…" = "Gecikme ölçülüyor…";
+"Testing download…" = "İndirme test ediliyor…";
+"Testing upload…" = "Yükleme test ediliyor…";
+"Checking exit country…" = "Çıkış ülkesi kontrol ediliyor…";
+"Could not determine exit country." = "Çıkış ülkesi belirlenemedi.";
+"Collecting…" = "Toplanıyor…";
+"Veil Core recognises http, tls, quic and bittorrent." = "Veil Core http, tls, quic ve bittorrent protokollerini tanır.";
+"Per-application matching is not available on iOS, so this rule is skipped." = "iOS'ta uygulama bazlı eşleştirme kullanılamadığı için bu kural atlanır.";

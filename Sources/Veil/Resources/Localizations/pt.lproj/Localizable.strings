@@ -718,3 +718,21 @@
 "No servers yet" = "Nenhum servidor ainda";
 "Failed to build profile." = "Falha ao criar o perfil.";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "Cadeia de rota";
+"Change" = "Alterar";
+"Exit" = "Saída";
+"Mesh" = "Mesh";
+"Not configured" = "Não configurado";
+"Entry and exit are the same server — chain is bypassed." = "A entrada e a saída são o mesmo servidor — a cadeia é ignorada.";
+"Direct (no chain entry)" = "Direto (sem nó de entrada)";
+"Chain entry" = "Nó de entrada";
+"Starting…" = "Iniciando…";
+"Measuring latency…" = "Medindo latência…";
+"Testing download…" = "Testando download…";
+"Testing upload…" = "Testando upload…";
+"Checking exit country…" = "Verificando país de saída…";
+"Could not determine exit country." = "Não foi possível determinar o país de saída.";
+"Collecting…" = "Coletando…";
+"Veil Core recognises http, tls, quic and bittorrent." = "O Veil Core reconhece http, tls, quic e bittorrent.";
+"Per-application matching is not available on iOS, so this rule is skipped." = "A correspondência por aplicativo não está disponível no iOS, portanto esta regra é ignorada.";

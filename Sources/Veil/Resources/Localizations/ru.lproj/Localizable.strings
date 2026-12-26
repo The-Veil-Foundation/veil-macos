@@ -718,3 +718,21 @@
 "No servers yet" = "Серверов пока нет";
 "Failed to build profile." = "Не удалось собрать профиль.";
 "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub" = "vless:// · vmess:// · trojan:// · ss:// · hysteria2:// · tuic:// · anytls:// · wireguard:// · https://…/sub";
+
+"Route chain" = "Цепочка маршрута";
+"Change" = "Изменить";
+"Exit" = "Выход";
+"Mesh" = "Mesh";
+"Not configured" = "Не настроено";
+"Entry and exit are the same server — chain is bypassed." = "Входной и выходной сервер совпадают — цепочка не используется.";
+"Direct (no chain entry)" = "Напрямую (без входного узла)";
+"Chain entry" = "Входной узел";
+"Starting…" = "Запуск…";
+"Measuring latency…" = "Измерение задержки…";
+"Testing download…" = "Проверка скачивания…";
+"Testing upload…" = "Проверка отдачи…";
+"Checking exit country…" = "Определение выходной страны…";
+"Could not determine exit country." = "Не удалось определить выходную страну.";
+"Collecting…" = "Сбор данных…";
+"Veil Core recognises http, tls, quic and bittorrent." = "Veil Core распознаёт http, tls, quic и bittorrent.";
+"Per-application matching is not available on iOS, so this rule is skipped." = "Фильтрация по приложениям недоступна на iOS, поэтому это правило пропускается.";
