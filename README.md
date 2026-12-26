@@ -22,15 +22,21 @@
   <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
   <a href="https://github.com/The-Veil-Foundation/veil-macos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-macos/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&logoColor=white" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
 </p>
 
 <p align="center">
   <a href="README.md">English</a> ·
-  <a href="README.ru.md">Русский</a>
+  <a href="README.ru.md">Русский</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img src=".github/assets/screenshot.png" width="720" alt="Veil main window">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot.png">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/screenshot-light.png">
+    <img src=".github/assets/screenshot.png" width="760" alt="Veil main window">
+  </picture>
 </p>
 
 ---
@@ -74,7 +80,7 @@ and **HTTP/HTTPS**.
 - **TUN (all apps)** — routes *everything* (Telegram, terminal, games, UDP) through `veil-core`'s
   native macOS `utun` and custom Rust userspace TCP/UDP/DNS stack, with Darwin `libproc`
   per-process routing. One privileged-helper install, then server switches hot-swap with zero
-  password prompts. After upgrading, reinstall the helper from Settings to use protocol v12.
+  password prompts.
 
 ### Routing
 
@@ -97,7 +103,7 @@ Loyalsoldier, runetfreedom, v2fly, or a URL you supply. Ad and tracker blocking 
   Settings → Subscriptions and keeps URLs in the local `0600` store and IDs in user defaults.
 - **Diagnostics you can actually send.** *Settings → Privacy → Export diagnostics* produces a
   report with URLs, tokens and IDs already removed.
-- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads Veil Core 0.2.4 for your Mac and verifies its SHA-256 checksum. The core must support `check`, `/health` and network refresh.
+- **Pinned core.** `Scripts/fetch-veil-core.sh` downloads the pinned `veil-core` binary for your Mac and verifies its SHA-256 checksum.
 
 ### Everything else
 

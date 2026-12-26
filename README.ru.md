@@ -22,15 +22,21 @@
   <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
   <a href="https://github.com/The-Veil-Foundation/veil-macos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-macos/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&logoColor=white" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
 </p>
 
 <p align="center">
   <a href="README.md">English</a> ·
-  <a href="README.ru.md">Русский</a>
+  <a href="README.ru.md">Русский</a> ·
+  <a href="CHANGELOG.md">Что нового</a>
 </p>
 
 <p align="center">
-  <img src=".github/assets/screenshot.ru.png" width="720" alt="Главное окно Veil">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot.ru.png">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/screenshot-light.ru.png">
+    <img src=".github/assets/screenshot.ru.png" width="760" alt="Главное окно Veil">
+  </picture>
 </p>
 
 ---
@@ -73,8 +79,7 @@ v2RayTun: профили подписок, подключение в один к
 - **TUN (все приложения)** — заворачивает *весь* трафик (Telegram, терминал, игры, UDP) через
   нативный `utun` и userspace TCP/UDP/DNS-стек `veil-core`, с маршрутизацией по процессам через
   Darwin `libproc`. Привилегированный помощник ставится один раз, дальше серверы переключаются
-  мгновенно (hot-swap) без запроса пароля. После обновления переустановите помощник из настроек
-  для перехода на протокол v12.
+  мгновенно (hot-swap) без запроса пароля.
 
 ### Маршрутизация
 
@@ -98,7 +103,7 @@ v2RayTun: профили подписок, подключение в один к
   `0600`, а идентификаторы в пользовательских настройках.
 - **Диагностика, которую не страшно отправить.** *Настройки → Приватность → Экспорт диагностики*
   выдаёт отчёт, из которого URL, токены и идентификаторы уже убраны.
-- **Зафиксированное ядро.** `Scripts/fetch-veil-core.sh` скачивает Veil Core 0.2.4 для вашего Mac и проверяет контрольную сумму SHA-256. Ядро должно поддерживать `check`, `/health` и обновление сети.
+- **Зафиксированное ядро.** `Scripts/fetch-veil-core.sh` скачивает зафиксированный бинарник `veil-core` для вашего Mac и проверяет контрольную сумму SHA-256.
 
 ### Остальное
 
