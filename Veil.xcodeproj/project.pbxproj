@@ -63,7 +63,6 @@
 		505D94BA7A06F05E1962B850 /* libVeilHelperKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 601CD0A58D48D9AE4B8EF05B /* libVeilHelperKit.a */; };
 		512BC0F0BDFD75AEC2367408 /* LogFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C10CEF1B65BFF4E3C04B2E7 /* LogFilterTests.swift */; };
 		5218F7307F30CF6BD182AD82 /* BalancerGrouper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966781A79746D42AA29CF6C0 /* BalancerGrouper.swift */; };
-		5258ADCCE731FDD6633F5508 /* XrayProfileBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CB2DCF23353206C1E60305 /* XrayProfileBuilder.swift */; };
 		539A0D9328BE8F3F1BA39853 /* libVeilHelperKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 601CD0A58D48D9AE4B8EF05B /* libVeilHelperKit.a */; };
 		541BD1A6116775556233418C /* NodeReconcileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F6DDC40A1E5D2E1B0DC8725 /* NodeReconcileTests.swift */; };
 		545C16E18C00DE870D83BAA6 /* UpdatePingTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF4CC5AC4325BBC9DAC6E56 /* UpdatePingTracker.swift */; };
@@ -100,6 +99,7 @@
 		7D333B1523EC151D0AFEE117 /* InstanceLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19C8CE7DE317721134A5C1E5 /* InstanceLock.swift */; };
 		7DC52E1E60F241E1BB860C3D /* GlassSegmentedControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3387A1385FB3EED994BCF3 /* GlassSegmentedControl.swift */; };
 		7F8F7B7A93722D7FDE4C988D /* MCPBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B5F7DE75F688CAD4763026 /* MCPBridge.swift */; };
+		8095EBFAC21A569991F9E6F6 /* TrafficStatsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C946F769FCA99CBA0CC175C /* TrafficStatsStore.swift */; };
 		83F88D8AB1B83F717B4B1AEA /* PortAllocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEFFB3DA5C722D45B95C42E9 /* PortAllocator.swift */; };
 		8487E7BF4D98BDCCE4B7D32B /* ServerList.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4C4F6EC507505C8B2BDC266 /* ServerList.swift */; };
 		84938904E2D151E33CD80473 /* NetworkOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85091FE5957E7510D011FD50 /* NetworkOps.swift */; };
@@ -127,7 +127,6 @@
 		A8D4098D169BB96B193CB29A /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44F4D8E2BD87337456BDD43B /* AppLog.swift */; };
 		A9240D8E96DF67C4907297ED /* UpdateIntegrity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 699247032BAA3C36745D5DA0 /* UpdateIntegrity.swift */; };
 		A9F0F9D88A1DF129D47F21F8 /* Subscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3443C0218411AE72C2734E9 /* Subscription.swift */; };
-		AB63190FB84BC150B312A972 /* XrayConfigBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D361C159F41A66B9AD1B4A93 /* XrayConfigBuilder.swift */; };
 		AC40FE95B3EC0249FA182F23 /* WidgetSharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F95C9A1D747E8592A7B38322 /* WidgetSharedStore.swift */; };
 		ADE40E04D9BB707701C3EE3D /* WindowHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06E8C1E5A808717E59DDB35 /* WindowHelpers.swift */; };
 		AFDB6469F6215CE6818E0A01 /* CoreProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BFC868199525DF0F20A031 /* CoreProcess.swift */; };
@@ -297,6 +296,7 @@
 		17E6B963513DB761B08BA27E /* SystemProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemProxy.swift; sourceTree = "<group>"; };
 		19C8CE7DE317721134A5C1E5 /* InstanceLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstanceLock.swift; sourceTree = "<group>"; };
 		1B86BCBBE0A7121E29C8F79C /* SystemProxy+Runner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SystemProxy+Runner.swift"; sourceTree = "<group>"; };
+		1C946F769FCA99CBA0CC175C /* TrafficStatsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrafficStatsStore.swift; sourceTree = "<group>"; };
 		1EA1F48EF7CF036CD341D1DD /* NodeRepresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeRepresentation.swift; sourceTree = "<group>"; };
 		1F790CF54A49BDDF84B4E5EF /* ResourceUseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceUseTests.swift; sourceTree = "<group>"; };
 		1F8DF2F5DAD2CD8FB174B02C /* DNSSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DNSSettings.swift; sourceTree = "<group>"; };
@@ -346,7 +346,6 @@
 		5E6068B38EEEEFBDD98AC6B2 /* NodeFacets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeFacets.swift; sourceTree = "<group>"; };
 		601CD0A58D48D9AE4B8EF05B /* libVeilHelperKit.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libVeilHelperKit.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		615BC9BF3D891F7CAF7D93E6 /* SubscriptionHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionHeader.swift; sourceTree = "<group>"; };
-		61CB2DCF23353206C1E60305 /* XrayProfileBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XrayProfileBuilder.swift; sourceTree = "<group>"; };
 		667A16C2B289C76D79FE0275 /* NodeDiagnosticSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeDiagnosticSheet.swift; sourceTree = "<group>"; };
 		66C4DBE8F7D8B8FA76CE00FF /* DNSEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DNSEditor.swift; sourceTree = "<group>"; };
 		670B2FA375BD4B7D87E3730C /* RemnawaveHeaders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemnawaveHeaders.swift; sourceTree = "<group>"; };
@@ -426,7 +425,6 @@
 		CEACFAB03E2C49C466BC0EBD /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		D06E8C1E5A808717E59DDB35 /* WindowHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowHelpers.swift; sourceTree = "<group>"; };
 		D0EFCFBC856246601B6A1B72 /* RelayAndYggdrasilTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayAndYggdrasilTests.swift; sourceTree = "<group>"; };
-		D361C159F41A66B9AD1B4A93 /* XrayConfigBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XrayConfigBuilder.swift; sourceTree = "<group>"; };
 		D47329EF883C5C428F664D87 /* ServerListBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerListBuilderTests.swift; sourceTree = "<group>"; };
 		D5260BEA7CF6D7D1500B2252 /* ServerGroupsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerGroupsEditor.swift; sourceTree = "<group>"; };
 		D52CD69C62A3604DCC40AA31 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
@@ -725,6 +723,7 @@
 				1B86BCBBE0A7121E29C8F79C /* SystemProxy+Runner.swift */,
 				EB5C6EC7B4F107CB058E93C1 /* SystemProxy+Services.swift */,
 				EDCB5393432FC48E36219772 /* TrafficMonitor.swift */,
+				1C946F769FCA99CBA0CC175C /* TrafficStatsStore.swift */,
 				AE406493F537FEA4ED5E29EC /* TransferRate.swift */,
 				F669845FAF60E7E795957549 /* TunManager.swift */,
 				B525E5263412485B75F07597 /* UpdateChecker.swift */,
@@ -733,8 +732,6 @@
 				8EF4CC5AC4325BBC9DAC6E56 /* UpdatePingTracker.swift */,
 				9852D13BF68F2FAED3EB4325 /* VeilCoreProfileBuilder.swift */,
 				D65B44C99FAE59EB4CF9239D /* WidgetBridge.swift */,
-				D361C159F41A66B9AD1B4A93 /* XrayConfigBuilder.swift */,
-				61CB2DCF23353206C1E60305 /* XrayProfileBuilder.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -1070,12 +1067,18 @@
 				"$(BUILT_PRODUCTS_DIR)/VeilHelper",
 				"$(SRCROOT)/Scripts/install-daemon.sh",
 				"$(SRCROOT)/Scripts/uninstall-daemon.sh",
+				"$(SRCROOT)/LICENSE",
+				"$(SRCROOT)/TRADEMARKS.md",
+				"$(SRCROOT)/THIRD_PARTY_LICENSES.txt",
 			);
 			name = "Bundle veil-core & VeilHelper";
 			outputFileListPaths = (
 			);
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LICENSE",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TRADEMARKS.md",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/THIRD_PARTY_LICENSES.txt",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/VeilHelper",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/veil-core",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/install-daemon.sh",
@@ -1083,7 +1086,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nCORE_SRC=\"${SRCROOT}/Sources/Veil/Resources/veil-core\"\nif [ ! -x \"${CORE_SRC}\" ]; then\n  echo \"error: Missing veil-core at ${CORE_SRC}. Run Scripts/fetch-veil-core.sh first.\" >&2\n  exit 1\nfi\n\nRES_DIR=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"${RES_DIR}\"\ncp -f \"${CORE_SRC}\" \"${RES_DIR}/veil-core\"\nchmod +x \"${RES_DIR}/veil-core\"\n\nHELPER_DIR=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/VeilHelper\"\nmkdir -p \"${HELPER_DIR}\"\ncp -f \"${BUILT_PRODUCTS_DIR}/VeilHelper\" \"${HELPER_DIR}/VeilHelper\"\n# The routing core runs as root when the native TUN inbound is used, so the\n# helper gets its own copy: root must not execute a binary inside a bundle\n# the user can write to.\ncp -f \"${CORE_SRC}\" \"${HELPER_DIR}/veil-core\"\ncp -f \"${SRCROOT}/Scripts/install-daemon.sh\" \"${HELPER_DIR}/install-daemon.sh\"\ncp -f \"${SRCROOT}/Scripts/uninstall-daemon.sh\" \"${HELPER_DIR}/uninstall-daemon.sh\"\nchmod +x \"${HELPER_DIR}/VeilHelper\" \"${HELPER_DIR}/veil-core\" \\\n  \"${HELPER_DIR}/install-daemon.sh\" \"${HELPER_DIR}/uninstall-daemon.sh\"\n\nSIGN_ID=\"${EXPANDED_CODE_SIGN_IDENTITY:-${CODE_SIGN_IDENTITY:--}}\"\nSIGN_FLAGS=(--force --sign \"${SIGN_ID}\")\nif [ \"${ENABLE_HARDENED_RUNTIME:-NO}\" = \"YES\" ] && [ \"${SIGN_ID}\" != \"-\" ]; then\n  SIGN_FLAGS+=(--options runtime)\nfi\ncodesign \"${SIGN_FLAGS[@]}\" \"${RES_DIR}/veil-core\"\ncodesign \"${SIGN_FLAGS[@]}\" \"${HELPER_DIR}/veil-core\"\ncodesign \"${SIGN_FLAGS[@]}\" \"${HELPER_DIR}/VeilHelper\"\n";
+			shellScript = "set -euo pipefail\nCORE_SRC=\"${SRCROOT}/Sources/Veil/Resources/veil-core\"\nif [ ! -x \"${CORE_SRC}\" ]; then\n  echo \"error: Missing veil-core at ${CORE_SRC}. Run Scripts/fetch-veil-core.sh first.\" >&2\n  exit 1\nfi\n\nRES_DIR=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"${RES_DIR}\"\ncp -f \"${CORE_SRC}\" \"${RES_DIR}/veil-core\"\nchmod +x \"${RES_DIR}/veil-core\"\ncp -f \"${SRCROOT}/LICENSE\" \"${RES_DIR}/LICENSE\"\ncp -f \"${SRCROOT}/TRADEMARKS.md\" \"${RES_DIR}/TRADEMARKS.md\"\ncp -f \"${SRCROOT}/THIRD_PARTY_LICENSES.txt\" \"${RES_DIR}/THIRD_PARTY_LICENSES.txt\"\n\nHELPER_DIR=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/VeilHelper\"\nmkdir -p \"${HELPER_DIR}\"\ncp -f \"${BUILT_PRODUCTS_DIR}/VeilHelper\" \"${HELPER_DIR}/VeilHelper\"\n# The routing core runs as root when the native TUN inbound is used, so the\n# helper gets its own copy: root must not execute a binary inside a bundle\n# the user can write to.\ncp -f \"${CORE_SRC}\" \"${HELPER_DIR}/veil-core\"\ncp -f \"${SRCROOT}/Scripts/install-daemon.sh\" \"${HELPER_DIR}/install-daemon.sh\"\ncp -f \"${SRCROOT}/Scripts/uninstall-daemon.sh\" \"${HELPER_DIR}/uninstall-daemon.sh\"\nchmod +x \"${HELPER_DIR}/VeilHelper\" \"${HELPER_DIR}/veil-core\" \\\n  \"${HELPER_DIR}/install-daemon.sh\" \"${HELPER_DIR}/uninstall-daemon.sh\"\n\nSIGN_ID=\"${EXPANDED_CODE_SIGN_IDENTITY:-${CODE_SIGN_IDENTITY:--}}\"\nSIGN_FLAGS=(--force --sign \"${SIGN_ID}\")\nif [ \"${ENABLE_HARDENED_RUNTIME:-NO}\" = \"YES\" ] && [ \"${SIGN_ID}\" != \"-\" ]; then\n  SIGN_FLAGS+=(--options runtime)\nfi\ncodesign \"${SIGN_FLAGS[@]}\" \"${RES_DIR}/veil-core\"\ncodesign \"${SIGN_FLAGS[@]}\" \"${HELPER_DIR}/veil-core\"\ncodesign \"${SIGN_FLAGS[@]}\" \"${HELPER_DIR}/VeilHelper\"\n";
 		};
 		929B6ADC66FA71F3A2DCEF71 /* Copy Swift Objective-C Interface Header */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1320,6 +1323,7 @@
 				B0BFAD98FD507B09E6033811 /* ThemeDissolveOverlay.swift in Sources */,
 				8FFAD4B9A3FF16AE0E462AAD /* TokenChips.swift in Sources */,
 				C3A33F664E374401487BF8BB /* TrafficMonitor.swift in Sources */,
+				8095EBFAC21A569991F9E6F6 /* TrafficStatsStore.swift in Sources */,
 				555F0D750D717A3D4CD5DD00 /* TransferRate.swift in Sources */,
 				5C462F1266965CF0A5611833 /* TunManager.swift in Sources */,
 				7B57BC5F3E2A87484DE81EFD /* UpdateAlert.swift in Sources */,
@@ -1333,8 +1337,6 @@
 				FD7A0C5C8E8795B125C670A5 /* WidgetBridge.swift in Sources */,
 				ADE40E04D9BB707701C3EE3D /* WindowHelpers.swift in Sources */,
 				B8C62A9ED55EFED73BF3805E /* WindowID.swift in Sources */,
-				AB63190FB84BC150B312A972 /* XrayConfigBuilder.swift in Sources */,
-				5258ADCCE731FDD6633F5508 /* XrayProfileBuilder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

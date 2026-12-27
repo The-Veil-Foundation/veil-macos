@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://github.com/The-Veil-Foundation/veil-macos/releases/latest"><img src="https://img.shields.io/github/v/release/The-Veil-Foundation/veil-macos" alt="Release"></a>
-  <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
+  <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPL_v3-blue.svg" alt="License: GPL v3"></a>
   <a href="https://github.com/The-Veil-Foundation/veil-macos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-macos/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&logoColor=white" alt="macOS 14+">
   <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
@@ -231,6 +231,9 @@ docs/                       agents.md (MCP-инструменты для асс�
 
 Copyright (C) 2026 Daniil Shashimov.
 
-Veil — свободное ПО под лицензией **GNU Affero General Public License v3.0**, см.
-[LICENSE](LICENSE). Встроенный [veil-core](https://github.com/The-Veil-Foundation/veil-core)
+Veil для macOS — свободное ПО под лицензией **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**, см.
+[LICENSE](LICENSE). Прокси обновлений Cloudflare Worker в [`worker/`](worker/) распространяется под
+**GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)**, см. [worker/LICENSE](worker/LICENSE).
+Встроенный [veil-core](https://github.com/The-Veil-Foundation/veil-core)
 (на базе [yzewe/ryNet](https://github.com/yzewe/ryNet)) распространяется под **GPL-3.0-or-later**.
+Сторонние лицензии приведены в [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), правила использования бренда — в [TRADEMARKS.md](TRADEMARKS.md).

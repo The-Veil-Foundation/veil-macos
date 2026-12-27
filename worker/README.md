@@ -77,3 +77,10 @@ WHERE day >= date('now', '-7 days') AND version != 'unknown'
 GROUP BY os, arch
 ORDER BY dau DESC, checks DESC;
 ```
+
+
+## License
+
+Copyright (C) 2026 Daniil Shashimov.
+
+This Cloudflare Worker is licensed under **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE).

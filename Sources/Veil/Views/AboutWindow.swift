@@ -38,14 +38,44 @@ struct AboutWindow: View {
             .buttonStyle(.plain)
             .help(copiedVersion ? loc("Copied") : loc("Copy"))
 
-            Text(verbatim: "AGPLv3 · veil-core")
+            Text(verbatim: "GNU GPL-3.0-or-later · veil-core (GPL-3.0-or-later)")
                 .font(.footnote)
                 .foregroundStyle(.primary.opacity(0.85))
+                .multilineTextAlignment(.center)
+
+            Text(verbatim: "Copyright © 2026 Daniil Shashimov · The Veil Foundation")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Text(loc("Free software without warranty."))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: 10) {
+                Link(loc("License"),
+                     destination: URL(string: "https://github.com/The-Veil-Foundation/veil-macos/blob/main/LICENSE")!)
+                Text(verbatim: "·").foregroundStyle(.tertiary)
+                Link(loc("Third-party notices"),
+                     destination: URL(string: "https://github.com/The-Veil-Foundation/veil-macos/blob/main/THIRD_PARTY_LICENSES.txt")!)
+            }
+            .font(.caption)
+
+            HStack(spacing: 10) {
+                Link(loc("Source on GitHub"),
+                     destination: URL(string: "https://github.com/The-Veil-Foundation/veil-macos")!)
+                Text(verbatim: "·").foregroundStyle(.tertiary)
+                Link(destination: URL(string: "https://github.com/The-Veil-Foundation/veil-core")!) {
+                    Text(verbatim: "veil-core")
+                }
+            }
+            .font(.caption)
         }
         .padding(.top, 28)
         .padding(.bottom, 22)
-        .padding(.horizontal, 36)
-        .frame(width: 284)
+        .padding(.horizontal, 30)
+        .frame(width: 340)
         .fixedSize(horizontal: false, vertical: true)
         .background(AboutWindowChrome())
     }
