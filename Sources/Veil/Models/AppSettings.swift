@@ -56,7 +56,88 @@ enum AppAppearance: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Verbosity of the bundled Xray core's log output.
+enum ServerDnsMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto, system, cloudflare, google, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .auto: return "Auto"
+        case .system: return "System"
+        case .cloudflare: return "Cloudflare"
+        case .google: return "Google"
+        case .custom: return "Custom"
+        }
+    }
+    func coreValue(custom: String) -> String {
+        switch self {
+        case .auto: return "auto"
+        case .system: return "system"
+        case .cloudflare: return "cloudflare"
+        case .google: return "google"
+        case .custom:
+            let trimmed = custom.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "auto" : trimmed
+        }
+    }
+}
+
+enum TunTcpStack: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system, user
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .user: return "User"
+        }
+    }
+}
+
+enum SpooferPreset: String, Codable, CaseIterable, Identifiable, Sendable {
+    case happ, veil, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .happ: return "Happ"
+        case .veil: return "Veil"
+        case .custom: return "Custom"
+        }
+    }
+}
+
+enum AppIconChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+    case classic, dark, light, monochrome
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .dark: return "Dark"
+        case .light: return "Light"
+        case .monochrome: return "Monochrome"
+        }
+    }
+    var alternateIconName: String? {
+        switch self {
+        case .classic: return nil
+        case .dark: return "AppIconDark"
+        case .light: return "AppIconLight"
+        case .monochrome: return "AppIconMono"
+        }
+    }
+}
+
+enum OnDemandMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case always, wifiOnly, cellularOnly
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .always: return "Always"
+        case .wifiOnly: return "Wi-Fi Only"
+        case .cellularOnly: return "Cellular Only"
+        }
+    }
+}
+
+/// Verbosity of the bundled core's log output.
 enum LogLevel: String, Codable, CaseIterable, Identifiable {
     case debug, info, warning, error, none
     var id: String { rawValue }
@@ -283,12 +364,23 @@ struct AppSettings: Codable, Equatable {
     /// the default one. Panels with custom Response Rules key off it.
     var userAgentOverride: String = ""
 
-    // Tunnel shape. Only the iOS build reads these — there the whole tunnel is
-    // Xray's own layer-3 inbound behind NetworkExtension, so the interface MTU,
-    // the address families we claim and the resolver are ours to pick.
+    // Tunnel shape & network tuning.
     var tunnelMTU: Int = 1500
     var ipv6Enabled: Bool = true
     var dnsServers: [String] = ["1.1.1.1", "8.8.8.8"]
+    var tunTcpStack: TunTcpStack = .system
+    var serverDnsMode: ServerDnsMode = .auto
+    var customServerDns: String = ""
+    var tlsFragmentEnabled: Bool = false
+    var hysteriaKeepAlive: Bool = false
+    var alwaysProxyHosts: [String] = []
+    var balancerBackgroundProbes: Bool = false
+    var requireHoldToConnect: Bool = true
+    var spooferPreset: SpooferPreset = .happ
+    var appIconChoice: AppIconChoice = .classic
+    var onDemandEnabled: Bool = false
+    var onDemandMode: OnDemandMode = .always
+    var includeAllNetworks: Bool = false
 
     /// Applies the chosen Simple / Advanced profile defaults.
     mutating func applyExperienceMode(_ mode: ExperienceMode) {
@@ -382,6 +474,19 @@ struct AppSettings: Codable, Equatable {
         tunnelMTU = get(.tunnelMTU, 1500)
         ipv6Enabled = get(.ipv6Enabled, true)
         dnsServers = get(.dnsServers, ["1.1.1.1", "8.8.8.8"])
+        tunTcpStack = get(.tunTcpStack, .system)
+        serverDnsMode = get(.serverDnsMode, .auto)
+        customServerDns = get(.customServerDns, "")
+        tlsFragmentEnabled = get(.tlsFragmentEnabled, false)
+        hysteriaKeepAlive = get(.hysteriaKeepAlive, false)
+        alwaysProxyHosts = get(.alwaysProxyHosts, [])
+        balancerBackgroundProbes = get(.balancerBackgroundProbes, false)
+        requireHoldToConnect = get(.requireHoldToConnect, true)
+        spooferPreset = get(.spooferPreset, .happ)
+        appIconChoice = get(.appIconChoice, .classic)
+        onDemandEnabled = get(.onDemandEnabled, false)
+        onDemandMode = get(.onDemandMode, .always)
+        includeAllNetworks = get(.includeAllNetworks, false)
     }
 
     /// DNS servers to hand the tunnel, never empty — an empty resolver list
@@ -461,9 +566,7 @@ enum BalancerStrategy: String, Codable, CaseIterable, Identifiable, Sendable {
     case leastLoad
     /// Each new connection to the next node in turn.
     case roundRobin
-    #if os(macOS)
     case fallback
-    #endif
     /// Each new connection to a random node.
     case random
 
@@ -475,9 +578,7 @@ enum BalancerStrategy: String, Codable, CaseIterable, Identifiable, Sendable {
         case .leastPing:  return "Fastest"
         case .leastLoad:  return "Most stable"
         case .roundRobin: return "Round robin"
-        #if os(macOS)
-        case .fallback: return "First available"
-        #endif
+        case .fallback:   return "First available"
         case .random:     return "Random"
         }
     }

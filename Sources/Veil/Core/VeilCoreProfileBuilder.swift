@@ -1,6 +1,5 @@
-// macOS-only: builds JSON configurations for the bundled Rust `veil-core`
-// binary (based on ryNet core). The iOS build uses Xray-core directly.
-#if os(macOS)
+// Shared across macOS and iOS: builds JSON configurations for the bundled Rust
+// `veil-core` engine (based on ryNet core).
 import Foundation
 
 struct InboundPorts {
@@ -761,5 +760,168 @@ enum VeilCoreProfileBuilder {
         }
         return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
+
+    /// Builds a single Xray-format profile JSON consumed by `rv-ios` (`rv_start`,
+    /// `rv_reconfigure`, `rv_validate`, `rv_routing`) with all routing rules,
+    /// balancers, chain/Yggdrasil hops, and optional TLS fragmentation embedded.
+    static func buildMobileProfile(active: ProxyConfig,
+                                   allServers: [ProxyConfig],
+                                   settings: AppSettings) -> [String: Any] {
+        var candidates = allServers.filter(supports)
+        if !candidates.contains(where: { $0.id == active.id }) {
+            candidates.append(active)
+        }
+        let dial = dialContext(settings: settings, allServers: candidates)
+        let plan = routingPlan(settings, servers: candidates, dial: dial)
+        var doc = singleProfileObject(for: active, balancerStrategy: settings.balancerStrategy, dial: dial)
+        doc["remarks"] = active.id.uuidString
+
+        var outbounds = (doc["outbounds"] as? [[String: Any]]) ?? []
+        var existingTags = Set(outbounds.compactMap { $0["tag"] as? String })
+        for extra in plan.outbounds {
+            if let tag = extra["tag"] as? String, existingTags.insert(tag).inserted {
+                outbounds.append(extra)
+            }
+        }
+        if plan.requirements.needsYggdrasil, existingTags.insert(yggdrasilTag).inserted {
+            outbounds.append(yggdrasilOutbound(
+                settings: dial.yggdrasil,
+                tag: yggdrasilTag,
+                dialerProxy: plan.requirements.yggdrasilViaChain ? chainEntryTag : nil
+            ))
+        }
+        if plan.requirements.needsChainEntry, let entry = dial.chainEntry, existingTags.insert(chainEntryTag).inserted {
+            outbounds.append(entryOutbound(for: entry, tag: chainEntryTag))
+        }
+        if existingTags.insert("direct").inserted {
+            outbounds.append(["tag": "direct", "protocol": "freedom"])
+        }
+        if existingTags.insert("block").inserted {
+            outbounds.append(["tag": "block", "protocol": "blackhole"])
+        }
+        if existingTags.insert("dns-out").inserted {
+            outbounds.append(["tag": "dns-out", "protocol": "dns"])
+        }
+
+        if settings.tlsFragmentEnabled {
+            outbounds = outbounds.map { applyTLSFragment(to: $0) }
+        }
+        doc["outbounds"] = outbounds
+
+        var routing = (doc["routing"] as? [String: Any]) ?? [:]
+        var rules = (routing["rules"] as? [[String: Any]]) ?? []
+        // Prepend user/preset/community rules ahead of balancer catch-all rules.
+        rules = plan.rules + rules
+        routing["rules"] = rules
+        if !plan.balancers.isEmpty {
+            var balancers = (routing["balancers"] as? [[String: Any]]) ?? []
+            balancers.append(contentsOf: plan.balancers)
+            routing["balancers"] = balancers
+        }
+        doc["routing"] = routing
+        return doc
+    }
+
+    static func mobileProfileJSON(active: ProxyConfig,
+                                  allServers: [ProxyConfig],
+                                  settings: AppSettings) throws -> String {
+        let obj = buildMobileProfile(active: active, allServers: allServers, settings: settings)
+        let data = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Builds the `options` JSON dictionary passed to `rv_start` / `rv_reconfigure` on iOS.
+    static func mobileOptions(settings: AppSettings,
+                              statsPath: String,
+                              logDir: String,
+                              fakeDnsPath: String,
+                              systemDNS: [String] = []) -> [String: Any] {
+        var dnsServers: [String] = []
+        var fakeDns = settings.dns.enabled && settings.dns.fakeIPEnabled
+        if settings.dns.enabled {
+            let sanitized = settings.dns.sanitized()
+            for entry in sanitized.servers {
+                if entry.kind == .fakeip {
+                    fakeDns = true
+                    continue
+                }
+                let host = entry.server.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !host.isEmpty else { continue }
+                let hostPort = entry.port.map { "\(host):\($0)" } ?? host
+                switch entry.kind {
+                case .local, .fakeip:
+                    break
+                case .udp:
+                    dnsServers.append(hostPort)
+                case .tcp:
+                    dnsServers.append("tcp://\(hostPort)")
+                case .tls:
+                    dnsServers.append("tls://\(hostPort)")
+                case .https, .h3:
+                    let path = entry.path.isEmpty ? "/dns-query" : entry.path
+                    dnsServers.append("https://\(hostPort)\(path)")
+                case .quic:
+                    dnsServers.append("quic://\(hostPort)")
+                }
+            }
+        }
+        let ipv4Only = !settings.ipv6Enabled || (settings.dns.enabled && settings.dns.strategy == "ipv4_only")
+        var opts: [String: Any] = [
+            "routingMode": "custom",
+            "dns": dnsServers,
+            "systemDns": systemDNS,
+            "fakeDns": fakeDns,
+            "fakeDnsPath": fakeDnsPath,
+            "ipv4Only": ipv4Only,
+            "statsPath": statsPath,
+            "debugLog": settings.logLevel != .none,
+            "logLevel": settings.logLevel.rawValue,
+            "logDir": logDir,
+            "serverDns": settings.serverDnsMode.coreValue(custom: settings.customServerDns),
+            "tcpStack": settings.tunTcpStack.rawValue,
+            "keepalive": settings.hysteriaKeepAlive,
+            "background": settings.balancerBackgroundProbes,
+            "proxyHosts": settings.alwaysProxyHosts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        ]
+        if settings.tlsFragmentEnabled {
+            opts["fragment"] = true
+        }
+        return opts
+    }
+
+    /// Builds the `tune` JSON passed to `rv_ping`, `rv_speedtest`, `rv_countries`, `rv_services`.
+    static func mobileTuneJSON(settings: AppSettings) -> String {
+        var tune: [String: Any] = [
+            "serverDns": settings.serverDnsMode.coreValue(custom: settings.customServerDns),
+            "keepalive": settings.hysteriaKeepAlive
+        ]
+        if settings.tlsFragmentEnabled {
+            tune["fragment"] = true
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: tune, options: [.sortedKeys]) else {
+            return "{}"
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func applyTLSFragment(to outbound: [String: Any]) -> [String: Any] {
+        var out = outbound
+        guard var stream = out["streamSettings"] as? [String: Any] else { return out }
+        let sec = (stream["security"] as? String)?.lowercased() ?? "none"
+        guard sec == "tls" || sec == "reality" else { return out }
+        var finalmask = (stream["finalmask"] as? [String: Any]) ?? [:]
+        if finalmask["tcp"] == nil {
+            finalmask["tcp"] = [[
+                "type": "fragment",
+                "settings": [
+                    "packets": "tlshello",
+                    "length": "100-200",
+                    "delay": "10-20"
+                ]
+            ]]
+            stream["finalmask"] = finalmask
+            out["streamSettings"] = stream
+        }
+        return out
+    }
 }
-#endif

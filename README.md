@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://github.com/The-Veil-Foundation/veil-macos/releases/latest"><img src="https://img.shields.io/github/v/release/The-Veil-Foundation/veil-macos" alt="Release"></a>
-  <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
+  <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPL_v3-blue.svg" alt="License: GPL v3"></a>
   <a href="https://github.com/The-Veil-Foundation/veil-macos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-macos/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&logoColor=white" alt="macOS 14+">
   <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
@@ -225,6 +225,9 @@ code style, commit format and the PR checklist. By taking part you agree to the
 
 Copyright (C) 2026 Daniil Shashimov.
 
-Veil is free software, licensed under the **GNU Affero General Public License v3.0** — see
-[LICENSE](LICENSE). The bundled [veil-core](https://github.com/The-Veil-Foundation/veil-core)
+Veil for macOS is free software, licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see
+[LICENSE](LICENSE). The Cloudflare Worker update proxy in [`worker/`](worker/) is licensed under
+**GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [worker/LICENSE](worker/LICENSE).
+The bundled [veil-core](https://github.com/The-Veil-Foundation/veil-core)
 binary (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) is licensed under **GPL-3.0-or-later**.
+See [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) for third-party notices and [TRADEMARKS.md](TRADEMARKS.md) for brand guidelines.

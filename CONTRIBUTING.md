@@ -199,4 +199,6 @@ Do not open a public issue for a vulnerability. Report it privately through
 
 ## License
 
-Contributions are licensed under [AGPLv3](LICENSE).
+Contributions to the macOS app are licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE));
+contributions to `worker/` are licensed under **AGPL-3.0-or-later** ([worker/LICENSE](worker/LICENSE)).
+Brand assets and names are governed by [TRADEMARKS.md](TRADEMARKS.md).
