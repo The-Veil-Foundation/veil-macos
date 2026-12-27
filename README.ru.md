@@ -49,12 +49,28 @@ v2RayTun: профили подписок, подключение в один к
 
 ## Установка
 
+### Homebrew
+
+```bash
+brew tap the-veil-foundation/tap
+brew install --cask veil
+```
+
+Или одной командой:
+
+```bash
+brew install --cask the-veil-foundation/tap/veil
+```
+
+### Прямая загрузка
+
 Скачайте `Veil.app.zip` для Apple Silicon или `Veil-x86_64.app.zip` для Intel Mac из
 [последнего релиза](https://github.com/The-Veil-Foundation/veil-macos/releases/latest), распакуйте и
 перенесите **Veil.app** в `/Applications`.
 
-Приложение подписано ad-hoc, поэтому при первом запуске нажмите правой кнопкой → **Открыть**
-или разрешите запуск в **Системных настройках → Конфиденциальность и безопасность**.
+Приложение подписано ad-hoc, поэтому при первом запуске нажмите правой кнопкой → **Открыть**,
+разрешите запуск в **Системных настройках → Конфиденциальность и безопасность** или выполните
+`xattr -dr com.apple.quarantine /Applications/Veil.app`.
 
 Требуется macOS 14 (Sonoma) или новее, Apple Silicon или Intel.
 

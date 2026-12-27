@@ -50,12 +50,27 @@ that never asks for your password twice.
 
 ## Install
 
+### Homebrew
+
+```bash
+brew tap the-veil-foundation/tap
+brew install --cask veil
+```
+
+Or in a single command:
+
+```bash
+brew install --cask the-veil-foundation/tap/veil
+```
+
+### Direct download
+
 Download `Veil.app.zip` on Apple Silicon or `Veil-x86_64.app.zip` on an Intel Mac from
 the [latest release](https://github.com/The-Veil-Foundation/veil-macos/releases/latest), unzip it, and move
 **Veil.app** to `/Applications`.
 
-The app is ad-hoc signed, so on first launch right-click → **Open**, or allow it under
-**System Settings → Privacy & Security**.
+The app is ad-hoc signed, so on first launch right-click → **Open**, allow it under
+**System Settings → Privacy & Security**, or run `xattr -dr com.apple.quarantine /Applications/Veil.app`.
 
 Requires macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
 
