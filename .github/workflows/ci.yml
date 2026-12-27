@@ -27,7 +27,9 @@ jobs:
     # holding a runner when a step hangs.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Pin Xcode 26.5 (Swift 6.3.2) for both configurations. The runner's
       # default Swift 6.3.3 has a compiler regression that turns a debug build
