@@ -732,3 +732,6 @@
 "Collecting…" = "جارٍ الجمع…";
 "Veil Core recognises http, tls, quic and bittorrent." = "يتعرف Veil Core على http و tls و quic و bittorrent.";
 "Per-application matching is not available on iOS, so this rule is skipped." = "المطابقة حسب التطبيق غير متوفرة على iOS، لذا يتم تخطي هذه القاعدة.";
+"Free software without warranty." = "برمجيات حرة دون أي ضمان.";
+"License" = "الترخيص";
+"Third-party notices" = "إشعارات الطرف الثالث";

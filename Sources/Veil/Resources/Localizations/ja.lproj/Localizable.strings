@@ -732,3 +732,6 @@
 "Collecting…" = "収集中…";
 "Veil Core recognises http, tls, quic and bittorrent." = "Veil Core は http、tls、quic、bittorrent を認識します。";
 "Per-application matching is not available on iOS, so this rule is skipped." = "iOS ではアプリ単位のルールは利用できないため、このルールはスキップされます。";
+"Free software without warranty." = "無保証のフリーソフトウェアです。";
+"License" = "ライセンス";
+"Third-party notices" = "サードパーティの通知";

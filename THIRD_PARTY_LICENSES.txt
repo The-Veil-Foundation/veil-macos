@@ -1,0 +1,21 @@
+THIRD-PARTY SOFTWARE NOTICES AND LICENSES
+=========================================
+
+Veil for macOS is licensed under GNU General Public License v3.0 or later (GPL-3.0-or-later).
+The Cloudflare Worker update proxy in worker/ is licensed under GNU Affero General Public
+License v3.0 or later (AGPL-3.0-or-later).
+See LICENSE, worker/LICENSE, and TRADEMARKS.md for full terms.
+Corresponding Source: https://github.com/The-Veil-Foundation/veil-macos
+
+Bundled Engine
+--------------
+- veil-core — GNU General Public License v3.0 or later (GPL-3.0-or-later)
+  Source:   https://github.com/The-Veil-Foundation/veil-core
+  Upstream: yzewe/ryNet (https://github.com/yzewe/ryNet), Copyright (C) yzewe and contributors
+  Full Rust dependency notices for veil-core are available in veil-core/THIRD_PARTY_LICENSES.txt.
+
+Optional Rule Databases (downloaded on demand by the user)
+----------------------------------------------------------
+- Loyalsoldier/v2ray-rules-dat — GPL-3.0 (https://github.com/Loyalsoldier/v2ray-rules-dat)
+- runetfreedom/russia-v2ray-rules-dat — MIT (https://github.com/runetfreedom/russia-v2ray-rules-dat)
+- v2fly/domain-list-community & geoip — MIT / CC-BY-SA-4.0 (https://github.com/v2fly)

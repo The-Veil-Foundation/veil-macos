@@ -105,8 +105,14 @@ targets:
           - $(BUILT_PRODUCTS_DIR)/VeilHelper
           - $(SRCROOT)/Scripts/install-daemon.sh
           - $(SRCROOT)/Scripts/uninstall-daemon.sh
+          - $(SRCROOT)/LICENSE
+          - $(SRCROOT)/TRADEMARKS.md
+          - $(SRCROOT)/THIRD_PARTY_LICENSES.txt
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/veil-core
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LICENSE
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TRADEMARKS.md
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/THIRD_PARTY_LICENSES.txt
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/VeilHelper
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/veil-core
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/VeilHelper/install-daemon.sh
@@ -123,6 +129,9 @@ targets:
           mkdir -p "${RES_DIR}"
           cp -f "${CORE_SRC}" "${RES_DIR}/veil-core"
           chmod +x "${RES_DIR}/veil-core"
+          cp -f "${SRCROOT}/LICENSE" "${RES_DIR}/LICENSE"
+          cp -f "${SRCROOT}/TRADEMARKS.md" "${RES_DIR}/TRADEMARKS.md"
+          cp -f "${SRCROOT}/THIRD_PARTY_LICENSES.txt" "${RES_DIR}/THIRD_PARTY_LICENSES.txt"
 
           HELPER_DIR="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/VeilHelper"
           mkdir -p "${HELPER_DIR}"
