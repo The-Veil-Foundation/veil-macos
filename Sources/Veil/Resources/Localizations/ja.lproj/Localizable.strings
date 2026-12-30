@@ -577,16 +577,6 @@
 "Configure" = "設定";
 "Reconnect" = "再接続";
 "Advanced…" = "詳細…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "Yggdrasil (200::/7) を有効にする";
-"Yggdrasil mesh" = "Yggdrasil メッシュ";
-"Entry server → Yggdrasil mesh" = "入口サーバー → Yggdrasil メッシュ";
-"Yggdrasil peers" = "Yggdrasil ピア";
-"Yggdrasil MTU" = "Yggdrasil MTU";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "200::/7 ノードへ接続するには、Yggdrasil ピアまたは入口サーバーを設定してください。";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "200::/7 IPv6 アドレスのサーバー向け内蔵 Yggdrasil メッシュ。1行に1つピアURIを入力してください（tls://, tcp://, quic://, ws://, wss://）。";
-"Dial Yggdrasil peers through entry server" = "入口サーバー経由で Yggdrasil ピアへ接続";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "入口サーバーが選択されている場合、Yggdrasil の TCP / TLS / WebSocket ピアへそのサーバー経由で接続します。";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "QUIC ピアは入口サーバー経由で接続できません。tls://、tcp://、ws://、または wss:// を使用してください。";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "ピアURIを1つ以上追加してください（例: tls://peer.example:443）";
 "Invalid peer URI: %@" = "無効なピアURI: %@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "リレーとオーバーレイ";
 "Server chain entry" = "チェーン入口サーバー";
 "Remove from chain" = "チェーンから解除";
-"Enable Yggdrasil overlay" = "Yggdrasil オーバーレイを有効化";
 "Dial peers through server chain" = "サーバーチェーン経由でピア接続";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "Veil Core 内で 200::/7 Yggdrasil エンドポイントをネイティブにルーティングします。";
 "Peers" = "ピア";
 "Invalid peer URI format." = "ピア URI 形式が無効です。";
 "Identity (optional)" = "ID（任意）";

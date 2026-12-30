@@ -577,16 +577,6 @@
 "Configure" = "Configurar";
 "Reconnect" = "Reconectar";
 "Advanced…" = "Avançado…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "Ativar Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "Rede Yggdrasil";
-"Entry server → Yggdrasil mesh" = "Servidor de entrada → rede Yggdrasil";
-"Yggdrasil peers" = "Peers do Yggdrasil";
-"Yggdrasil MTU" = "MTU do Yggdrasil";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "Configure peers do Yggdrasil ou um servidor de entrada para acessar nós 200::/7.";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "Rede Yggdrasil integrada para servidores em endereços IPv6 200::/7. Informe uma URI de peer por linha (tls://, tcp://, quic://, ws://, wss://).";
-"Dial Yggdrasil peers through entry server" = "Conectar peers do Yggdrasil pelo servidor de entrada";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "Quando um servidor de entrada estiver selecionado, conecta primeiro aos peers TCP, TLS ou WebSocket do Yggdrasil por ele.";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "Peers QUIC não podem passar por um servidor de entrada; use tls://, tcp://, ws:// ou wss://.";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "Adicione pelo menos uma URI de peer, ex.: tls://peer.example:443";
 "Invalid peer URI: %@" = "URI de peer inválida: %@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "Relay e overlay";
 "Server chain entry" = "Servidor de entrada da cadeia";
 "Remove from chain" = "Remover da cadeia";
-"Enable Yggdrasil overlay" = "Ativar overlay Yggdrasil";
 "Dial peers through server chain" = "Conectar pares pela cadeia";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "Roteia destinos Yggdrasil 200::/7 nativamente no Veil Core.";
 "Peers" = "Pares";
 "Invalid peer URI format." = "Formato de URI de par inválido.";
 "Identity (optional)" = "Identidade (opcional)";

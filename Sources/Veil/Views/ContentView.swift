@@ -285,9 +285,6 @@ struct ContentView: View {
         .onChange(of: store.settings.chainEntryServerID) { _, _ in
             pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
         }
-        .onChange(of: store.settings.yggdrasil) { _, _ in
-            pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
-        }
         .task { await refreshHelperStaleness() }
         .task(id: "\(shouldMonitorTraffic)-\(connection.controlClient?.port ?? 0)") {
             guard shouldMonitorTraffic else { return }
@@ -547,7 +544,7 @@ struct ContentView: View {
     @State private var isCompact = false
 
     private var routeButton: some View {
-        let active = store.chainEntryServer != nil || store.settings.yggdrasil.isConfigured
+        let active = store.chainEntryServer != nil
         return Button {
             showRouteSheet = true
         } label: {

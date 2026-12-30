@@ -39,7 +39,6 @@ struct SettingsView: View {
     @State private var hwidDraft = ""
     @State private var editingHwid = false
     @State private var confirmRegenerateHwid = false
-    @State private var yggPeersDraft = ""
 
     /// Sections, one per toolbar tab. A single scrolling form of everything is
     /// what made this window taller than the screen in the first place.
@@ -148,13 +147,6 @@ struct SettingsView: View {
         .task {
             await refreshHelperStatus()
             notificationStatus = await NotificationManager.authorizationStatus()
-            yggPeersDraft = store.settings.yggdrasil.peers.joined(separator: "\n")
-        }
-        .onChange(of: store.settings.yggdrasil.peers) { _, peers in
-            let joined = peers.joined(separator: "\n")
-            if yggPeersDraft != joined {
-                yggPeersDraft = joined
-            }
         }
         .confirmationDialog(loc("Reset all settings to defaults?"),
                             isPresented: $confirmResetSettings) {
@@ -512,89 +504,6 @@ struct SettingsView: View {
                     .buttonBorderShape(.capsule)
                     .glassButton()
                     .controlSize(.small)
-                }
-            }
-        }
-
-        Section(loc("Yggdrasil (200::/7)")) {
-            Toggle(isOn: $store.settings.yggdrasil.enabled) {
-                HintLabel(loc("Enable Yggdrasil (200::/7)"),
-                          loc("Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)."))
-            }
-            .onChange(of: store.settings.yggdrasil.enabled) { _, _ in
-                store.save()
-                pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
-                pinger.clear()
-            }
-
-            if store.settings.yggdrasil.enabled {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(loc("Yggdrasil peers"))
-                        .font(.callout)
-                    TextEditor(text: $yggPeersDraft)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .frame(height: 84)
-                        .scrollContentBackground(.hidden)
-                        .padding(6)
-                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(store.settings.yggdrasil.invalidPeers.isEmpty ? Color.primary.opacity(0.10) : Color.red.opacity(0.45),
-                                              lineWidth: 0.75)
-                        )
-                        .onChange(of: yggPeersDraft) { _, newValue in
-                            let parsed = newValue
-                                .split(whereSeparator: { $0.isNewline || $0 == "," })
-                                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                                .filter { !$0.isEmpty }
-                            if store.settings.yggdrasil.peers != parsed {
-                                store.settings.yggdrasil.peers = parsed
-                                store.save()
-                                pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
-                            }
-                        }
-                    if let bad = store.settings.yggdrasil.invalidPeers.first {
-                        Text(String(format: loc("Invalid peer URI: %@"), bad))
-                            .font(.caption).foregroundStyle(.red)
-                    } else if store.settings.yggdrasil.effectivePeers.isEmpty {
-                        Text(loc("Add at least one peer URI, e.g. tls://peer.example:443"))
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-                }
-
-                Toggle(isOn: $store.settings.yggdrasil.useChainEntry) {
-                    HintLabel(loc("Dial Yggdrasil peers through entry server"),
-                              loc("When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first."))
-                }
-                .onChange(of: store.settings.yggdrasil.useChainEntry) { _, _ in
-                    store.save()
-                    pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
-                }
-
-                LabeledContent(loc("Private key")) {
-                    SecureField(loc("Optional (auto-generated)"), text: $store.settings.yggdrasil.privateKey)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 240)
-                        .onChange(of: store.settings.yggdrasil.privateKey) { _, _ in store.save() }
-                }
-
-                LabeledContent(loc("Link password")) {
-                    SecureField(loc("Optional"), text: $store.settings.yggdrasil.password)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 240)
-                        .onChange(of: store.settings.yggdrasil.password) { _, _ in store.save() }
-                }
-
-                LabeledContent(loc("Yggdrasil MTU")) {
-                    TextField("", value: $store.settings.yggdrasil.mtu, format: .number.grouping(.never))
-                        .frame(width: 80).multilineTextAlignment(.trailing)
-                        .onSubmit {
-                            store.settings.yggdrasil.mtu = store.settings.yggdrasil.clampedMTU
-                            store.save()
-                        }
-                }
-                .onChange(of: store.settings.yggdrasil.mtu) { _, mtu in
-                    if (1280...65535).contains(mtu) { store.save() }
                 }
             }
         }

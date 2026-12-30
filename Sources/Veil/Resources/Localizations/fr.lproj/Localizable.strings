@@ -577,16 +577,6 @@
 "Configure" = "Configurer";
 "Reconnect" = "Reconnecter";
 "Advanced…" = "Avancé…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "Activer Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "Réseau Yggdrasil";
-"Entry server → Yggdrasil mesh" = "Serveur d’entrée → réseau Yggdrasil";
-"Yggdrasil peers" = "Pairs Yggdrasil";
-"Yggdrasil MTU" = "MTU Yggdrasil";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "Configurez des pairs Yggdrasil ou un serveur d’entrée pour joindre les nœuds 200::/7.";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "Réseau Yggdrasil intégré pour les serveurs sur des adresses IPv6 200::/7. Saisissez une URI de pair par ligne (tls://, tcp://, quic://, ws://, wss://).";
-"Dial Yggdrasil peers through entry server" = "Joindre les pairs Yggdrasil via le serveur d’entrée";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "Lorsqu’un serveur d’entrée est choisi, se connecte d’abord aux pairs TCP, TLS ou WebSocket d’Yggdrasil par ce serveur.";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "Les pairs QUIC ne peuvent pas passer par un serveur d’entrée ; utilisez tls://, tcp://, ws:// ou wss://.";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "Ajoutez au moins une URI de pair, par ex. tls://peer.example:443";
 "Invalid peer URI: %@" = "URI de pair invalide : %@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "Relais et overlay";
 "Server chain entry" = "Serveur d'entrée de chaîne";
 "Remove from chain" = "Retirer de la chaîne";
-"Enable Yggdrasil overlay" = "Activer l'overlay Yggdrasil";
 "Dial peers through server chain" = "Connecter les pairs via la chaîne";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "Route nativement les destinations Yggdrasil 200::/7 dans Veil Core.";
 "Peers" = "Pairs";
 "Invalid peer URI format." = "Format d'URI de pair invalide.";
 "Identity (optional)" = "Identité (optionnel)";

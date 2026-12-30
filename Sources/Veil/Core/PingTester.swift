@@ -29,7 +29,7 @@ final class PingTester {
     /// What the proxy modes request.
     var probeURL = URL(string: PingMode.defaultURL)!
     #if os(macOS)
-    /// Active relay chain entry and/or Yggdrasil overlay used for probes.
+    /// Active relay chain entry used for probes.
     var dialContext = VeilCoreProfileBuilder.DialContext()
     /// Invoked on the main actor after a ping batch completes so the caller
     /// can follow up with exit-country detection for newly reached servers.
@@ -57,9 +57,8 @@ final class PingTester {
         }
         let dns = tunActive ? PhysicalInterface.physicalDNS().resolvers : nil
         let dial = dialContext
-        let hasYggdrasilTarget = dial.yggdrasil.isConfigured && candidates.contains { $0.node.isYggdrasilAddress }
         let baseTimeout = mode.usesProxy ? max(timeout, 5) : timeout
-        let effectiveTimeout = hasYggdrasilTarget ? max(baseTimeout, 15) : (dial.chainEntry != nil ? max(baseTimeout, 10) : baseTimeout)
+        let effectiveTimeout = dial.chainEntry != nil ? max(baseTimeout, 10) : baseTimeout
         let request = ProxyProbe.Request(
             mode: mode,
             url: url,
@@ -193,7 +192,7 @@ final class PingTester {
         countryGeneration = generation
         detectingCountries = Set(candidates.map(\.parentID))
         let dial = dialContext
-        let effectiveTimeout = (dial.yggdrasil.isConfigured || dial.chainEntry != nil) ? max(timeout, 12) : timeout
+        let effectiveTimeout = dial.chainEntry != nil ? max(timeout, 12) : timeout
         countryTask = Task.detached(priority: .userInitiated) {
             await ProxyProbe.detectCountries(
                 candidates,

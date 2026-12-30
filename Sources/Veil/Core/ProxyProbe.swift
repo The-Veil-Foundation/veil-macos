@@ -23,7 +23,7 @@ enum ProxyProbe {
         var interface: String?
         /// Physical DNS servers to use while TUN overrides `/etc/resolv.conf`.
         var dns: [String]? = nil
-        /// Active chain entry and/or Yggdrasil settings applied to probed profiles.
+        /// Active chain entry settings applied to probed profiles.
         var dial: VeilCoreProfileBuilder.DialContext = .init()
 
         init(mode: PingMode = .proxyGet,
@@ -152,7 +152,7 @@ enum ProxyProbe {
         guard !tunActive || interface != nil, let binary = CoreBinary.locate("veil-core"),
               let url = URL(string: PingMode.defaultURL),
               let payload = try? VeilCoreProfileBuilder.pingRequestData(
-                items: [("0", server)], url: url, timeout: dial.yggdrasil.isConfigured ? 12 : 8, concurrency: 1,
+                items: [("0", server)], url: url, timeout: dial.chainEntry != nil ? 12 : 8, concurrency: 1,
                 interface: interface, dns: tunActive ? PhysicalInterface.physicalDNS().resolvers : nil,
                 dial: dial)
         else { return nil }

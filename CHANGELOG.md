@@ -5,6 +5,16 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.26.0] — 2026-12-30
+
+### Removed
+
+- Removed Yggdrasil (`200::/7`) mesh support from the app and bundled core (settings, route sheet, `ProxyConfig` helpers, localization keys, and `veil-core` outbound/dependencies including `yggdrasil-proto` and `petrified`). Existing `store.json` files containing legacy `yggdrasil` settings continue to load cleanly.
+
+### Changed
+
+- Updated bundled `veil-core` to **v0.2.9** (Yggdrasil removed, `localProxyPort` support in `rv-android`, refreshed `THIRD_PARTY_LICENSES.txt`).
+
 ## [1.25.0] — 2026-12-25
 
 ### Added

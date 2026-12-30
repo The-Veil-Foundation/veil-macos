@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Compact card directly below `ConnectionHeader` showing the active multi-hop
-/// route (`Entry → Exit`, `Entry → Yggdrasil → Exit`, or `Yggdrasil → Exit`).
+/// relay route (`Entry → Exit`).
 struct RouteChainCard: View {
     @Environment(\.isAMOLED) private var isAMOLED
     @Environment(ServerStore.self) private var store
@@ -21,25 +21,8 @@ struct RouteChainCard: View {
         store.chainEntryServer
     }
 
-    private var isYggTarget: Bool {
-        targetServer?.isYggdrasilAddress == true
-    }
-
     var shouldShow: Bool {
-        entryServer != nil || isYggTarget
-    }
-
-    private var yggConfigured: Bool {
-        store.settings.yggdrasil.isConfigured
-    }
-
-    private var yggUsesEntry: Bool {
-        guard yggConfigured, store.settings.yggdrasil.useChainEntry,
-              let entry = entryServer,
-              let target = targetServer,
-              entry.id != target.id,
-              store.settings.yggdrasil.hasStreamPeer else { return false }
-        return true
+        entryServer != nil
     }
 
     private var isSameAsEntry: Bool {
@@ -49,13 +32,7 @@ struct RouteChainCard: View {
 
     private var isUDPExitBlocked: Bool {
         guard let target = targetServer else { return false }
-        return (entryServer != nil || (isYggTarget && yggConfigured))
-            && !isSameAsEntry
-            && !target.supportsChainExit
-    }
-
-    private var needsYggdrasilPeers: Bool {
-        isYggTarget && !yggConfigured && entryServer == nil
+        return entryServer != nil && !isSameAsEntry && !target.supportsChainExit
     }
 
     private var displayName: (ProxyConfig) -> String {
@@ -68,12 +45,6 @@ struct RouteChainCard: View {
             return []
         }
         let targetName = displayName(target)
-        if isYggTarget && yggConfigured && target.supportsChainExit {
-            if yggUsesEntry, let entry = entryServer {
-                return [displayName(entry), "Yggdrasil", targetName]
-            }
-            return ["Yggdrasil", targetName]
-        }
         if let entry = entryServer, !isSameAsEntry, target.supportsChainExit {
             return [displayName(entry), targetName]
         }
@@ -81,24 +52,17 @@ struct RouteChainCard: View {
     }
 
     private var subtitle: String {
-        if needsYggdrasilPeers {
-            return loc("Configure Yggdrasil peers or an entry server to reach 200::/7 nodes.")
-        }
         if isUDPExitBlocked {
             return loc("UDP protocols cannot be a chain exit — connects directly.")
         }
         if isSameAsEntry {
             return loc("Entry server selected directly.")
         }
-        if isYggTarget && yggConfigured {
-            return yggUsesEntry ? loc("Entry server → Yggdrasil mesh") : loc("Yggdrasil mesh")
-        }
         return loc("Node chain")
     }
 
     private var accentColor: Color {
-        if needsYggdrasilPeers || isUDPExitBlocked { return .orange }
-        return .accentColor
+        isUDPExitBlocked ? .orange : .accentColor
     }
 
     var body: some View {
@@ -110,7 +74,7 @@ struct RouteChainCard: View {
                         .tracking(0.6)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    Button(needsYggdrasilPeers ? loc("Configure") : loc("Edit")) {
+                    Button(loc("Edit")) {
                         onEdit()
                     }
                     .buttonStyle(.plain)
@@ -136,7 +100,7 @@ struct RouteChainCard: View {
 
                 Text(subtitle)
                     .font(.caption2)
-                    .foregroundStyle(needsYggdrasilPeers || isUDPExitBlocked ? accentColor : .secondary)
+                    .foregroundStyle(isUDPExitBlocked ? accentColor : .secondary)
                     .lineLimit(2)
             }
             .padding(.horizontal, 14)
@@ -148,7 +112,7 @@ struct RouteChainCard: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        (needsYggdrasilPeers || isUDPExitBlocked)
+                        isUDPExitBlocked
                             ? accentColor.opacity(0.32)
                             : (isAMOLED ? Color.white.opacity(0.11) : Color.primary.opacity(0.08)),
                         lineWidth: 0.5
@@ -162,11 +126,9 @@ struct RouteChainCard: View {
     }
 }
 
-/// Interactive sheet for configuring the 2-hop Relay chain (`Entry → Exit`)
-/// and native Yggdrasil overlay peers.
+/// Interactive sheet for configuring the 2-hop Relay chain (`Entry → Exit`).
 struct RouteChainSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openWindow) private var openWindow
     @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
     @Environment(PingTester.self) private var pinger
@@ -174,9 +136,6 @@ struct RouteChainSheet: View {
 
     @State private var entryID: UUID?
     @State private var exitID: UUID?
-    @State private var yggEnabled: Bool = false
-    @State private var yggPeersText: String = ""
-    @State private var yggUseChainEntry: Bool = true
 
     private var servers: [ProxyConfig] {
         store.allServers.filter(\.hasEndpoint)
@@ -188,17 +147,6 @@ struct RouteChainSheet: View {
 
     private var exitServer: ProxyConfig? {
         exitID.flatMap { id in servers.first { $0.id == id } }
-    }
-
-    private var parsedPeers: [String] {
-        yggPeersText
-            .split(whereSeparator: { $0.isNewline || $0 == "," })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    private var invalidPeers: [String] {
-        parsedPeers.filter { !YggdrasilSettings.isValidPeerURI($0) }
     }
 
     private var canSwap: Bool {
@@ -300,64 +248,6 @@ struct RouteChainSheet: View {
             .padding(12)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Toggle(loc("Yggdrasil (200::/7)"), isOn: $yggEnabled)
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Button(loc("Advanced…")) {
-                        saveChanges(reconnect: false)
-                        store.requestedSettingsPane = .tunnel
-                        openWindow(id: WindowID.settings)
-                        dismiss()
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                }
-
-                Text(loc("Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if yggEnabled {
-                    TextEditor(text: $yggPeersText)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .frame(height: 76)
-                        .scrollContentBackground(.hidden)
-                        .padding(6)
-                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(invalidPeers.isEmpty ? Color.primary.opacity(0.10) : Color.red.opacity(0.45),
-                                              lineWidth: 0.75)
-                        )
-
-                    if !invalidPeers.isEmpty {
-                        Text(String(format: loc("Invalid peer URI: %@"), invalidPeers[0]))
-                            .font(.caption2)
-                            .foregroundStyle(.red)
-                    } else if parsedPeers.isEmpty {
-                        Text(loc("Add at least one peer URI, e.g. tls://peer.example:443"))
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                    }
-
-                    if entryID != nil {
-                        Toggle(loc("Dial Yggdrasil peers through entry server"), isOn: $yggUseChainEntry)
-                            .font(.caption)
-                        if yggUseChainEntry && !parsedPeers.isEmpty
-                            && parsedPeers.allSatisfy({ $0.lowercased().hasPrefix("quic://") }) {
-                            Text(loc("QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers."))
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-            }
-            .padding(12)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
             HStack {
                 Spacer()
                 Button(loc("Cancel")) { dismiss() }
@@ -369,7 +259,6 @@ struct RouteChainSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonBorderShape(.capsule)
                 .glassProminentButton()
-                .disabled(yggEnabled && !invalidPeers.isEmpty)
             }
         }
         .padding(20)
@@ -377,22 +266,15 @@ struct RouteChainSheet: View {
         .onAppear {
             entryID = store.settings.chainEntryServerID
             exitID = store.selectedServerID ?? connection.activeServerID
-            yggEnabled = store.settings.yggdrasil.enabled
-            yggPeersText = store.settings.yggdrasil.peers.joined(separator: "\n")
-            yggUseChainEntry = store.settings.yggdrasil.useChainEntry
         }
     }
 
     private func saveChanges(reconnect: Bool) {
         let oldEntry = store.settings.chainEntryServerID
-        let oldYgg = store.settings.yggdrasil
         store.settings.chainEntryServerID = entryID
-        store.settings.yggdrasil.enabled = yggEnabled
-        store.settings.yggdrasil.peers = parsedPeers
-        store.settings.yggdrasil.useChainEntry = yggUseChainEntry
         store.save()
 
-        let dialChanged = oldEntry != entryID || oldYgg != store.settings.yggdrasil
+        let dialChanged = oldEntry != entryID
         pinger.dialContext = VeilCoreProfileBuilder.dialContext(settings: store.settings, allServers: store.allServers)
 
         if let exitID, exitID != store.selectedServerID {

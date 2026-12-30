@@ -577,16 +577,6 @@
 "Configure" = "Konfigurasi";
 "Reconnect" = "Hubungkan ulang";
 "Advanced…" = "Lanjutan…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "Aktifkan Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "Jaringan Yggdrasil";
-"Entry server → Yggdrasil mesh" = "Server masuk → jaringan Yggdrasil";
-"Yggdrasil peers" = "Peer Yggdrasil";
-"Yggdrasil MTU" = "MTU Yggdrasil";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "Konfigurasikan peer Yggdrasil atau server masuk untuk menjangkau node 200::/7.";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "Mesh Yggdrasil bawaan untuk server di alamat IPv6 200::/7. Masukkan satu URI peer per baris (tls://, tcp://, quic://, ws://, wss://).";
-"Dial Yggdrasil peers through entry server" = "Hubungkan peer Yggdrasil lewat server masuk";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "Saat server masuk dipilih, hubungkan ke peer TCP, TLS, atau WebSocket Yggdrasil melaluinya terlebih dahulu.";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "Peer QUIC tidak dapat lewat server masuk; gunakan peer tls://, tcp://, ws://, atau wss://.";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "Tambahkan minimal satu URI peer, mis. tls://peer.example:443";
 "Invalid peer URI: %@" = "URI peer tidak valid: %@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "Relay & Overlay";
 "Server chain entry" = "Server masuk rantai";
 "Remove from chain" = "Hapus dari rantai";
-"Enable Yggdrasil overlay" = "Aktifkan overlay Yggdrasil";
 "Dial peers through server chain" = "Hubungkan peer lewat rantai";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "Merutekan tujuan Yggdrasil 200::/7 secara asli di Veil Core.";
 "Peers" = "Peer";
 "Invalid peer URI format." = "Format URI peer tidak valid.";
 "Identity (optional)" = "Identitas (opsional)";

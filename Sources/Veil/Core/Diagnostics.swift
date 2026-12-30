@@ -503,12 +503,6 @@ enum Diagnostics {
                                         server.publicKey, server.obfsPassword]
                 .compactMap { $0 })
         }
-        if !store.settings.yggdrasil.privateKey.isEmpty {
-            secrets.append(store.settings.yggdrasil.privateKey)
-        }
-        if !store.settings.yggdrasil.password.isEmpty {
-            secrets.append(store.settings.yggdrasil.password)
-        }
         return secrets
     }
 }
