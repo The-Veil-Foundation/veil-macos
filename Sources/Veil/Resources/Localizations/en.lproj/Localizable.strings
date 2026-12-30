@@ -578,16 +578,6 @@
 "Configure" = "Configure";
 "Reconnect" = "Reconnect";
 "Advanced…" = "Advanced…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "Enable Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "Yggdrasil mesh";
-"Entry server → Yggdrasil mesh" = "Entry server → Yggdrasil mesh";
-"Yggdrasil peers" = "Yggdrasil peers";
-"Yggdrasil MTU" = "Yggdrasil MTU";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "Configure Yggdrasil peers or an entry server to reach 200::/7 nodes.";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://).";
-"Dial Yggdrasil peers through entry server" = "Dial Yggdrasil peers through entry server";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first.";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers.";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "Add at least one peer URI, e.g. tls://peer.example:443";
 "Invalid peer URI: %@" = "Invalid peer URI: %@";
@@ -688,9 +678,7 @@
 "Relay & Overlay" = "Relay & Overlay";
 "Server chain entry" = "Server chain entry";
 "Remove from chain" = "Remove from chain";
-"Enable Yggdrasil overlay" = "Enable Yggdrasil overlay";
 "Dial peers through server chain" = "Dial peers through server chain";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "Routes 200::/7 Yggdrasil endpoints natively inside Veil Core.";
 "Peers" = "Peers";
 "Invalid peer URI format." = "Invalid peer URI format.";
 "Identity (optional)" = "Identity (optional)";

@@ -577,16 +577,6 @@
 "Configure" = "إعداد";
 "Reconnect" = "إعادة الاتصال";
 "Advanced…" = "متقدم…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "تفعيل Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "شبكة Yggdrasil";
-"Entry server → Yggdrasil mesh" = "خادم الدخول ← شبكة Yggdrasil";
-"Yggdrasil peers" = "أقران Yggdrasil";
-"Yggdrasil MTU" = "MTU لشبكة Yggdrasil";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "أعدّ أقران Yggdrasil أو خادم دخول للوصول إلى عقد 200::/7.";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "شبكة Yggdrasil مدمجة للخوادم على عناوين IPv6 من النطاق 200::/7. أدخل عنوان URI واحدًا لكل سطر (tls://, tcp://, quic://, ws://, wss://).";
-"Dial Yggdrasil peers through entry server" = "الاتصال بأقران Yggdrasil عبر خادم الدخول";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "عند اختيار خادم دخول، يتم الاتصال أولًا بأقران Yggdrasil عبر TCP أو TLS أو WebSocket من خلاله.";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "لا يمكن توجيه أقران QUIC عبر خادم دخول؛ استخدم tls:// أو tcp:// أو ws:// أو wss://.";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "أضف عنوان URI لقرين واحد على الأقل، مثل tls://peer.example:443";
 "Invalid peer URI: %@" = "عنوان URI غير صالح للقرين: %@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "التسلسل والشبكة المتراكبة";
 "Server chain entry" = "خادم دخول السلسلة";
 "Remove from chain" = "إزالة من السلسلة";
-"Enable Yggdrasil overlay" = "تفعيل شبكة Yggdrasil";
 "Dial peers through server chain" = "توجيه الأقران عبر السلسلة";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "يوجّه عناوين Yggdrasil 200::/7 أصلياً داخل Veil Core.";
 "Peers" = "الأقران";
 "Invalid peer URI format." = "تنسيق URI للقرين غير صالح.";
 "Identity (optional)" = "الهوية (اختياري)";

@@ -17,16 +17,14 @@ struct InboundPorts {
 enum VeilCoreProfileBuilder {
 
     static let chainEntryTag = "chain-entry"
-    static let yggdrasilTag = "yggdrasil"
 
-    /// Extra dial hops (relay chain entry and/or native Yggdrasil mesh) applied
-    /// to outbound profiles for both `run` and `ping`.
+    /// Extra dial hop (relay chain entry) applied to outbound profiles for both
+    /// `run` and `ping`.
     struct DialContext: Equatable, Sendable {
         var chainEntry: ProxyConfig? = nil
-        var yggdrasil: YggdrasilSettings = YggdrasilSettings()
 
         var isEmpty: Bool {
-            chainEntry == nil && !yggdrasil.isConfigured
+            chainEntry == nil
         }
     }
 
@@ -34,7 +32,7 @@ enum VeilCoreProfileBuilder {
         let entry = settings.chainEntryServerID.flatMap { id in
             allServers.first { $0.id == id && supports($0) }
         }
-        return DialContext(chainEntry: entry, yggdrasil: settings.yggdrasil)
+        return DialContext(chainEntry: entry)
     }
 
     /// Protocols natively supported by `veil-core` (all Veil protocols).
@@ -55,8 +53,6 @@ enum VeilCoreProfileBuilder {
 
     private struct DialRequirements {
         var needsChainEntry = false
-        var needsYggdrasil = false
-        var yggdrasilViaChain = false
     }
 
     /// Builds a single-node or balancer profile for rv-config.
@@ -84,13 +80,6 @@ enum VeilCoreProfileBuilder {
 
         func extraHelperOutbounds() -> [[String: Any]] {
             var helpers: [[String: Any]] = []
-            if reqs.needsYggdrasil {
-                helpers.append(yggdrasilOutbound(
-                    settings: dial.yggdrasil,
-                    tag: yggdrasilTag,
-                    dialerProxy: reqs.yggdrasilViaChain ? chainEntryTag : nil
-                ))
-            }
             if reqs.needsChainEntry, let entry = dial.chainEntry {
                 helpers.append(entryOutbound(for: entry, tag: chainEntryTag))
             }
@@ -159,18 +148,6 @@ enum VeilCoreProfileBuilder {
         guard ProxyConfig.protocolSupportsChainExit(member.proto) else {
             return outbound
         }
-        if ProxyConfig.isYggdrasilIP(member.address), dial.yggdrasil.isConfigured {
-            requirements.needsYggdrasil = true
-            if dial.yggdrasil.useChainEntry,
-               let entry = dial.chainEntry,
-               entry.id != parentID,
-               entry.id != member.id,
-               dial.yggdrasil.hasStreamPeer {
-                requirements.needsChainEntry = true
-                requirements.yggdrasilViaChain = true
-            }
-            return attachDialerProxy(outbound, tag: yggdrasilTag)
-        }
         if let entry = dial.chainEntry, entry.id != parentID, entry.id != member.id {
             requirements.needsChainEntry = true
             return attachDialerProxy(outbound, tag: chainEntryTag)
@@ -188,35 +165,6 @@ enum VeilCoreProfileBuilder {
         }
         stream["sockopt"] = sockopt
         out["streamSettings"] = stream
-        return out
-    }
-
-    static func yggdrasilOutbound(settings: YggdrasilSettings,
-                                  tag: String = yggdrasilTag,
-                                  dialerProxy: String? = nil) -> [String: Any] {
-        var yggSettings: [String: Any] = [
-            "peers": settings.effectivePeers,
-            "mtu": settings.clampedMTU
-        ]
-        let key = settings.privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty {
-            yggSettings["private_key"] = key
-        }
-        if !settings.password.isEmpty {
-            yggSettings["password"] = settings.password
-        }
-        var out: [String: Any] = [
-            "tag": tag,
-            "protocol": "yggdrasil",
-            "settings": yggSettings
-        ]
-        if let dialerProxy, !dialerProxy.isEmpty {
-            out["streamSettings"] = [
-                "sockopt": [
-                    "dialerProxy": dialerProxy
-                ]
-            ]
-        }
         return out
     }
 
@@ -606,13 +554,6 @@ enum VeilCoreProfileBuilder {
         let plan = routingPlan(settings, servers: candidates, dial: dial)
         var sharedOutbounds = plan.outbounds
         var sharedTags = Set(sharedOutbounds.compactMap { $0["tag"] as? String })
-        if plan.requirements.needsYggdrasil, sharedTags.insert(yggdrasilTag).inserted {
-            sharedOutbounds.append(yggdrasilOutbound(
-                settings: dial.yggdrasil,
-                tag: yggdrasilTag,
-                dialerProxy: plan.requirements.yggdrasilViaChain ? chainEntryTag : nil
-            ))
-        }
         if plan.requirements.needsChainEntry, let entry = dial.chainEntry, sharedTags.insert(chainEntryTag).inserted {
             sharedOutbounds.append(entryOutbound(for: entry, tag: chainEntryTag))
         }
@@ -763,7 +704,7 @@ enum VeilCoreProfileBuilder {
 
     /// Builds a single Xray-format profile JSON consumed by `rv-ios` (`rv_start`,
     /// `rv_reconfigure`, `rv_validate`, `rv_routing`) with all routing rules,
-    /// balancers, chain/Yggdrasil hops, and optional TLS fragmentation embedded.
+    /// balancers, relay chain hop, and optional TLS fragmentation embedded.
     static func buildMobileProfile(active: ProxyConfig,
                                    allServers: [ProxyConfig],
                                    settings: AppSettings) -> [String: Any] {
@@ -782,13 +723,6 @@ enum VeilCoreProfileBuilder {
             if let tag = extra["tag"] as? String, existingTags.insert(tag).inserted {
                 outbounds.append(extra)
             }
-        }
-        if plan.requirements.needsYggdrasil, existingTags.insert(yggdrasilTag).inserted {
-            outbounds.append(yggdrasilOutbound(
-                settings: dial.yggdrasil,
-                tag: yggdrasilTag,
-                dialerProxy: plan.requirements.yggdrasilViaChain ? chainEntryTag : nil
-            ))
         }
         if plan.requirements.needsChainEntry, let entry = dial.chainEntry, existingTags.insert(chainEntryTag).inserted {
             outbounds.append(entryOutbound(for: entry, tag: chainEntryTag))

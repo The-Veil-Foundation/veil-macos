@@ -577,16 +577,6 @@
 "Configure" = "Configurar";
 "Reconnect" = "Reconectar";
 "Advanced…" = "Avanzado…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "Activar Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "Red Yggdrasil";
-"Entry server → Yggdrasil mesh" = "Servidor de entrada → red Yggdrasil";
-"Yggdrasil peers" = "Peers de Yggdrasil";
-"Yggdrasil MTU" = "MTU de Yggdrasil";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "Configura peers de Yggdrasil o un servidor de entrada para acceder a nodos 200::/7.";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "Red Yggdrasil integrada para servidores en direcciones IPv6 200::/7. Introduce un URI de peer por línea (tls://, tcp://, quic://, ws://, wss://).";
-"Dial Yggdrasil peers through entry server" = "Conectar peers de Yggdrasil por el servidor de entrada";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "Si hay un servidor de entrada seleccionado, conecta primero a los peers TCP, TLS o WebSocket de Yggdrasil a través de él.";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "Los peers QUIC no pueden pasar por un servidor de entrada; usa peers tls://, tcp://, ws:// o wss://.";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "Añade al menos un URI de peer, p. ej. tls://peer.example:443";
 "Invalid peer URI: %@" = "URI de peer no válido: %@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "Cadena y overlay";
 "Server chain entry" = "Servidor de entrada de cadena";
 "Remove from chain" = "Quitar de la cadena";
-"Enable Yggdrasil overlay" = "Activar overlay Yggdrasil";
 "Dial peers through server chain" = "Conectar pares por la cadena";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "Enruta destinos Yggdrasil 200::/7 de forma nativa en Veil Core.";
 "Peers" = "Pares";
 "Invalid peer URI format." = "Formato de URI de par no válido.";
 "Identity (optional)" = "Identidad (opcional)";

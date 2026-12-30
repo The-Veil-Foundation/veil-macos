@@ -577,16 +577,6 @@
 "Configure" = "配置";
 "Reconnect" = "重新连接";
 "Advanced…" = "高级…";
-"Yggdrasil (200::/7)" = "Yggdrasil (200::/7)";
-"Enable Yggdrasil (200::/7)" = "启用 Yggdrasil (200::/7)";
-"Yggdrasil mesh" = "Yggdrasil 网络";
-"Entry server → Yggdrasil mesh" = "入口服务器 → Yggdrasil 网络";
-"Yggdrasil peers" = "Yggdrasil 节点 (Peers)";
-"Yggdrasil MTU" = "Yggdrasil MTU";
-"Configure Yggdrasil peers or an entry server to reach 200::/7 nodes." = "请配置 Yggdrasil 对等节点或入口服务器以访问 200::/7 节点。";
-"Built-in Yggdrasil mesh for servers on 200::/7 IPv6 addresses. Enter one peer URI per line (tls://, tcp://, quic://, ws://, wss://)." = "内置 Yggdrasil 客户端，用于连接 200::/7 IPv6 节点。每行填写一个节点 URI（tls://、tcp://、quic://、ws://、wss://）。";
-"Dial Yggdrasil peers through entry server" = "通过入口服务器连接 Yggdrasil 节点";
-"When an entry server is selected, connect to Yggdrasil TCP, TLS, or WebSocket peers through it first." = "选择入口服务器后，优先通过该服务器连接 Yggdrasil 的 TCP、TLS 或 WebSocket 节点。";
 "QUIC peers cannot dial through an entry server; use tls://, tcp://, ws://, or wss:// peers." = "QUIC 节点无法通过入口服务器中转，请使用 tls://、tcp://、ws:// 或 wss:// 节点。";
 "Add at least one peer URI, e.g. tls://peer.example:443" = "请至少添加一个节点 URI，例如 tls://peer.example:443";
 "Invalid peer URI: %@" = "无效的节点 URI：%@";
@@ -687,9 +677,7 @@
 "Relay & Overlay" = "中继与覆盖网络";
 "Server chain entry" = "链式代理入口服务器";
 "Remove from chain" = "从链中移除";
-"Enable Yggdrasil overlay" = "启用 Yggdrasil 覆盖网络";
 "Dial peers through server chain" = "通过链式服务器连接节点";
-"Routes 200::/7 Yggdrasil endpoints natively inside Veil Core." = "在 Veil Core 内原生路由 200::/7 Yggdrasil 节点。";
 "Peers" = "节点";
 "Invalid peer URI format." = "节点 URI 格式无效。";
 "Identity (optional)" = "身份（可选）";
