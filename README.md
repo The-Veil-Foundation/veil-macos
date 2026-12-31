@@ -238,7 +238,7 @@ code style, commit format and the PR checklist. By taking part you agree to the
 
 ## License
 
-Copyright (C) 2026 Daniil Shashimov.
+Copyright (C) 2026 The Veil Foundation.
 
 Veil for macOS is free software, licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see
 [LICENSE](LICENSE). The Cloudflare Worker update proxy in [`worker/`](worker/) is licensed under

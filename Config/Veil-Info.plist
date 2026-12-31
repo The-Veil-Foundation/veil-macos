@@ -43,5 +43,7 @@
 	<string>Veil uses the camera to scan server QR codes.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 The Veil Foundation</string>
 </dict>
 </plist>

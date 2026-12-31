@@ -43,7 +43,7 @@ struct AboutWindow: View {
                 .foregroundStyle(.primary.opacity(0.85))
                 .multilineTextAlignment(.center)
 
-            Text(verbatim: "Copyright © 2026 Daniil Shashimov · The Veil Foundation")
+            Text(verbatim: "Copyright © 2026 The Veil Foundation")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
