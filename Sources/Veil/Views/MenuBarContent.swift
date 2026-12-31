@@ -70,7 +70,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(MenuBarActionItem(loc("Disconnect")) { connection.disconnect() })
             let status: String
             if connection.degradedReason != nil {
-                status = loc("Proxy unavailable · Traffic may bypass Veil")
+                status = loc("Proxy unavailable")
             } else if connection.isConnected {
                 status = connection.activeServerName
             } else {

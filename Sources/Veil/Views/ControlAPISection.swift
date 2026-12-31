@@ -19,11 +19,8 @@ struct ControlAPISection: View {
         @Bindable var store = store
         Section {
             Toggle(isOn: $store.settings.noAI) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("No AI"))
-                    Text(loc("Block assistants from reading or changing Veil."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                HintLabel(loc("No AI"),
+                          loc("Block assistants from reading or changing Veil."))
             }
             .onChange(of: store.settings.noAI) { _, _ in apply() }
 
@@ -35,14 +32,16 @@ struct ControlAPISection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-                HStack {
-                    Button(loc("Copy MCP config")) { copy(mcpConfig) }
-                        .glassButton()
-                    Spacer()
-                    if copied {
-                        Text(loc("Copied")).font(.caption).foregroundStyle(.green)
+                Button { copy(mcpConfig) } label: {
+                    ZStack {
+                        Text(loc("Copy MCP config")).opacity(copied ? 0 : 1)
+                        Label(loc("Copied"), systemImage: "checkmark")
+                            .foregroundStyle(VeilColors.connected)
+                            .opacity(copied ? 1 : 0)
                     }
                 }
+                .buttonBorderShape(.capsule)
+                .glassButton()
             }
         } header: {
             Text(loc("AI agents (MCP)"))
@@ -55,7 +54,7 @@ struct ControlAPISection: View {
     private var status: some View {
         HStack(spacing: 6) {
             if control.isRunning {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(VeilColors.connected)
                 Text(loc("Ready for assistants")).font(.caption)
             } else {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)

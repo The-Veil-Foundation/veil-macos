@@ -51,14 +51,14 @@ struct RouteChainCard: View {
         return [targetName]
     }
 
-    private var subtitle: String {
+    private var subtitle: String? {
         if isUDPExitBlocked {
             return loc("UDP protocols cannot be a chain exit — connects directly.")
         }
         if isSameAsEntry {
             return loc("Entry server selected directly.")
         }
-        return loc("Node chain")
+        return nil
     }
 
     private var accentColor: Color {
@@ -69,9 +69,8 @@ struct RouteChainCard: View {
         if shouldShow {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(loc("ROUTE"))
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.6)
+                    Text(loc("Route chain"))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Button(loc("Edit")) {
@@ -98,10 +97,12 @@ struct RouteChainCard: View {
                     Spacer(minLength: 0)
                 }
 
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(isUDPExitBlocked ? accentColor : .secondary)
-                    .lineLimit(2)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(isUDPExitBlocked ? accentColor : .secondary)
+                        .lineLimit(2)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -161,7 +162,7 @@ struct RouteChainSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label(loc("Route & Relay Chain"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                Label(loc("Route chain"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     .font(.headline)
                 Spacer()
                 if entryID != nil {
@@ -175,8 +176,6 @@ struct RouteChainSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text(loc("Node chain"))
-                    .font(.subheadline.weight(.semibold))
                 Text(loc("Route traffic through an entry server (such as a local relay) before reaching the exit server."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -208,7 +207,7 @@ struct RouteChainSheet: View {
                             if !subServers.isEmpty {
                                 Section(sub.name) {
                                     ForEach(subServers) { server in
-                                        let suffix = server.supportsChainExit ? "" : " (\(server.proto.rawValue.uppercased()) · UDP)"
+                                        let suffix = server.supportsChainExit ? "" : " (\(server.proto.displayName), UDP)"
                                         Text(verbatim: displayName(server) + suffix).tag(Optional(server.id))
                                     }
                                 }
@@ -248,11 +247,13 @@ struct RouteChainSheet: View {
             .padding(12)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button(loc("Cancel")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
                     .keyboardShortcut(.cancelAction)
-                Button(loc("Apply")) {
+                Button(loc("Apply route")) {
                     saveChanges(reconnect: true)
                     dismiss()
                 }

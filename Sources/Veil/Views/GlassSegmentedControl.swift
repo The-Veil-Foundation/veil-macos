@@ -133,11 +133,6 @@ struct GlassSegmentedControl<Value: Hashable>: View {
             Capsule(style: .continuous)
                 .fill(Color.primary.opacity(0.06))
         )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
         .opacity(isEnabled ? 1 : 0.5)
         .fixedSize()
     }

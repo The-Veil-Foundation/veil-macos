@@ -176,10 +176,8 @@ private struct LogPaneContent: View, Equatable {
         // and how much the core actually wrote.
         Text(verbatim: isFiltering ? "\(count(shownBody))/\(count(text))"
                                    : "\(count(text))")
-            .font(.system(size: 10, weight: .medium)).monospacedDigit()
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6).padding(.vertical, 1.5)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.tertiary)
     }
 
     private var filterField: some View {
@@ -203,11 +201,6 @@ private struct LogPaneContent: View, Equatable {
         .padding(.horizontal, 8)
         .frame(height: 24)
         .background(Color.primary.opacity(0.06), in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
     }
 
     private var levelPicker: some View {
@@ -242,12 +235,13 @@ private struct LogCopyActions: View {
 
     @State private var copied = false
     @State private var confirmClear = false
+    @State private var isMenuHovered = false
 
     var body: some View {
         LogHeaderIconButton(
             systemImage: copied ? "checkmark" : "doc.on.doc",
             title: loc("Copy visible logs"),
-            tint: copied ? .green : nil,
+            tint: copied ? VeilColors.connected : nil,
             isDisabled: shownBody.isEmpty
         ) {
             let secrets = Diagnostics.knownSecrets(store)
@@ -273,12 +267,18 @@ private struct LogCopyActions: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isMenuHovered ? Color.primary : Color.secondary)
                 .frame(width: 24, height: 24)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isMenuHovered ? Color.primary.opacity(0.09) : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { isMenuHovered = $0 }
         .accessibilityLabel(loc("Copy raw logs"))
 
         LogHeaderIconButton(

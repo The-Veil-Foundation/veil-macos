@@ -36,6 +36,25 @@ final class WidgetSharedTests: XCTestCase {
         XCTAssertEqual(decoded, snap)
     }
 
+    func testSnapshotDecodesLegacyJSONWithoutStrings() throws {
+        let json = """
+        {
+          "isConnected": false,
+          "isConnecting": false,
+          "modeLabel": "Proxy",
+          "activeServerName": "Frankfurt",
+          "activeServerFlag": "",
+          "totalServers": 1,
+          "servers": [],
+          "updatedAt": "2026-12-31T12:00:00Z"
+        }
+        """
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let decoded = try dec.decode(WidgetSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.strings, .english)
+    }
+
     func testCommandRoundTripsJSON() throws {
         let now = Date(timeIntervalSince1970: 1_797_430_000)
         let cmd = WidgetCommand(action: .connect, serverID: "abc-123", issuedAt: now)

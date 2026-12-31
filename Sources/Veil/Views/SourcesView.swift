@@ -13,6 +13,9 @@ struct SourcesView: View {
     @Environment(ServerStore.self) private var store
     @Environment(Loc.self) private var loc
     @Environment(\.compactLayout) private var compact
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    var onAdd: (() -> Void)? = nil
 
     @State private var selectedSourceID: UUID?
     @State private var selectedServer: ProxyConfig?
@@ -20,6 +23,9 @@ struct SourcesView: View {
     @State private var draggingSourceID: UUID?
     /// Custom User-Agents being typed, by subscription, until Return.
     @State private var agentDraft: [UUID: String] = [:]
+    @State private var expandedSources: Set<UUID> = []
+
+    private static let collapsedServerLimit = 12
 
     private var sources: [Subscription] { store.orderedSubscriptions }
 
@@ -60,13 +66,16 @@ struct SourcesView: View {
     // MARK: - Empty state
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "tray")
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(loc("No sources yet"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        ContentUnavailableView {
+            Label(loc("No sources yet"), systemImage: "square.stack.3d.up")
+        } description: {
+            Text(loc("Sources show where your servers come from and let you inspect or edit them."))
+        } actions: {
+            if let onAdd {
+                Button(loc("Add Server"), action: onAdd)
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -107,11 +116,11 @@ struct SourcesView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
+                .fill(isAMOLED ? Color.white.opacity(0.05) : Color.primary.opacity(0.035))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .strokeBorder(isAMOLED ? Color.white.opacity(0.11) : Color.primary.opacity(0.08), lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
         .padding(.bottom, 10)
@@ -127,7 +136,7 @@ struct SourcesView: View {
                             Image(systemName: source.isManual ? "tray" : "square.stack.3d.up")
                                 .font(.system(size: 11))
                             Text(source.name)
-                                .font(.caption.weight(isSelected ? .semibold : .regular))
+                                .font(.caption.weight(.medium))
                                 .lineLimit(1)
                         }
                         .foregroundStyle(isSelected ? Color.primary : .secondary)
@@ -137,12 +146,6 @@ struct SourcesView: View {
                             Capsule().fill(isSelected
                                 ? Color.accentColor.opacity(0.22)
                                 : Color.primary.opacity(0.055))
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(
-                                isSelected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
-                                lineWidth: 0.5
-                            )
                         )
                         .fixedSize()
                     }
@@ -161,7 +164,7 @@ struct SourcesView: View {
         Button(source.pinned == true ? loc("Unpin") : loc("Pin")) {
             store.togglePinned(subscriptionID: source.id)
         }
-        Button(loc("Make a fastest-node group")) { makeAutoGroup(for: source) }
+        Button(loc("Make a fastest-server group")) { makeAutoGroup(for: source) }
             .help(loc("One group over this source, re-measured as it changes."))
         if !source.isManual {
             Button(loc("Refresh now")) { refresh(source) }
@@ -211,15 +214,17 @@ struct SourcesView: View {
                     .buttonBorderShape(.capsule)
                     .glassButton()
                     .controlSize(.small)
-                    .help(loc("Make a fastest-node group"))
-                    .accessibilityLabel(loc("Make a fastest-node group"))
+                    .help(loc("Make a fastest-server group"))
+                    .accessibilityLabel(loc("Make a fastest-server group"))
 
                     if !source.isManual {
                         Button { refresh(source) } label: {
-                            if refreshingID == source.id {
-                                ProgressView().controlSize(.mini)
-                            } else {
+                            ZStack {
                                 Label(loc("Refresh now"), systemImage: "arrow.clockwise")
+                                    .opacity(refreshingID == source.id ? 0 : 1)
+                                if refreshingID == source.id {
+                                    ProgressView().controlSize(.mini)
+                                }
                             }
                         }
                         .buttonBorderShape(.capsule)
@@ -238,7 +243,6 @@ struct SourcesView: View {
                         row(loc("Address"), source.url == nil ? loc("Missing") : loc("Stored in the Keychain"))
                     }
                 }
-                row(loc("Servers"), "\(source.servers.count)")
                 if !source.declaredGroups.isEmpty {
                     row(loc("Groups the panel declared"), "\(source.declaredGroups.count)")
                 }
@@ -275,20 +279,25 @@ struct SourcesView: View {
             }
 
             if let skipped = source.lastSkipped, !skipped.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(loc("Not everything in this source could be used"),
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.orange)
-                    ForEach(skipped, id: \.label) { note in
-                        Text(verbatim: "· \(note.label) × \(note.count)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Label(loc("Not everything in this source could be used"),
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.orange)
+                        InfoHint(loc("These entries were dropped while reading the source. A server that is missing from the list is listed here with the reason."))
                     }
-                    Text(loc("These entries were dropped while reading the source. A server that is missing from the list is listed here with the reason."))
+                    ForEach(skipped, id: \.label) { note in
+                        HStack(spacing: 8) {
+                            Text(verbatim: note.label)
+                            Spacer(minLength: 8)
+                            Text(verbatim: "\(note.count)")
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                        }
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
@@ -296,28 +305,16 @@ struct SourcesView: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.orange.opacity(0.10))
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.orange.opacity(0.24), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                )
-            }
-
-            if !source.isManual {
-                Text(loc("A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual."))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
+                .fill(isAMOLED ? Color.white.opacity(0.05) : Color.primary.opacity(0.035))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .strokeBorder(isAMOLED ? Color.white.opacity(0.11) : Color.primary.opacity(0.08), lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
     }
@@ -338,13 +335,18 @@ struct SourcesView: View {
             get: { agentDraft[id] ?? store.subscriptions.first { $0.id == id }?.userAgentOverride ?? "" },
             set: { agentDraft[id] = $0 })
         return VStack(alignment: .leading, spacing: 6) {
-            Picker(loc("Request as"), selection: profile) {
-                ForEach(SubscriptionRequestProfile.allCases) { option in
-                    Text(loc(option.label)).tag(option)
+            HStack(spacing: 8) {
+                HintLabel(loc("Request as"),
+                          loc("Choose the response format your subscription panel expects."))
+                Picker("", selection: profile) {
+                    ForEach(SubscriptionRequestProfile.allCases) { option in
+                        Text(loc(option.label)).tag(option)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            .pickerStyle(.menu)
-            .fixedSize()
 
             if profile.wrappedValue == .custom {
                 TextField(loc("User-Agent"), text: customAgent)
@@ -353,13 +355,8 @@ struct SourcesView: View {
                     .padding(.horizontal, 10)
                     .frame(maxWidth: 320)
                     .frame(height: 28)
-                    .background(Color.primary.opacity(0.04),
+                    .background(Color.primary.opacity(0.055),
                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5)
-                            .allowsHitTesting(false)
-                    )
                     .onSubmit {
                         if let draft = agentDraft.removeValue(forKey: id) {
                             let value = draft.trimmingCharacters(in: .whitespaces)
@@ -368,11 +365,6 @@ struct SourcesView: View {
                         refetch(id)
                     }
             }
-
-            Text(loc("Panels choose what to send by the client asking. Pick Xray config to get the servers and balancer groups Happ gets, or sing-box config for what sing-box apps get."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -401,16 +393,21 @@ struct SourcesView: View {
     }
 
     private func nodeListCard(_ source: Subscription) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let isExpanded = expandedSources.contains(source.id)
+        let visibleServers = isExpanded || source.servers.count <= Self.collapsedServerLimit
+            ? source.servers
+            : Array(source.servers.prefix(Self.collapsedServerLimit))
+
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(loc("Servers"))
                     .font(.subheadline.weight(.semibold))
                 Text(verbatim: "\(source.servers.count)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                if !source.isManual {
+                    InfoHint(loc("A subscription's servers are the panel's. Rename them, tag them, pin them — that is yours and survives a refresh — but to change what one connects to, duplicate it into Manual."))
+                }
                 Spacer()
             }
             .padding(.horizontal, 14)
@@ -422,32 +419,57 @@ struct SourcesView: View {
                 .padding(.horizontal, 12)
 
             if source.servers.isEmpty {
-                Text(loc("This source has no servers in it."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(14)
+                HStack {
+                    Text(loc("This source has no servers in it."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !source.isManual {
+                        Button(loc("Refresh now")) { refresh(source) }
+                            .buttonBorderShape(.capsule)
+                            .glassButton()
+                            .controlSize(.small)
+                            .disabled(refreshingID == source.id)
+                    }
+                }
+                .padding(14)
             } else {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(source.servers) { server in
+                    ForEach(visibleServers) { server in
                         SourceNodeRow(
                             name: store.annotation(for: server.id).nameOverride ?? server.name,
-                            proto: server.hasProbeTarget ? server.proto.rawValue.uppercased() : nil,
+                            proto: server.hasProbeTarget ? server.proto.displayName : nil,
                             endpoint: "\(server.address):\(server.port)",
-                            actionLabel: source.isManual ? loc("Edit") : loc("Inspect"),
                             onOpen: { selectedServer = server }
                         )
                     }
                 }
                 .padding(6)
+
+                if source.servers.count > Self.collapsedServerLimit {
+                    Button(isExpanded
+                           ? loc("Show less")
+                           : String(format: loc("Show all (%d)"), source.servers.count)) {
+                        if isExpanded {
+                            expandedSources.remove(source.id)
+                        } else {
+                            expandedSources.insert(source.id)
+                        }
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                }
             }
         }
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.primary.opacity(0.035))
+                .fill(isAMOLED ? Color.white.opacity(0.05) : Color.primary.opacity(0.035))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                .strokeBorder(isAMOLED ? Color.white.opacity(0.11) : Color.primary.opacity(0.08), lineWidth: 0.5)
                 .allowsHitTesting(false)
         )
     }
@@ -485,7 +507,7 @@ private struct SourceSidebarRow: View {
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(source.name)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(countText)
@@ -591,27 +613,17 @@ private struct SourceNodeRow: View {
     let name: String
     let proto: String?
     let endpoint: String
-    let actionLabel: String
     let onOpen: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let proto {
-                Text(proto)
-                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .frame(minWidth: 58)
-                    .background(Color.primary.opacity(0.055), in: Capsule())
-            }
-
+        HStack(spacing: 10) {
             Text(name)
                 .font(.system(size: 12.5))
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .layoutPriority(1)
 
             Spacer(minLength: 8)
 
@@ -620,13 +632,19 @@ private struct SourceNodeRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-            Button(actionLabel, action: onOpen)
-                .buttonBorderShape(.capsule)
-                .glassButton()
-                .controlSize(.mini)
+            if let proto {
+                Text(verbatim: proto)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(minWidth: 56, alignment: .trailing)
+            }
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(isHovered ? Color.primary.opacity(0.055) : .clear)
@@ -667,14 +685,11 @@ struct NodeEditorSheet: View {
                     .font(.headline)
                     .lineLimit(1)
                 Spacer()
-                Picker("", selection: $kind) {
-                    ForEach(kinds) { kind in
-                        Text(loc(kind.title)).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                GlassSegmentedControl(
+                    selection: $kind,
+                    options: kinds.map { .init(value: $0, title: loc($0.title)) },
+                    compact: true
+                )
                 .onChange(of: kind) { _, new in
                     text = NodeRepresentation.text(new, for: server)
                     message = nil
@@ -706,13 +721,18 @@ struct NodeEditorSheet: View {
             }
 
             HStack(spacing: 8) {
-                Button(copied ? loc("Copied") : loc("Copy")) {
+                Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                     copied = true
                     Task {
                         try? await Task.sleep(for: .seconds(1.5))
                         copied = false
+                    }
+                } label: {
+                    ZStack {
+                        Text(loc("Copied")).opacity(copied ? 1 : 0)
+                        Text(loc("Copy")).opacity(copied ? 0 : 1)
                     }
                 }
                 .buttonBorderShape(.capsule)
@@ -727,7 +747,7 @@ struct NodeEditorSheet: View {
                 Spacer()
                 if isChecking { ProgressView().controlSize(.small) }
                 if isEditable {
-                    Button(loc("Check")) { Task { await check() } }
+                    Button(loc("Validate")) { Task { await check() } }
                         .buttonBorderShape(.capsule)
                         .glassButton()
                     Button(loc("Save")) { Task { await save() } }
@@ -770,7 +790,7 @@ struct NodeEditorSheet: View {
         isChecking = false
         switch outcome {
         case .ok:
-            message = loc("The core accepted this configuration.")
+            message = loc("Configuration is valid.")
             isBad = false
             return node
         case .failed(let reason):
@@ -780,7 +800,7 @@ struct NodeEditorSheet: View {
         case .unavailable:
             // Nothing the user can do about a missing binary, and refusing to
             // save over it would lose their edit.
-            message = loc("The core is not available, so this was not checked.")
+            message = loc("Validation is unavailable right now.")
             isBad = false
             return node
         }

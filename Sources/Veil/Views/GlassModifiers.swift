@@ -1,5 +1,12 @@
 import SwiftUI
 
+// MARK: - Shared semantic colors
+
+enum VeilColors {
+    /// Unified status green across header, server list, and dock throughput.
+    static let connected = Color(red: 0.204, green: 0.780, blue: 0.482)
+}
+
 // MARK: - Liquid Glass styling (macOS 26+) with graceful fallback
 
 extension View {
@@ -40,62 +47,30 @@ extension View {
                 .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         }
     }
-
-    /// Accent-tinted Liquid Glass capsule for the primary dock button.
-    @ViewBuilder
-    func dockPrimaryCapsule() -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule(style: .continuous))
-        } else {
-            self
-                .background(Color.accentColor, in: Capsule(style: .continuous))
-                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-        }
-    }
 }
 
-/// Center dock pill: shows live network throughput (↓ / ↑) while connected,
-/// and total / alive server counts while disconnected. Isolated in its own
-/// view so the 1-second traffic tick never redraws the server list.
+/// Center dock pill: shows live network throughput (↓ / ↑) while connected.
+/// Isolated in its own view so the 1-second traffic tick never redraws the server list.
 struct DockStatusPill: View {
-    @Environment(ServerStore.self) private var store
     @Environment(ConnectionManager.self) private var connection
-    @Environment(PingTester.self) private var pinger
-    @Environment(Loc.self) private var loc
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let traffic: TrafficMonitor
 
-    private static let emerald = Color(red: 0.204, green: 0.780, blue: 0.482)
-
-    private var totalServers: Int { store.allServers.count }
-
-    private var aliveServers: Int {
-        store.allServers.reduce(into: 0) { count, server in
-            if let outer = pinger.latency(for: server.id), outer != nil {
-                count += 1
-            }
-        }
-    }
-
     var body: some View {
         Group {
             if connection.isConnected {
-                HStack(spacing: 8) {
+                HStack(spacing: 12) {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Self.emerald)
+                            .foregroundStyle(VeilColors.connected)
                         Text(Self.formatRate(traffic.rxPerSec))
                             .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.primary)
                             .contentTransition(reduceMotion ? .identity : .numericText())
                             .frame(minWidth: 58, alignment: .leading)
                     }
-
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.14))
-                        .frame(width: 1, height: 12)
 
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up")
@@ -106,34 +81,6 @@ struct DockStatusPill: View {
                             .foregroundStyle(.secondary)
                             .contentTransition(reduceMotion ? .identity : .numericText())
                             .frame(minWidth: 58, alignment: .leading)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .dockCapsule()
-                .transition(.opacity)
-            } else if totalServers > 0 {
-                HStack(spacing: 7) {
-                    Image(systemName: "server.rack")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text(String(format: loc("%d servers"), totalServers))
-                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-
-                    if pinger.hasResults {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.14))
-                            .frame(width: 1, height: 12)
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(aliveServers > 0 ? Self.emerald : Color.red)
-                                .frame(width: 6, height: 6)
-                            Text(verbatim: "\(aliveServers)")
-                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.primary)
-                        }
-                        .help(loc("Alive"))
                     }
                 }
                 .padding(.horizontal, 12)
@@ -177,7 +124,7 @@ struct DockIconButton: View {
                         .controlSize(.small)
                 } else {
                     Image(systemName: systemImage)
-                        .font(.system(size: 13.5, weight: isActive ? .semibold : .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(isActive ? Color.accentColor : Color.primary)
                 }
             }

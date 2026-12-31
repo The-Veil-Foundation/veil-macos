@@ -5,6 +5,11 @@ All notable changes to Veil are recorded here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+
+- Simplified and unified the macOS UI across the main window, routing panes, sources, settings, sheets, and desktop widgets: one primary action button per screen, neutral routine destructive buttons until confirmation, unified semantic status green (`VeilColors.connected`), inline camera QR scanner and app picker instead of nested modal sheets, full-width clickable disclosure headers, consistent `GlassSegmentedControl` and glass capsule buttons, localized desktop widgets, and persisted main window state (`showLog`, `sortByPing`, `mode`).
+- Aligned terminology and removed separator dots (`·`/`|`), duplicate error/version text, and inline help walls across all 12 localizations.
+
 ## [1.26.0] — 2026-12-30
 
 ### Removed

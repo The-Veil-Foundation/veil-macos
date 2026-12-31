@@ -6,7 +6,6 @@ struct CompactRuleRow: View {
 
     let servers: [ProxyConfig]
     let groups: [ServerGroup]
-    let targetUnreachable: Bool
     let isDropTargeted: Bool
     let onToggle: () -> Void
     let onEdit: () -> Void
@@ -14,21 +13,26 @@ struct CompactRuleRow: View {
 
     @State private var isHovered = false
 
+    private struct MatcherChip: Hashable {
+        let text: String
+        let monospaced: Bool
+    }
+
     private var titleText: String {
         let trimmed = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        if let first = matcherSummary.first { return first }
+        if let first = matcherSummary.first { return first.text }
         return loc("Rule name")
     }
 
-    private var matcherSummary: [String] {
-        var out: [String] = []
-        out.append(contentsOf: rule.processNames)
-        out.append(contentsOf: rule.domains)
-        out.append(contentsOf: rule.ips)
-        if !rule.port.isEmpty { out.append(":\(rule.port)") }
-        if !rule.network.isEmpty { out.append(rule.network.uppercased()) }
-        out.append(contentsOf: rule.protocols)
+    private var matcherSummary: [MatcherChip] {
+        var out: [MatcherChip] = []
+        out.append(contentsOf: rule.processNames.map { MatcherChip(text: $0, monospaced: false) })
+        out.append(contentsOf: rule.domains.map { MatcherChip(text: $0, monospaced: true) })
+        out.append(contentsOf: rule.ips.map { MatcherChip(text: $0, monospaced: true) })
+        if !rule.port.isEmpty { out.append(MatcherChip(text: ":\(rule.port)", monospaced: true)) }
+        if !rule.network.isEmpty { out.append(MatcherChip(text: rule.network.uppercased(), monospaced: true)) }
+        out.append(contentsOf: rule.protocols.map { MatcherChip(text: $0, monospaced: true) })
         return out
     }
 
@@ -55,8 +59,8 @@ struct CompactRuleRow: View {
             let hiddenCount = max(0, chips.count - visibleChips.count - (rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 1 : 0))
 
             ForEach(visibleChips, id: \.self) { chip in
-                Text(verbatim: chip)
-                    .font(.system(size: 10, design: .monospaced))
+                Text(verbatim: chip.text)
+                    .font(chip.monospaced ? .system(size: 10, design: .monospaced) : .system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -65,46 +69,28 @@ struct CompactRuleRow: View {
             }
             if hiddenCount > 0 {
                 Text(verbatim: "+\(hiddenCount)")
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.055), in: Capsule())
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
             }
 
             Spacer(minLength: 6)
 
-            if targetUnreachable {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .help(loc("This target is not built in the current setup, so the rule sends its traffic through the default proxy."))
-            }
-
             RuleTargetBadge(target: rule.target, servers: servers, groups: groups)
 
-            HStack(spacing: 2) {
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(loc("Edit"))
-
-                Button(role: .destructive, action: onDelete) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(loc("Remove"))
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 22)
+                    .contentShape(Rectangle())
             }
-            .opacity(isHovered ? 1 : 0.35)
+            .buttonStyle(.plain)
+            .opacity(isHovered ? 1 : 0.45)
+            .help(loc("Remove"))
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
@@ -134,11 +120,17 @@ struct RuleTargetBadge: View {
     let servers: [ProxyConfig]
     let groups: [ServerGroup]
 
+    private var isDefaultProxy: Bool {
+        if case .proxy = target { return true }
+        return false
+    }
+
     private var color: Color {
         switch target {
-        case .direct: return .green
+        case .direct: return VeilColors.connected
         case .block:  return .red
-        case .proxy, .server, .group: return .accentColor
+        case .proxy:  return .secondary
+        case .server, .group: return .accentColor
         }
     }
 
@@ -161,9 +153,8 @@ struct RuleTargetBadge: View {
                 .lineLimit(1)
         }
         .foregroundStyle(color)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, isDefaultProxy ? 4 : 8)
         .padding(.vertical, 3)
-        .background(color.opacity(0.14), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(0.28), lineWidth: 0.5))
+        .background(isDefaultProxy ? Color.clear : color.opacity(0.14), in: Capsule())
     }
 }

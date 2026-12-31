@@ -22,6 +22,9 @@ struct ServerGroupsEditor: View {
     var onChange: () -> Void
 
     @Environment(Loc.self) private var loc
+    @State private var expandedGroups: Set<UUID> = []
+
+    private static let collapsedMemberLimit = 6
 
     var body: some View {
         // The empty state lives outside the form on purpose: a grouped Form
@@ -70,9 +73,6 @@ struct ServerGroupsEditor: View {
                     Label(loc("Fastest of everything"), systemImage: "bolt.horizontal")
                 }
                 .buttonStyle(.borderless)
-            } footer: {
-                Text(loc("Groups also show up in the control API, so a dashboard — or an assistant — can switch the member without restarting the tunnel."))
-                    .font(.caption2)
             }
         }
         .formStyle(.grouped)
@@ -89,12 +89,13 @@ struct ServerGroupsEditor: View {
             Text(group.wrappedValue.name.isEmpty
                  ? loc("Group") : group.wrappedValue.name)
             Spacer()
-            Button(role: .destructive) {
+            Button {
                 let id = group.wrappedValue.id
                 groups.removeAll { $0.id == id }
                 onChange()
             } label: {
                 Image(systemName: "trash")
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
             .help(loc("Remove"))
@@ -115,7 +116,7 @@ struct ServerGroupsEditor: View {
         }
         .onChange(of: group.wrappedValue.kind) { _, _ in onChange() }
 
-        LabeledContent(loc("Members")) {
+        LabeledContent(loc("Selection")) {
             GlassSegmentedControl(
                 selection: membershipBinding(group),
                 options: [
@@ -199,7 +200,7 @@ struct ServerGroupsEditor: View {
             pickerMenu(title: query.protocols.isEmpty
                        ? loc("Any")
                        : query.protocols.map(\.rawValue).joined(separator: ", "),
-                       options: protocolsInUse.map { ($0.rawValue, $0.rawValue.uppercased()) },
+                       options: protocolsInUse.map { ($0.rawValue, $0.displayName) },
                        chosen: Set(query.protocols.map(\.rawValue))) { raw in
                 toggle(raw, in: bound.protocols.wrappedValue.map(\.rawValue)) { values in
                     bound.wrappedValue.protocols = values.compactMap(ProxyProtocol.init(rawValue:))
@@ -221,7 +222,7 @@ struct ServerGroupsEditor: View {
                 .font(.caption)
                 .foregroundStyle(matched.isEmpty ? .red : .secondary)
             if !matched.isEmpty {
-                Text(matched.prefix(6).map(\.name).joined(separator: " · ")
+                Text(matched.prefix(6).map(\.name).joined(separator: ", ")
                      + (matched.count > 6 ? " …" : ""))
                     .font(.caption2).foregroundStyle(.tertiary)
                     .lineLimit(2)
@@ -238,11 +239,10 @@ struct ServerGroupsEditor: View {
                             toggle: @escaping (String) -> Void) -> some View {
         Menu(title) {
             ForEach(options, id: \.0) { value, label in
-                Button {
-                    toggle(value)
-                } label: {
-                    Label(label, systemImage: chosen.contains(value) ? "checkmark" : "")
-                }
+                Toggle(label, isOn: Binding(
+                    get: { chosen.contains(value) },
+                    set: { _ in toggle(value) }
+                ))
             }
         }
         .menuStyle(.button)
@@ -306,12 +306,17 @@ struct ServerGroupsEditor: View {
     @ViewBuilder
     private func membersColumn(_ group: Binding<ServerGroup>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            let groupID = group.wrappedValue.id
             let chosen = members(of: group.wrappedValue)
+            let isExpanded = expandedGroups.contains(groupID)
+            let visible = isExpanded || chosen.count <= Self.collapsedMemberLimit
+                ? chosen
+                : Array(chosen.prefix(Self.collapsedMemberLimit))
             if chosen.isEmpty {
                 Text(servers.isEmpty ? loc("Add a server first.") : loc("No members yet."))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(chosen) { server in
+            ForEach(visible) { server in
                 HStack(spacing: 6) {
                     Text(server.name).lineLimit(1)
                     Spacer(minLength: 8)
@@ -329,6 +334,19 @@ struct ServerGroupsEditor: View {
                     .buttonStyle(.borderless)
                     .help(loc("Remove"))
                 }
+            }
+            if chosen.count > Self.collapsedMemberLimit {
+                Button(isExpanded
+                       ? loc("Show less")
+                       : String(format: loc("Show all (%d)"), chosen.count)) {
+                    if isExpanded {
+                        expandedGroups.remove(groupID)
+                    } else {
+                        expandedGroups.insert(groupID)
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.caption)
             }
 
             let available = servers.filter { !group.wrappedValue.memberIDs.contains($0.id) }

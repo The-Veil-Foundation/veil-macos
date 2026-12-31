@@ -3,6 +3,7 @@ import AppKit
 
 /// Picks applications for a rule, with search.
 ///
+/// Embedded inline inside `RuleEditorSheet` (never a nested modal sheet).
 /// A rule matches on the *executable* name, which is frequently not the name
 /// on the icon — Visual Studio Code runs as `Electron`, Safari's networking
 /// happens in `com.apple.WebKit.Networking`. Typing that from memory is how
@@ -11,6 +12,7 @@ import AppKit
 struct ProcessPickerSheet: View {
     /// Executable names already on the rule.
     @Binding var selection: [String]
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(Loc.self) private var loc
 
@@ -30,57 +32,112 @@ struct ProcessPickerSheet: View {
         }
     }
 
-    var body: some View {
-        NavigationStack {
-            list
-                .safeAreaInset(edge: .top, spacing: 0) { scopePicker }
-                .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-                .searchable(text: $query,
-                            placement: .toolbar,
-                            prompt: Text(loc("Search by name, executable or bundle id")))
-                .navigationTitle(loc("Choose applications"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        if catalog.isLoading { ProgressView().controlSize(.small) }
-                    }
-                }
+    private func close() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
         }
-        .frame(width: 540, height: 580)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().opacity(0.35)
+            list
+            Divider().opacity(0.35)
+            footer
+        }
+        .frame(height: 500)
         .task {
             chosen = Set(selection)
             await catalog.reload()
         }
     }
 
-    private var scopePicker: some View {
-        Picker("", selection: $scope) {
-            Text(loc("All")).tag(Scope.all)
-            Text(loc("Running")).tag(Scope.running)
-            Text(loc("Selected")).tag(Scope.picked)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button { close() } label: {
+                    Label(loc("Back"), systemImage: "chevron.left")
+                        .font(.callout)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                Spacer()
+                Text(loc("Choose applications"))
+                    .font(.headline)
+                Spacer()
+                // Reserve symmetric space so the title stays centered.
+                if catalog.isLoading {
+                    ProgressView().controlSize(.small).frame(width: 48, alignment: .trailing)
+                } else {
+                    Color.clear.frame(width: 48, height: 1)
+                }
+            }
+
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    TextField(loc("Search by name, executable or bundle id"), text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.callout)
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(loc("Clear"))
+                    }
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(Color.primary.opacity(0.055), in: Capsule())
+
+                GlassSegmentedControl(
+                    selection: $scope,
+                    options: [
+                        .init(value: Scope.all, title: loc("All")),
+                        .init(value: Scope.running, title: loc("Running")),
+                        .init(value: Scope.picked, title: loc("Selected"))
+                    ],
+                    compact: true
+                )
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
+    @ViewBuilder
     private var list: some View {
-        List {
-            if results.isEmpty {
-                ContentUnavailableView.search(text: query)
+        if catalog.isLoading && results.isEmpty {
+            VStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.regular)
             }
-            ForEach(results) { entry in
-                row(entry)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if results.isEmpty {
+            ContentUnavailableView.search(text: query)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                ForEach(results) { entry in
+                    row(entry)
+                }
             }
+            .listStyle(.inset)
+            .amoledScrollBackground()
+            .alternatingRowBackgrounds(.enabled)
         }
-        .listStyle(.inset)
-        .amoledScrollBackground()
-        .alternatingRowBackgrounds(.enabled)
     }
 
-    /// One native checkbox per application — the label carries the icon and the
-    /// executable, so the thing being written into the rule is always visible.
+    /// One native checkbox per application — full row clickable, with icon and
+    /// executable visible so the value written into the rule is always clear.
     private func row(_ entry: ProcessEntry) -> some View {
         Toggle(isOn: Binding(
             get: { chosen.contains(entry.executableName) },
@@ -96,7 +153,7 @@ struct ProcessPickerSheet: View {
                     HStack(spacing: 5) {
                         Text(entry.displayName).lineLimit(1)
                         if entry.isRunning {
-                            Circle().fill(.green).frame(width: 5, height: 5)
+                            Circle().fill(VeilColors.connected).frame(width: 5, height: 5)
                                 .help(loc("Running"))
                         }
                     }
@@ -107,7 +164,10 @@ struct ProcessPickerSheet: View {
                             .lineLimit(1)
                     }
                 }
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .toggleStyle(.checkbox)
         .padding(.vertical, 2)
@@ -122,7 +182,7 @@ struct ProcessPickerSheet: View {
     }
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 8) {
             Text(chosen.isEmpty
                  ? loc("Nothing selected")
                  : "\(loc("Selected")): \(chosen.count)")
@@ -132,16 +192,18 @@ struct ProcessPickerSheet: View {
                     .buttonStyle(.link).font(.caption)
             }
             Spacer()
-            Button(loc("Cancel")) { dismiss() }
+            Button(loc("Cancel")) { close() }
+                .buttonBorderShape(.capsule)
                 .glassButton()
-            Button(loc("Add")) {
+            Button(loc("Done")) {
                 selection = chosen.sorted()
-                dismiss()
+                close()
             }
-            .keyboardShortcut(.defaultAction)
+            .buttonBorderShape(.capsule)
             .glassProminentButton()
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(12)
-        .background(.bar)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }

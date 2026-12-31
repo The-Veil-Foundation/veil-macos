@@ -18,8 +18,9 @@ struct SettingsView: View {
     @Environment(Loc.self) private var loc
     @Environment(\.openWindow) private var openWindow
 
-    // Asking the helper whether it is there is an XPC round trip, so the view
-    // starts pessimistic and refreshes off the main thread.
+    // Asking the helper whether it is there is an XPC round trip, so keep the
+    // row in a neutral loading state until the first check completes.
+    @State private var helperLoaded = false
     @State private var helperInstalled = false
     /// Files are in place but the daemon refuses this build: the client is
     /// pinned by code hash, and that hash changes on every app update.
@@ -89,7 +90,7 @@ struct SettingsView: View {
         static let routingPanes: [Pane] = [.rules, .groups, .dns]
     }
 
-    @State private var pane: Pane = .general
+    @AppStorage("settings.selectedPane") private var pane: Pane = .general
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -232,7 +233,7 @@ struct SettingsView: View {
         }
 
         Section(loc("Server list")) {
-            LabeledContent(loc("Interface")) {
+            LabeledContent {
                 GlassSegmentedControl(
                     selection: Binding(
                         get: { store.settings.experienceMode },
@@ -243,9 +244,9 @@ struct SettingsView: View {
                     ),
                     options: ExperienceMode.allCases.map { .init(value: $0, title: loc($0.title)) }
                 )
+            } label: {
+                HintLabel(loc("Interface"), loc(store.settings.experienceMode.subtitle))
             }
-            Text(loc(store.settings.experienceMode.subtitle))
-                .font(.caption).foregroundStyle(.secondary)
 
             Toggle(isOn: $store.settings.autoTags) {
                 HintLabel(loc("Tag servers from their names"), loc("Reads the country, the protocol and words a provider uses — Premium, Trial, Game — out of each node's name and shows them as tags beside the ones you attach yourself. They also filter and group. Off by default, because they are guesses about someone else's naming."))
@@ -272,6 +273,7 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    .buttonBorderShape(.capsule)
                     .glassButton()
                     .controlSize(.small)
                 } label: {
@@ -296,8 +298,6 @@ struct SettingsView: View {
                 pinger.clear()
                 store.save()
             }
-            Text(loc(store.settings.pingMode.detail))
-                .font(.caption).foregroundStyle(.secondary)
             if store.settings.pingMode.usesProxy {
                 TextField(loc("Test URL"), text: $store.settings.pingURL,
                           prompt: Text(verbatim: PingMode.defaultURL))
@@ -377,14 +377,6 @@ struct SettingsView: View {
                     .controlSize(.small)
                 }
             }
-            Picker(selection: $store.settings.balancerStrategy) {
-                ForEach(BalancerStrategy.allCases) { strategy in
-                    Text(loc(strategy.label)).tag(strategy)
-                }
-            } label: {
-                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. Applies on the next connect."))
-            }
-            .onChange(of: store.settings.balancerStrategy) { _, _ in store.save() }
         }
 
         Section {
@@ -419,14 +411,14 @@ struct SettingsView: View {
                 case .downloading:
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Button(loc("Update")) {
+                        Button(loc("Show progress")) {
                             openWindow(id: WindowID.update)
                         }
                         .buttonBorderShape(.capsule)
                         .glassButton()
                     }
                 default:
-                    Button(loc("Check Now")) {
+                    Button(loc("Check now")) {
                         Task {
                             await UpdateAlert.runUserCheck(updater, loc: loc) {
                                 openWindow(id: WindowID.update)
@@ -464,11 +456,18 @@ struct SettingsView: View {
             .onChange(of: store.settings.mode) { _, m in
                 connection.mode = m; store.save()
             }
-            Text(loc(store.settings.mode.subtitle))
-                .font(.caption).foregroundStyle(.secondary)
+
+            Picker(selection: $store.settings.balancerStrategy) {
+                ForEach(BalancerStrategy.allCases) { strategy in
+                    Text(loc(strategy.label)).tag(strategy)
+                }
+            } label: {
+                HintLabel(loc("Balancer"), loc("How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. Applies on the next connect."))
+            }
+            .onChange(of: store.settings.balancerStrategy) { _, _ in store.save() }
         }
 
-        Section(loc("Node chain")) {
+        Section(loc("Route chain")) {
             Picker(selection: Binding(
                 get: { store.settings.chainEntryServerID },
                 set: { newID in
@@ -509,38 +508,48 @@ struct SettingsView: View {
         }
 
         Section {
-            HStack {
-                Image(systemName: helperInstalled ? "checkmark.shield.fill"
-                      : (helperStale ? "exclamationmark.shield.fill" : "shield.slash"))
-                    .foregroundStyle(helperInstalled ? .green
-                                     : (helperStale ? .orange : .secondary))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(helperInstalled ? loc("Helper installed")
-                         : (helperStale ? loc("Helper needs reinstalling")
-                            : loc("Helper not installed")))
-                    Text(helperInstalled
-                         ? loc("TUN switches servers without asking for a password.")
-                         : (helperStale
-                            ? loc("The installed helper was pinned to an older build of Veil and refuses this one, so TUN cannot start.")
-                            : loc("Install once to stop password prompts on every switch.")))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                if helperBusy {
+            if !helperLoaded {
+                HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                } else if helperInstalled {
-                    Button(loc("Remove")) {
-                        runHelperTask { TunManager.uninstallHelper() }
+                    Text(loc("Checking…"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+            } else {
+                HStack {
+                    Image(systemName: helperInstalled ? "checkmark.shield.fill"
+                          : (helperStale ? "exclamationmark.shield.fill" : "shield.slash"))
+                        .foregroundStyle(helperInstalled ? VeilColors.connected
+                                         : (helperStale ? .orange : .secondary))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(helperInstalled ? loc("Helper installed")
+                             : (helperStale ? loc("Helper needs reinstalling")
+                                : loc("Helper not installed")))
+                        Text(helperInstalled
+                             ? loc("TUN switches servers without asking for a password.")
+                             : (helperStale
+                                ? loc("The installed helper is from an older version of Veil and needs to be reinstalled for TUN mode.")
+                                : loc("Install once to stop password prompts on every switch.")))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonBorderShape(.capsule)
-                    .glassButton().tint(.red)
-                } else {
-                    Button(helperStale ? loc("Reinstall") : loc("Install")) {
-                        runHelperTask { try TunManager.installHelper() }
+                    Spacer()
+                    if helperBusy {
+                        ProgressView().controlSize(.small)
+                    } else if helperInstalled {
+                        Button(loc("Remove")) {
+                            runHelperTask { TunManager.uninstallHelper() }
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                    } else {
+                        Button(helperStale ? loc("Reinstall") : loc("Install")) {
+                            runHelperTask { try TunManager.installHelper() }
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassProminentButton()
                     }
-                    .buttonBorderShape(.capsule)
-                    .glassProminentButton()
                 }
             }
             // An install can fail for reasons the user can act on — a
@@ -561,7 +570,7 @@ struct SettingsView: View {
                 TextField("", value: $store.settings.socksPort, format: .number.grouping(.never))
                     .frame(width: 80).multilineTextAlignment(.trailing)
             } label: {
-                HintLabel(loc("SOCKS port"), loc("The port the core listens on. Change it only if another program on this Mac already holds it."))
+                HintLabel(loc("SOCKS port"), loc("Local SOCKS5 port. Change it only if another app already uses it."))
             }
             LabeledContent {
                 TextField("", value: $store.settings.httpPort, format: .number.grouping(.never))
@@ -590,7 +599,7 @@ struct SettingsView: View {
             Picker(selection: $store.settings.logLevel) {
                 ForEach(LogLevel.allCases) { l in Text(loc(l.title)).tag(l) }
             } label: {
-                HintLabel(loc("Log level"), loc("How much the core writes to the log. Debug is for chasing a problem and is very noisy; warning is enough day to day."))
+                HintLabel(loc("Log level"), loc("How detailed the log is. Debug helps troubleshoot issues; Warning is enough day to day."))
             }
             .onChange(of: store.settings.logLevel) { _, l in
                 connection.logLevel = l; store.save()
@@ -662,6 +671,10 @@ struct SettingsView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(hwid, forType: .string)
                         hwidCopied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            hwidCopied = false
+                        }
                     } label: {
                         Image(systemName: hwidCopied ? "checkmark" : "doc.on.doc")
                             .contentTransition(.symbolEffect(.replace))
@@ -740,48 +753,37 @@ struct SettingsView: View {
         ControlAPISection()
 
         Section {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("Export diagnostics"))
-                    Text(loc("Copies a report with subscription URLs, tokens and IDs removed."))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
+            LabeledContent {
                 CopyDiagnosticsButton()
+            } label: {
+                HintLabel(loc("Export diagnostics"),
+                          loc("Copies a report with subscription URLs, tokens and IDs removed."))
             }
         } header: {
             Text(loc("Privacy"))
         }
 
         Section {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("Data folder"))
-                    Text(loc("Contains settings, subscriptions and local caches."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(loc("Open")) {
+            LabeledContent {
+                Button(loc("Open folder")) {
                     NSWorkspace.shared.open(store.dataDirectoryURL)
                 }
                 .buttonBorderShape(.capsule)
                 .glassButton()
+            } label: {
+                HintLabel(loc("Data folder"),
+                          loc("Contains settings, subscriptions and local caches."))
             }
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(loc("Reset settings"))
-                    Text(loc("Restores default preferences without deleting subscriptions or servers."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(loc("Reset…")) {
+            LabeledContent {
+                Button(loc("Reset settings…")) {
                     confirmResetSettings = true
                 }
                 .buttonBorderShape(.capsule)
                 .glassButton()
-                .tint(.red)
+            } label: {
+                HintLabel(loc("Reset settings"),
+                          loc("Restores default preferences without deleting subscriptions or servers."))
             }
         } header: {
             Text(loc("Maintenance"))
@@ -861,5 +863,6 @@ struct SettingsView: View {
         }.value
         helperInstalled = status.ready
         helperStale = status.stale
+        helperLoaded = true
     }
 }

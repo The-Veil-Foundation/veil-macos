@@ -48,10 +48,14 @@ struct RoutingSheet: View {
         self.pane = pane
     }
 
+    private var showApplyBanner: Bool {
+        connection.isConnected && connection.hasUnappliedRouting(store.settings)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             content(pane)
-            if connection.isConnected && connection.hasUnappliedRouting(store.settings) {
+            if showApplyBanner {
                 applyBanner
             }
         }
@@ -224,11 +228,6 @@ struct RoutingSheet: View {
                         active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.055),
                         in: Capsule()
                     )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(active ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.10),
-                                          lineWidth: 0.5)
-                    )
                     .foregroundStyle(active ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.plain)
@@ -246,12 +245,10 @@ struct RoutingSheet: View {
                     .font(.subheadline.weight(.semibold))
                 if !store.settings.customRules.isEmpty {
                     Text(verbatim: "\(store.settings.customRules.count)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
+                InfoHint(loc("Rules — top to bottom, first match wins"))
                 Spacer()
                 Menu {
                     ForEach(RuleTemplate.all) { template in
@@ -262,21 +259,13 @@ struct RoutingSheet: View {
                         }
                     }
                 } label: {
-                    Label(loc("From template"), systemImage: "wand.and.stars")
+                    Label(loc("From template"), systemImage: "text.badge.plus")
                         .font(.caption)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
-                Button {
-                    let fresh = RoutingRule(name: "")
-                    editingRule = EditingRule(id: fresh.id, isNew: true, rule: fresh)
-                } label: {
-                    Label(loc("Add rule"), systemImage: "plus")
-                }
-                .buttonBorderShape(.capsule)
-                .glassProminentButton()
-                .controlSize(.small)
+                addRuleButton
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
@@ -310,7 +299,6 @@ struct RoutingSheet: View {
                             rule: $rule,
                             servers: store.allServers,
                             groups: store.allGroups,
-                            targetUnreachable: false,
                             isDropTargeted: dropTargetRuleID == rule.id,
                             onToggle: { store.save() },
                             onEdit: {
@@ -359,18 +347,27 @@ struct RoutingSheet: View {
                     }
                 }
                 .padding(6)
-
-                HStack {
-                    Text(loc("Rules — top to bottom, first match wins"))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
             }
         }
         .routingCard()
+    }
+
+    @ViewBuilder
+    private var addRuleButton: some View {
+        let button = Button {
+            let fresh = RoutingRule(name: "")
+            editingRule = EditingRule(id: fresh.id, isNew: true, rule: fresh)
+        } label: {
+            Label(loc("Add rule"), systemImage: "plus")
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+
+        if showApplyBanner {
+            button.glassButton()
+        } else {
+            button.glassProminentButton()
+        }
     }
 
     private func reorderRule(_ ids: [UUID], before targetID: UUID) -> Bool {
@@ -409,21 +406,20 @@ struct RoutingSheet: View {
                     .font(.subheadline.weight(.semibold))
                 if !selected.isEmpty {
                     Text(verbatim: "\(selected.count)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
                 Spacer()
                 if !selected.isEmpty {
                     Button {
                         Task { await communityLists.refresh(ids: selected) }
                     } label: {
-                        if communityLists.isBusy {
-                            ProgressView().controlSize(.mini)
-                        } else {
+                        ZStack {
                             Label(loc("Update now"), systemImage: "arrow.clockwise")
+                                .opacity(communityLists.isBusy ? 0 : 1)
+                            if communityLists.isBusy {
+                                ProgressView().controlSize(.mini)
+                            }
                         }
                     }
                     .buttonBorderShape(.capsule)
@@ -452,23 +448,25 @@ struct RoutingSheet: View {
                     Text(loc("Matches go to"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Picker("", selection: $store.settings.communityListTarget) {
-                        Text(loc("Proxy")).tag(RuleTarget.proxy)
-                        Text(loc("Direct")).tag(RuleTarget.direct)
-                        Text(loc("Block")).tag(RuleTarget.block)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .fixedSize()
+                    GlassSegmentedControl(
+                        selection: $store.settings.communityListTarget,
+                        options: [
+                            .init(value: RuleTarget.proxy, title: loc("Proxy")),
+                            .init(value: RuleTarget.direct, title: loc("Direct")),
+                            .init(value: RuleTarget.block, title: loc("Block"))
+                        ],
+                        compact: true
+                    )
                     .onChange(of: store.settings.communityListTarget) { _, _ in store.save() }
 
                     Spacer()
 
-                    Button(loc("Clear cache"), role: .destructive) {
+                    Button(loc("Clear cache")) {
                         confirmClearLists = true
                     }
                     .buttonStyle(.borderless)
                     .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
 
                 if let error = communityLists.lastError {
@@ -530,7 +528,7 @@ struct RoutingSheet: View {
             } else if let cached, !cached.isEmpty {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.caption2)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(VeilColors.connected)
             } else {
                 Image(systemName: "arrow.down.circle")
                     .font(.caption2)
@@ -556,103 +554,111 @@ struct RoutingSheet: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(Color.primary.opacity(0.055), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
     }
 
     // MARK: - 4. Collapsed Xray Geo Database card
 
     private var databaseDisclosureCard: some View {
         @Bindable var store = store
-        return DisclosureGroup(isExpanded: $showDatabase) {
-            VStack(alignment: .leading, spacing: 10) {
-                Divider().opacity(0.35).padding(.top, 4)
-
-                HStack {
-                    Text(loc("Rule database"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Picker("", selection: $store.settings.geoSource) {
-                        ForEach(GeoAssetSource.allCases) { s in Text(s.title).tag(s) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                    .onChange(of: store.settings.geoSource) { _, _ in store.save() }
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    showDatabase.toggle()
                 }
-
-                if store.settings.geoSource == .custom {
-                    TextField("geoip.dat URL", text: $store.settings.customGeoipURL)
-                        .textFieldStyle(.plain)
-                        .font(.system(.caption, design: .monospaced))
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(Color.primary.opacity(0.045),
-                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                                .allowsHitTesting(false)
-                        )
-                        .onChange(of: store.settings.customGeoipURL) { _, _ in store.save() }
-                    TextField("geosite.dat URL", text: $store.settings.customGeositeURL)
-                        .textFieldStyle(.plain)
-                        .font(.system(.caption, design: .monospaced))
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(Color.primary.opacity(0.045),
-                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                                .allowsHitTesting(false)
-                        )
-                        .onChange(of: store.settings.customGeositeURL) { _, _ in store.save() }
-                }
-
+            } label: {
                 HStack(spacing: 8) {
-                    if geo.isDownloading {
-                        ProgressView().controlSize(.small)
-                        Text(loc("Downloading…")).font(.caption).foregroundStyle(.secondary)
-                    } else if geo.hasAssets, let updated = geo.lastUpdated {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        Text("\(loc("Updated")) \(updated.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text(loc("Not downloaded")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(geo.hasAssets ? loc("Update") : loc("Download")) {
-                        Task { await downloadGeo() }
-                    }
-                    .buttonBorderShape(.capsule)
-                    .glassButton()
-                    .controlSize(.small)
-                    .disabled(geo.isDownloading)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(showDatabase ? 90 : 0))
+                        .frame(width: 12)
+                    Image(systemName: "externaldrive")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Text(loc("Rule database (geosite / geoip)"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-
-                if let err = geo.lastError {
-                    Text(err).font(.caption2).foregroundStyle(.red)
-                }
-
-                Text(loc("geosite:/geoip: rules need these files."))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "externaldrive")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Text(loc("Rule database (geosite / geoip)"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+
+            if showDatabase {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider().opacity(0.35)
+
+                    HStack {
+                        Text(loc("Rule database"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Picker("", selection: $store.settings.geoSource) {
+                            ForEach(GeoAssetSource.allCases) { s in Text(s.title).tag(s) }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                        .onChange(of: store.settings.geoSource) { _, _ in store.save() }
+                    }
+
+                    if store.settings.geoSource == .custom {
+                        TextField("geoip.dat URL", text: $store.settings.customGeoipURL)
+                            .textFieldStyle(.plain)
+                            .font(.system(.caption, design: .monospaced))
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(Color.primary.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .onChange(of: store.settings.customGeoipURL) { _, _ in store.save() }
+                        TextField("geosite.dat URL", text: $store.settings.customGeositeURL)
+                            .textFieldStyle(.plain)
+                            .font(.system(.caption, design: .monospaced))
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(Color.primary.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .onChange(of: store.settings.customGeositeURL) { _, _ in store.save() }
+                    }
+
+                    HStack(spacing: 8) {
+                        if geo.isDownloading {
+                            ProgressView().controlSize(.small)
+                            Text(loc("Downloading…")).font(.caption).foregroundStyle(.secondary)
+                        } else if geo.hasAssets, let updated = geo.lastUpdated {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(VeilColors.connected)
+                            Text("\(loc("Updated")) \(updated.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text(loc("Not downloaded")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(geo.hasAssets ? loc("Update") : loc("Download")) {
+                            Task { await downloadGeo() }
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                        .controlSize(.small)
+                        .disabled(geo.isDownloading)
+                    }
+
+                    if let err = geo.lastError {
+                        Text(err).font(.caption2).foregroundStyle(.red)
+                    }
+
+                    Text(loc("geosite:/geoip: rules need these files."))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
         .routingCard()
     }
 
@@ -665,17 +671,25 @@ struct RoutingSheet: View {
 
 // MARK: - Card chrome
 
-private extension View {
-    func routingCard() -> some View {
-        self
+private struct RoutingCardModifier: ViewModifier {
+    @Environment(\.isAMOLED) private var isAMOLED
+
+    func body(content: Content) -> some View {
+        content
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.primary.opacity(0.035))
+                    .fill(isAMOLED ? Color.white.opacity(0.05) : Color.primary.opacity(0.035))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .strokeBorder(isAMOLED ? Color.white.opacity(0.11) : Color.primary.opacity(0.08), lineWidth: 0.5)
                     .allowsHitTesting(false)
             )
+    }
+}
+
+private extension View {
+    func routingCard() -> some View {
+        modifier(RoutingCardModifier())
     }
 }

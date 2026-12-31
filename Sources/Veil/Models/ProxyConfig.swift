@@ -14,6 +14,21 @@ enum ProxyProtocol: String, Codable, CaseIterable {
     case anytls
     case socks
     case http
+
+    var displayName: String {
+        switch self {
+        case .vless:       return "VLESS"
+        case .vmess:       return "VMess"
+        case .trojan:      return "Trojan"
+        case .shadowsocks: return "SS"
+        case .hysteria2:   return "Hysteria2"
+        case .tuic:        return "TUIC"
+        case .wireguard:   return "WireGuard"
+        case .anytls:      return "AnyTLS"
+        case .socks:       return "SOCKS"
+        case .http:        return "HTTP"
+        }
+    }
 }
 
 /// Which bundled core engine drives a given protocol.

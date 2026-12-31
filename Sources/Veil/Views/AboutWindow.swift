@@ -31,17 +31,27 @@ struct AboutWindow: View {
                 .foregroundStyle(.primary)
 
             Button(action: copyVersion) {
-                Text(verbatim: "\(loc("Version")) \(versionString)")
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.primary.opacity(0.85))
+                ZStack {
+                    Text(verbatim: "\(loc("Version")) \(versionString)")
+                        .opacity(copiedVersion ? 0 : 1)
+                    Label(loc("Copied"), systemImage: "checkmark")
+                        .foregroundStyle(VeilColors.connected)
+                        .opacity(copiedVersion ? 1 : 0)
+                }
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.primary.opacity(0.85))
             }
             .buttonStyle(.plain)
             .help(copiedVersion ? loc("Copied") : loc("Copy"))
 
-            Text(verbatim: "GNU GPL-3.0-or-later · veil-core (GPL-3.0-or-later)")
-                .font(.footnote)
-                .foregroundStyle(.primary.opacity(0.85))
-                .multilineTextAlignment(.center)
+            VStack(spacing: 2) {
+                Text(verbatim: "GNU GPL-3.0-or-later")
+                Text(verbatim: "veil-core (GPL-3.0-or-later)")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+            .foregroundStyle(.primary.opacity(0.85))
+            .multilineTextAlignment(.center)
 
             Text(verbatim: "Copyright © 2026 The Veil Foundation")
                 .font(.caption2)
@@ -53,19 +63,17 @@ struct AboutWindow: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 16) {
                 Link(loc("License"),
                      destination: URL(string: "https://github.com/The-Veil-Foundation/veil-macos/blob/main/LICENSE")!)
-                Text(verbatim: "·").foregroundStyle(.tertiary)
                 Link(loc("Third-party notices"),
                      destination: URL(string: "https://github.com/The-Veil-Foundation/veil-macos/blob/main/THIRD_PARTY_LICENSES.txt")!)
             }
             .font(.caption)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 16) {
                 Link(loc("Source on GitHub"),
                      destination: URL(string: "https://github.com/The-Veil-Foundation/veil-macos")!)
-                Text(verbatim: "·").foregroundStyle(.tertiary)
                 Link(destination: URL(string: "https://github.com/The-Veil-Foundation/veil-core")!) {
                     Text(verbatim: "veil-core")
                 }

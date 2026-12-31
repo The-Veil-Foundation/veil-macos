@@ -88,11 +88,12 @@ struct DNSEditor: View {
                  ? loc("Resolver") : server.wrappedValue.tag)
             Spacer()
             if !isBuiltin {
-                Button(role: .destructive) {
+                Button {
                     dns.servers.removeAll { $0.id == id }
                     onChange()
                 } label: {
                     Image(systemName: "trash")
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
                 .help(loc("Remove"))
