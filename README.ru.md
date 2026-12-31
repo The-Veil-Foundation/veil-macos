@@ -245,7 +245,7 @@ docs/                       agents.md (MCP-инструменты для асс�
 
 ## Лицензия
 
-Copyright (C) 2026 Daniil Shashimov.
+Copyright (C) 2026 The Veil Foundation.
 
 Veil для macOS — свободное ПО под лицензией **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**, см.
 [LICENSE](LICENSE). Прокси обновлений Cloudflare Worker в [`worker/`](worker/) распространяется под
