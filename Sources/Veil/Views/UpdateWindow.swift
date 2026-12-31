@@ -164,12 +164,6 @@ struct UpdateWindow: View {
         compact {
             VStack(spacing: 12) {
                 appIcon(size: 60)
-                Text(verbatim: "v\(AppVersion.current)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
                 VStack(spacing: 4) {
                     Text(loc("You're up to date!"))
                         .font(.headline)
@@ -181,7 +175,7 @@ struct UpdateWindow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 8) {
-                    Button(loc("OK")) { close() }
+                    Button(loc("Close")) { close() }
                         .buttonBorderShape(.capsule)
                         .glassProminentButton()
                         .controlSize(.large)
@@ -210,18 +204,10 @@ struct UpdateWindow: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 14) {
                 appIcon(size: 56)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 8) {
-                        Text(loc("A new version of Veil is available!"))
-                            .font(.headline)
-                        Text(verbatim: "\(AppVersion.current) → \(release.version)")
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
-                    }
-                    Text(verbatim: versionLine(release))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(format: loc("Veil %@ is available"), release.version))
+                        .font(.headline)
+                    Text(String(format: loc("You currently have %@."), AppVersion.current))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -272,15 +258,10 @@ struct UpdateWindow: View {
         }
     }
 
-    private func versionLine(_ release: UpdateChecker.Release) -> String {
-        let template = loc("Veil %@ is now available — you have %@. Would you like to download it now?")
-        return String(format: template, release.version, AppVersion.current)
-    }
-
     private func notes(_ release: UpdateChecker.Release) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: "\(loc("What's New in Veil")) \(release.version)")
+                Text(loc("What's New"))
                     .font(.title3).bold()
                 ReleaseNotesMarkdownView(
                     source: release.notes,
@@ -315,11 +296,8 @@ struct UpdateWindow: View {
                         Spacer()
                         if let fraction = progress.fraction {
                             Text(verbatim: "\(Int((fraction * 100).rounded()))%")
-                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.primary.opacity(0.07)))
                         }
                     }
                     if let fraction = progress.fraction {
@@ -348,7 +326,7 @@ struct UpdateWindow: View {
                             // for. The row is kept even while the rate is
                             // still unknown, so the dialog does not resize a
                             // second after it opens.
-                            Text(rateLine(progress))
+                            rateView(progress)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -374,16 +352,23 @@ struct UpdateWindow: View {
 
     /// Speed, and how much longer at that speed. Empty — but present — until
     /// there have been enough readings to mean anything.
-    private func rateLine(_ progress: UpdateChecker.DownloadProgress) -> String {
-        guard let rate = progress.bytesPerSecond, rate > 0 else { return " " }
-        let speed = Int64(rate).formatted(.byteCount(style: .file)) + "/s"
-        guard let seconds = progress.secondsRemaining, seconds.isFinite else {
-            return speed
+    @ViewBuilder
+    private func rateView(_ progress: UpdateChecker.DownloadProgress) -> some View {
+        if let rate = progress.bytesPerSecond, rate > 0 {
+            let speed = Int64(rate).formatted(.byteCount(style: .file)) + "/s"
+            HStack(spacing: 10) {
+                Text(verbatim: speed)
+                if let seconds = progress.secondsRemaining, seconds.isFinite {
+                    let left = Duration.seconds(max(1, Int(seconds.rounded())))
+                        .formatted(.units(allowed: [.hours, .minutes, .seconds],
+                                          width: .narrow, maximumUnitCount: 2))
+                    Text(String(format: loc("%@ left"), left))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        } else {
+            Text(verbatim: " ")
         }
-        let left = Duration.seconds(max(1, Int(seconds.rounded())))
-            .formatted(.units(allowed: [.hours, .minutes, .seconds],
-                              width: .narrow, maximumUnitCount: 2))
-        return speed + " · " + String(format: loc("%@ left"), left)
     }
 
     // MARK: - Pieces

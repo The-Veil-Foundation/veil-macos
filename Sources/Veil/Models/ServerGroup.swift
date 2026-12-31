@@ -19,7 +19,7 @@ struct ServerGroup: Codable, Equatable, Identifiable {
         var title: String {
             switch self {
             case .selector: return "Manual"
-            case .urltest:  return "Fastest (URL test)"
+            case .urltest:  return "Fastest"
             }
         }
         var subtitle: String {

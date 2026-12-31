@@ -48,13 +48,11 @@ struct SubscriptionHeader: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
                     Text(verbatim: "\(count)")
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1.5)
-                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                     if subscription.isCollapsed, let best = bestLatency {
                         Text(verbatim: "\(best) ms")
-                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .help(loc("Fastest server in this group"))
                     }
@@ -75,8 +73,7 @@ struct SubscriptionHeader: View {
                                 isRefreshing = false
                             }
                         }
-                        .opacity(isHovered || isRefreshing ? 1 : 0)
-                        .allowsHitTesting(isHovered || isRefreshing)
+                        .opacity(isHovered || isRefreshing ? 1 : 0.55)
                     }
                     HeaderIconButton(
                         systemImage: "speedometer",
@@ -84,8 +81,7 @@ struct SubscriptionHeader: View {
                     ) {
                         pinger.test(subscription.servers, tunActive: tunActive)
                     }
-                    .opacity(isHovered ? 1 : 0)
-                    .allowsHitTesting(isHovered)
+                    .opacity(isHovered ? 1 : 0.55)
 
                     menu
                 }
@@ -148,11 +144,8 @@ struct SubscriptionHeader: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(verbatim: "\(count)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
@@ -184,7 +177,7 @@ struct SubscriptionHeader: View {
             Button {
                 pinger.test(subscription.servers, tunActive: tunActive)
             } label: {
-                Label(loc("Test ping (group)"), systemImage: "bolt.horizontal")
+                Label(loc("Test ping (group)"), systemImage: "speedometer")
             }
             Button {
                 if pinger.isDetectingCountries {
@@ -295,24 +288,27 @@ struct SubscriptionHeader: View {
     private var trafficLine: some View {
         if let used = subscription.usedBytes {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: 10) {
                     // An uncapped plan gets the amount used and nothing else:
                     // there is no denominator, so there is no ratio to draw.
                     if subscription.isUnlimitedTraffic || subscription.totalBytes == nil {
-                        Text(verbatim: ByteFormat.string(used))
-                        Text(loc("Unlimited"))
-                            .foregroundStyle(.tertiary)
+                        HStack(spacing: 5) {
+                            Text(verbatim: ByteFormat.string(used))
+                            Text(loc("Unlimited"))
+                                .foregroundStyle(.tertiary)
+                        }
                     } else if let total = subscription.totalBytes {
                         Text(verbatim: "\(ByteFormat.string(used)) / \(ByteFormat.string(total))")
                     }
                     if let exp = subscription.expiresAt {
-                        Text(verbatim: "· \(loc("until")) \(exp.formatted(date: .abbreviated, time: .omitted))")
+                        Text(verbatim: "\(loc("until")) \(exp.formatted(date: .abbreviated, time: .omitted))")
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 .font(.caption2).foregroundStyle(.secondary)
-                if let frac = subscription.usageFraction {
+                if let frac = subscription.usageFraction, frac >= 0.8 {
                     let clamped = min(max(frac, 0), 1)
-                    let tint: Color = clamped > 0.92 ? .red : (clamped > 0.8 ? .orange : .accentColor)
+                    let tint: Color = clamped > 0.92 ? .red : .orange
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()

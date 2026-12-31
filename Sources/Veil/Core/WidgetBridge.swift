@@ -13,6 +13,7 @@ final class WidgetBridge {
     private weak var store: ServerStore?
     private weak var connection: ConnectionManager?
     private weak var pinger: PingTester?
+    private weak var loc: Loc?
 
     private var lastPublished: WidgetSnapshot?
     private var debounceTask: Task<Void, Never>?
@@ -37,11 +38,12 @@ final class WidgetBridge {
         }
     }
 
-    func start(store: ServerStore, connection: ConnectionManager, pinger: PingTester) {
+    func start(store: ServerStore, connection: ConnectionManager, pinger: PingTester, loc: Loc) {
         guard !isObserving else { return }
         self.store = store
         self.connection = connection
         self.pinger = pinger
+        self.loc = loc
         self.isObserving = true
 
         registerDarwinObserver()
@@ -80,8 +82,10 @@ final class WidgetBridge {
             _ = store.selectedServerID
             _ = store.subscriptions
             _ = store.settings.mode
+            _ = store.settings.language
             _ = store.settings.nodeAnnotations
             _ = pinger.results
+            _ = loc?.language
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.isObserving else { return }
@@ -114,7 +118,8 @@ final class WidgetBridge {
            prev.activePingMs == snapshot.activePingMs,
            prev.connectedSince == snapshot.connectedSince,
            prev.totalServers == snapshot.totalServers,
-           prev.servers == snapshot.servers {
+           prev.servers == snapshot.servers,
+           prev.strings == snapshot.strings {
             return
         }
         lastPublished = snapshot
@@ -133,6 +138,7 @@ final class WidgetBridge {
     private func buildSnapshot(store: ServerStore,
                                connection: ConnectionManager,
                                pinger: PingTester) -> WidgetSnapshot {
+        let t: (String) -> String = { key in self.loc?(key) ?? key }
         let activeID = connection.activeServerID ?? store.selectedServerID
         let all = routableServers(in: store)
 
@@ -140,7 +146,7 @@ final class WidgetBridge {
         let activeResolvedID = activeServer?.id
         let activePing: Int? = activeResolvedID.flatMap { pinger.latency(for: $0) ?? nil }
         let (activeFlag, activeDisplayName) = activeServer.map { splitFlagAndName($0, store: store) }
-            ?? ("", "No server selected")
+            ?? ("", t("Select a server"))
 
         // Build quick-switch list (up to 6): active server first, then fastest pinged, then remaining.
         let sorted = all.sorted { a, b in
@@ -159,14 +165,25 @@ final class WidgetBridge {
                 id: server.id.uuidString,
                 name: cleanName,
                 flag: flag,
-                protocolLabel: server.proto.rawValue.uppercased(),
+                protocolLabel: server.proto.displayName,
                 pingMs: ping,
                 isSelected: server.id == activeResolvedID
             )
         }
 
         let modeLabel = (connection.isConnected ? connection.mode : store.settings.mode) == .tun
-            ? "TUN" : "Proxy"
+            ? t("TUN") : t("Proxy")
+
+        let strings = WidgetStrings(
+            connected: t("Connected"),
+            connecting: t("Connecting…"),
+            disconnected: t("Disconnected"),
+            connect: t("Connect"),
+            disconnect: t("Disconnect"),
+            tapToConnect: t("Tap to connect"),
+            ready: t("Ready"),
+            addServer: t("Add a server in Veil")
+        )
 
         return WidgetSnapshot(
             isConnected: connection.isConnected,
@@ -179,7 +196,8 @@ final class WidgetBridge {
             connectedSince: connection.isConnected ? connection.connectedSince : nil,
             totalServers: all.count,
             servers: quickItems,
-            updatedAt: Date()
+            updatedAt: Date(),
+            strings: strings
         )
     }
 

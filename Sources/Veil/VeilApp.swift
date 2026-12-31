@@ -127,7 +127,7 @@ struct VeilApp: App {
         menuBar.configure(store: store, connection: connection, loc: loc) { [openWindow] in
             openWindow(id: WindowID.main)
         }
-        widgetBridge.start(store: store, connection: connection, pinger: pinger)
+        widgetBridge.start(store: store, connection: connection, pinger: pinger, loc: loc)
         appDelegate.bindWidgetBridge(widgetBridge)
         appDelegate.bindSubscriptionHandler { [deepLink, openWindow] subscription in
             deepLink.enqueue(subscription)
@@ -156,7 +156,7 @@ struct VeilApp: App {
                     return errors
                 }
                 if !restoreErrors.isEmpty {
-                    let summary = restoreErrors.map(\.message).joined(separator: " | ")
+                    let summary = restoreErrors.map(\.message).joined(separator: "; ")
                     connection.setProxyRestoreError(summary)
                     connection.logEvent(.warn, component: .proxy,
                                         "could not restore saved system proxy settings after previous session",
@@ -650,9 +650,9 @@ private struct VeilCommands: Commands {
             Button(loc("Disconnect")) { main?.disconnect?() }
                 .disabled(main?.disconnect == nil)
             Divider()
-            Button(loc("Route & Relay Chain…")) { main?.route?() }
+            Button(loc("Route chain…")) { main?.route?() }
                 .disabled(main?.route == nil)
-            Button(loc("Log")) { main?.log?() }
+            Button(loc("Logs")) { main?.log?() }
                 .disabled(main?.log == nil)
         }
         CommandGroup(after: .toolbar) {

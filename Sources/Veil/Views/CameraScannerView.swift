@@ -3,15 +3,19 @@ import AVFoundation
 import AppKit
 
 /// A live camera QR-code scanner. Calls `onScan` with the decoded payload.
-/// Shows a live preview, handles no-camera / no-permission gracefully, and
-/// flashes a green overlay on successful decode.
+/// Shows a live preview and handles no-camera / no-permission gracefully.
 struct CameraScannerView: NSViewRepresentable {
+    @Environment(Loc.self) private var loc
     var onScan: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
 
     func makeNSView(context: Context) -> ScannerNSView {
-        let view = ScannerNSView()
+        let view = ScannerNSView(messages: .init(
+            starting: loc("Starting camera…"),
+            noCamera: loc("No camera found"),
+            denied: loc("Camera permission denied. Enable it in System Settings → Privacy → Camera.")
+        ))
         view.coordinator = context.coordinator
         view.start()
         return view
@@ -55,26 +59,32 @@ struct CameraScannerView: NSViewRepresentable {
 
 /// Hosts the AVCaptureVideoPreviewLayer and owns the capture session.
 final class ScannerNSView: NSView {
+    struct Messages {
+        let starting: String
+        let noCamera: String
+        let denied: String
+    }
+
     weak var coordinator: CameraScannerView.Coordinator?
+    private let messages: Messages
     private let capture = ScannerCapture()
     private var startTask: Task<Void, Never>?
     private var preview: AVCaptureVideoPreviewLayer?
     private var statusLayer: CATextLayer?
-    private var flashLayer: CALayer?
 
-    enum Status: String {
-        case starting = "Starting camera…"
-        case noCamera = "No camera found"
-        case denied = "Camera permission denied\nEnable it in System Settings → Privacy → Camera"
-        case running = ""
+    enum Status {
+        case starting
+        case noCamera
+        case denied
+        case running
     }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    init(messages: Messages) {
+        self.messages = messages
+        super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         setupStatusLayer()
-        setupFlashLayer()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
@@ -83,27 +93,24 @@ final class ScannerNSView: NSView {
 
     private func setupStatusLayer() {
         let tl = CATextLayer()
-        tl.string = Status.starting.rawValue
+        tl.string = messages.starting
         tl.fontSize = 13
         tl.foregroundColor = NSColor.white.cgColor
         tl.alignmentMode = .center
+        tl.isWrapped = true
         tl.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-        tl.frame = CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
+        tl.frame = CGRect(x: 16, y: bounds.midY - 22, width: max(0, bounds.width - 32), height: 44)
         layer?.addSublayer(tl)
         statusLayer = tl
     }
 
-    private func setupFlashLayer() {
-        let fl = CALayer()
-        fl.backgroundColor = NSColor(calibratedWhite: 1, alpha: 0.85).cgColor
-        fl.opacity = 0
-        fl.frame = bounds
-        layer?.addSublayer(fl)
-        flashLayer = fl
-    }
-
     private func setStatus(_ status: Status) {
-        statusLayer?.string = status.rawValue
+        switch status {
+        case .starting: statusLayer?.string = messages.starting
+        case .noCamera: statusLayer?.string = messages.noCamera
+        case .denied:   statusLayer?.string = messages.denied
+        case .running:  statusLayer?.string = ""
+        }
         statusLayer?.isHidden = status == .running
     }
 
@@ -134,32 +141,19 @@ final class ScannerNSView: NSView {
         preview = nil
     }
 
-    /// Called by the coordinator when a QR is decoded — flashes white.
-    func flash() {
-        let anim = CABasicAnimation(keyPath: "opacity")
-        anim.fromValue = 0
-        anim.toValue = 0.85
-        anim.duration = 0.1
-        anim.autoreverses = true
-        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        flashLayer?.add(anim, forKey: "flash")
-    }
-
     // MARK: - Layout
 
     override func layout() {
         super.layout()
         preview?.frame = bounds
-        statusLayer?.frame = CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
-        flashLayer?.frame = bounds
+        statusLayer?.frame = CGRect(x: 16, y: bounds.midY - 22, width: max(0, bounds.width - 32), height: 44)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // SwiftUI may assign the real bounds after configure() ran; update now.
         preview?.frame = bounds
-        statusLayer?.frame = CGRect(x: 0, y: bounds.midY - 10, width: bounds.width, height: 20)
-        flashLayer?.frame = bounds
+        statusLayer?.frame = CGRect(x: 16, y: bounds.midY - 22, width: max(0, bounds.width - 32), height: 44)
     }
 }
 

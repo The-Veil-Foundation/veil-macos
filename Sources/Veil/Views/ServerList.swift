@@ -141,27 +141,37 @@ struct ListSectionView: View {
     private var facetHeader: some View {
         HStack(spacing: 8) {
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-            Text(loc(section.title)).font(.headline).lineLimit(1)
-            Text(verbatim: "\(section.servers.count + section.groups.count)")
-                .font(.caption2).foregroundStyle(.secondary)
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Capsule().fill(Color.secondary.opacity(0.15)))
-            if let best = bestLatency {
-                Text(verbatim: "\(best) ms")
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                    .help(loc("Fastest server in this group"))
+                .frame(width: 14)
+            HStack(spacing: 6) {
+                Text(loc(section.title))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1)
+                Text(verbatim: "\(section.servers.count + section.groups.count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                if let best = bestLatency {
+                    Text(verbatim: "\(best) ms")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .help(loc("Fastest server in this group"))
+                }
             }
-            Spacer()
+            Spacer(minLength: 4)
             Button {
                 pinger.test(section.servers, tunActive: tunActive)
             } label: {
-                Image(systemName: "bolt.horizontal")
+                Image(systemName: "speedometer")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 24)
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-            .buttonStyle(.accessoryBar)
+            .buttonStyle(.plain)
             .help(loc("Test ping (group)"))
+            .accessibilityLabel(loc("Test ping (group)"))
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .contentShape(Rectangle())
@@ -279,12 +289,9 @@ struct ListSectionView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 if server.hasProbeTarget {
-                    Text(server.proto.rawValue.uppercased())
-                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    Text(verbatim: server.proto.displayName)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.07), in: Capsule())
                 }
             }
             .padding(.horizontal, 10)
@@ -340,7 +347,7 @@ struct ListSectionView: View {
                 connection.reconnectForRoutingChange()
             }
         }
-        Button(loc("Route & Relay Chain…"), systemImage: "arrow.triangle.swap") {
+        Button(loc("Route chain…"), systemImage: "arrow.triangle.swap") {
             showRouteSheet = true
         }
         Divider()
@@ -444,13 +451,14 @@ struct NodeAnnotationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(loc("Rename and tag…")).font(.headline)
+            Text(loc("Rename and tag")).font(.headline)
 
             VStack(alignment: .leading, spacing: 4) {
+                HintLabel(loc("Display name"),
+                          loc("Shown instead of the name the source gives this server."))
+                    .font(.subheadline)
                 TextField(server.name, text: $name)
                     .textFieldStyle(.roundedBorder)
-                Text(loc("Shown instead of the name the source gives this server."))
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -482,7 +490,9 @@ struct NodeAnnotationSheet: View {
                     ? AutoTags.tags(for: server, name: name.isEmpty ? nil : name)
                     : []
                 if !derived.isEmpty {
-                    Text(loc("Read from the name")).font(.caption).foregroundStyle(.secondary)
+                    HintLabel(loc("Read from the name"),
+                              loc("These come from the server's own name and its settings. They filter and group like any tag, and change when the name does."))
+                        .font(.caption).foregroundStyle(.secondary)
                     FlowLayout(spacing: 6) {
                         ForEach(derived, id: \.self) { tag in
                             Text(tag).font(.caption).foregroundStyle(.secondary)
@@ -490,9 +500,6 @@ struct NodeAnnotationSheet: View {
                                 .background(Capsule().fill(Color.secondary.opacity(0.12)))
                         }
                     }
-                    Text(loc("These come from the server's own name and its settings. They filter and group like any tag, and change when the name does."))
-                        .font(.caption2).foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if !store.allTags.isEmpty {
                     Text(loc("In use elsewhere")).font(.caption).foregroundStyle(.secondary)
@@ -509,18 +516,25 @@ struct NodeAnnotationSheet: View {
                 }
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Button(loc("Reset")) {
                     name = ""
                     tags = []
                 }
+                .buttonBorderShape(.capsule)
+                .glassButton()
                 Spacer()
                 Button(loc("Cancel")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
+                    .keyboardShortcut(.cancelAction)
                 Button(loc("Save")) {
                     store.rename(serverID: server.id, to: name)
                     store.setTags(tags, serverID: server.id)
                     dismiss()
                 }
+                .buttonBorderShape(.capsule)
+                .glassProminentButton()
                 .keyboardShortcut(.defaultAction)
             }
         }

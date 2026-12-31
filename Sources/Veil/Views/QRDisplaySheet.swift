@@ -6,6 +6,7 @@ struct QRDisplaySheet: View {
     @Environment(Loc.self) private var loc
     @Environment(\.dismiss) private var dismiss
     let server: ProxyConfig
+    @State private var copied = false
 
     private var link: String { LinkBuilder.link(for: server) }
 
@@ -33,14 +34,34 @@ struct QRDisplaySheet: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: 280)
 
-            HStack {
-                Button(loc("Copy link")) {
+            HStack(spacing: 8) {
+                Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(link, forType: .string)
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    ZStack {
+                        Text(loc("Copy link")).opacity(copied ? 0 : 1)
+                        Label(loc("Copied"), systemImage: "checkmark")
+                            .foregroundStyle(VeilColors.connected)
+                            .opacity(copied ? 1 : 0)
+                    }
                 }
+                .buttonBorderShape(.capsule)
+                .glassButton()
+
                 Button(loc("Save PNG…")) { savePNG() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
                 Spacer()
-                Button(loc("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(loc("Done")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassProminentButton()
+                    .keyboardShortcut(.defaultAction)
             }
             .frame(maxWidth: 280)
         }

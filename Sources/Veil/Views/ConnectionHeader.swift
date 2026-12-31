@@ -9,10 +9,7 @@ struct ConnectionHeader: View {
     @Environment(ConnectionManager.self) private var connection
     @Environment(Loc.self) private var loc
 
-    @State private var connectingPulse = false
     @State private var showFailureDetails = false
-
-    private static let connectedEmerald = Color(red: 0.204, green: 0.780, blue: 0.482)
 
     private var hasDegradedProxy: Bool {
         connection.degradedReason != nil || connection.proxyRestoreError != nil
@@ -86,18 +83,6 @@ struct ConnectionHeader: View {
         .onChange(of: connection.lastFailure?.id) { _, _ in
             showFailureDetails = false
         }
-        .onChange(of: connection.state == .connecting, initial: true) { _, isConnecting in
-            if isConnecting {
-                connectingPulse = false
-                withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
-                    connectingPulse = true
-                }
-            } else {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    connectingPulse = false
-                }
-            }
-        }
     }
 
     private var shieldSymbolName: String {
@@ -122,10 +107,12 @@ struct ConnectionHeader: View {
                     Button {
                         connection.retryRestoreProxySettings()
                     } label: {
-                        if connection.isRestoringProxy {
-                            ProgressView().controlSize(.small)
-                        } else {
+                        ZStack {
                             Text(loc("Restore settings"))
+                                .opacity(connection.isRestoringProxy ? 0 : 1)
+                            if connection.isRestoringProxy {
+                                ProgressView().controlSize(.small)
+                            }
                         }
                     }
                     .buttonBorderShape(.capsule)
@@ -137,7 +124,7 @@ struct ConnectionHeader: View {
             failureCard(
                 tint: .orange,
                 symbol: "exclamationmark.triangle.fill",
-                title: loc("Proxy unavailable · Traffic may bypass Veil"),
+                title: loc("Traffic may bypass Veil."),
                 subtitle: nil,
                 details: degraded,
                 primaryAction: { EmptyView() }
@@ -224,11 +211,6 @@ struct ConnectionHeader: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(tint.opacity(0.24), lineWidth: 0.75)
-                .allowsHitTesting(false)
-        )
         .accessibilityElement(children: .contain)
     }
 
@@ -298,24 +280,13 @@ struct ConnectionHeader: View {
     @ViewBuilder
     private func status(selected: ProxyConfig?) -> some View {
         ZStack {
-            if connection.state == .connecting {
-                Circle()
-                    .stroke(Color.orange.opacity(connectingPulse ? 0.0 : 0.45), lineWidth: 1.5)
-                    .frame(width: 42, height: 42)
-                    .scaleEffect(connectingPulse ? 1.28 : 0.96)
-            }
             Circle()
                 .fill(statusColor.opacity(connection.isConnected ? 0.14 : 0.12))
                 .frame(width: 42, height: 42)
-                .overlay(
-                    Circle()
-                        .strokeBorder(statusColor.opacity(connection.isConnected ? 0.32 : 0.16), lineWidth: 0.75)
-                )
             Image(systemName: shieldSymbolName)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(statusColor)
                 .contentTransition(.symbolEffect(.replace))
-                .symbolEffect(.pulse, isActive: connection.state == .connecting)
         }
         VStack(alignment: .leading, spacing: 2) {
             Text(statusLabel)
@@ -323,12 +294,14 @@ struct ConnectionHeader: View {
                 .foregroundStyle(statusTitleColor)
                 .lineLimit(1)
             if connection.isConnected {
-                HStack(spacing: 0) {
-                    Text(verbatim: "\(connection.activeServerName) · ")
+                HStack(spacing: 8) {
+                    Text(verbatim: connection.activeServerName)
                     // Drawn by the system from the start date: no app
                     // timer, no redraw of anything else once a second.
                     if let since = connection.connectedSince {
-                        Text(since, style: .timer).monospacedDigit()
+                        Text(since, style: .timer)
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -357,18 +330,18 @@ struct ConnectionHeader: View {
                 }
             ),
             options: [
-                .init(value: .systemProxy, title: "Proxy"),
-                .init(value: .tun, title: "TUN"),
+                .init(value: .systemProxy, title: loc("Proxy")),
+                .init(value: .tun, title: loc("TUN")),
             ]
         )
         .disabled(connection.isConnected || connection.state == .connecting)
-        .help(connection.mode.subtitle)
+        .help(loc(connection.mode.subtitle))
     }
 
     @ViewBuilder
     private func connectButton(selected: ProxyConfig?) -> some View {
         let isActive = connection.isConnected || connection.state == .connecting
-        Button(role: isActive ? .destructive : nil) {
+        let button = Button {
             withAnimation(.snappy(duration: 0.26)) {
                 if isActive {
                     connection.disconnect()
@@ -381,7 +354,6 @@ struct ConnectionHeader: View {
                 if connection.state == .connecting {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
                 } else {
                     Image(systemName: isActive ? "stop.fill" : "bolt.fill")
                         .contentTransition(.symbolEffect(.replace))
@@ -392,10 +364,14 @@ struct ConnectionHeader: View {
         }
         .buttonBorderShape(.capsule)
         .controlSize(.large)
-        .glassProminentButton()
-        .tint(isActive ? .red : .accentColor)
         .disabled(!isActive && selected == nil)
         .animation(.snappy(duration: 0.24), value: connection.state)
+
+        if isActive {
+            button.glassButton()
+        } else {
+            button.glassProminentButton().tint(.accentColor)
+        }
     }
 
     private var connectButtonTitle: String {
@@ -408,24 +384,22 @@ struct ConnectionHeader: View {
         return loc("Connect")
     }
 
-    /// The connection state, translated. `failed` carries the core's own
-    /// message, which is not ours to translate, so only the label around it is.
     private var statusLabel: String {
         if connection.degradedReason != nil {
-            return loc("Proxy unavailable · Traffic may bypass Veil")
+            return loc("Proxy unavailable")
         }
         switch connection.state {
-        case .disconnected:  return loc("Disconnected")
-        case .connecting:    return loc("Connecting…")
-        case .connected:     return loc("Connected")
-        case .failed(let m): return "\(loc("Failed")): \(loc(m))"
+        case .disconnected: return loc("Disconnected")
+        case .connecting:   return loc("Connecting…")
+        case .connected:    return loc("Connected")
+        case .failed:       return loc("Connection failed")
         }
     }
 
     private var statusColor: Color {
         if hasDegradedProxy { return .orange }
         switch connection.state {
-        case .connected:    return Self.connectedEmerald
+        case .connected:    return VeilColors.connected
         case .connecting:   return .orange
         case .failed:       return .red
         case .disconnected: return .secondary

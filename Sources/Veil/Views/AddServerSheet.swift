@@ -51,7 +51,59 @@ struct AddServerSheet: View {
         )
     }
 
+    private var commitButtonTitle: String {
+        switch input {
+        case .subscription(let url):
+            let existing = store.subscriptions.first { $0.url == url }
+            return existing != nil ? loc("Update subscription") : loc("Add subscription")
+        case .servers(let servers, _):
+            return servers.count == 1 ? loc("Add server") : loc("Add servers")
+        case .unrecognized:
+            return loc("Add")
+        }
+    }
+
     var body: some View {
+        Group {
+            if showScanner {
+                inlineScannerView
+            } else {
+                formView
+            }
+        }
+        .padding(18)
+        .frame(width: 460)
+        .onAppear { editorFocused = true; sendID = store.settings.sendHwid }
+        .onDisappear { importTask?.cancel() }
+    }
+
+    private var inlineScannerView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button { showScanner = false } label: {
+                    Label(loc("Back"), systemImage: "chevron.left")
+                        .font(.callout)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                Spacer()
+                Text(loc("Point the camera at a QR code"))
+                    .font(.headline)
+                Spacer()
+                Color.clear.frame(width: 48, height: 1)
+            }
+
+            CameraScannerView { scanned in
+                append(scanned)
+                showScanner = false
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 270)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private var formView: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -86,7 +138,7 @@ struct AddServerSheet: View {
                     }
 
                 if text.isEmpty {
-                    Text(loc("vless:// · vmess:// · trojan:// · ss:// · wireguard:// · socks5:// · http:// · https://…/sub"))
+                    Text(loc("vless://, vmess://, trojan://, wireguard://, https://…/sub"))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 13)
@@ -109,31 +161,36 @@ struct AddServerSheet: View {
             )
 
             if ambiguousHTTP != nil {
-                Picker("", selection: httpRoleBinding) {
-                    Text(loc("Subscription")).tag(HTTPInputRole.subscription)
-                    Text(loc("Proxy")).tag(HTTPInputRole.proxy)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
+                GlassSegmentedControl(
+                    selection: httpRoleBinding,
+                    options: [
+                        .init(value: HTTPInputRole.subscription, title: loc("Subscription")),
+                        .init(value: HTTPInputRole.proxy, title: loc("Proxy"))
+                    ],
+                    compact: true
+                )
             }
 
             if case .subscription(let url) = input {
                 let existing = store.subscriptions.first { $0.url == url }
                 let sendsID = existing?.sendsDeviceID(global: store.settings.sendHwid) ?? sendID
-                Text(loc("The provider receives your Mac model, OS version and User-Agent."))
-                    .font(.caption).foregroundStyle(.secondary)
                 if existing == nil {
                     Group {
-                        Toggle(loc("Send HWID with subscription requests"), isOn: $sendID)
+                        Toggle(isOn: $sendID) {
+                            HintLabel(loc("Send HWID with subscription requests"),
+                                      loc("The provider receives your Mac model, OS version and User-Agent."))
+                        }
                         if sendID {
                             Toggle(loc("Use a separate ID for this subscription"), isOn: $separateID)
                         }
                     }
                     .disabled(isLoading)
                 } else {
-                    Text(loc(sendsID ? "The current device ID will be sent." : "No device ID will be sent."))
-                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(loc(sendsID ? "The current device ID will be sent." : "No device ID will be sent."))
+                            .font(.caption).foregroundStyle(.secondary)
+                        InfoHint(loc("The provider receives your Mac model, OS version and User-Agent."))
+                    }
                 }
                 HStack(spacing: 8) {
                     TextField(loc("Name (optional)"), text: $nameText)
@@ -179,21 +236,12 @@ struct AddServerSheet: View {
                 Button(loc("Cancel")) { importTask?.cancel(); dismiss() }
                     .buttonBorderShape(.capsule)
                     .glassButton()
-                Button(loc("Add")) { importTask = Task { await commit() } }
+                    .keyboardShortcut(.cancelAction)
+                Button(commitButtonTitle) { importTask = Task { await commit() } }
                     .buttonBorderShape(.capsule)
                     .glassProminentButton()
                     .keyboardShortcut(.defaultAction)
                     .disabled(input == .unrecognized || isLoading)
-            }
-        }
-        .padding(18)
-        .frame(width: 460)
-        .onAppear { editorFocused = true; sendID = store.settings.sendHwid }
-        .onDisappear { importTask?.cancel() }
-        .sheet(isPresented: $showScanner) {
-            ScannerSheet { scanned in
-                append(scanned)
-                showScanner = false
             }
         }
     }
@@ -229,12 +277,12 @@ struct AddServerSheet: View {
                   ? "\(loc("Server")): \(servers[0].name)"
                   : "\(loc("Servers found")): \(servers.count)",
                   systemImage: "checkmark.circle")
-                .font(.caption).foregroundStyle(.green)
+                .font(.caption).foregroundStyle(VeilColors.connected)
                 .lineLimit(1)
         case .subscription(let url):
-            Label("\(loc("Subscription")) · \(URL(string: url)?.host ?? url)",
+            Label("\(loc("Subscription")): \(URL(string: url)?.host ?? url)",
                   systemImage: "arrow.down.circle")
-                .font(.caption).foregroundStyle(.green)
+                .font(.caption).foregroundStyle(VeilColors.connected)
                 .lineLimit(1)
         case .unrecognized:
             Label(loc("Not a link or subscription URL"), systemImage: "exclamationmark.triangle")
@@ -320,26 +368,5 @@ struct AddServerSheet: View {
         case .unrecognized:
             errorMessage = loc("Not a link or subscription URL")
         }
-    }
-}
-
-/// A small sheet wrapping the live camera scanner.
-struct ScannerSheet: View {
-    @Environment(Loc.self) private var loc
-    @Environment(\.dismiss) private var dismiss
-    var onScan: (String) -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Text(loc("Point the camera at a QR code")).font(.headline)
-            CameraScannerView { value in onScan(value) }
-                .frame(width: 360, height: 270)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Button(loc("Cancel")) { dismiss() }
-                .buttonBorderShape(.capsule)
-                .glassButton()
-        }
-        .padding(16)
-        .frame(width: 400)
     }
 }

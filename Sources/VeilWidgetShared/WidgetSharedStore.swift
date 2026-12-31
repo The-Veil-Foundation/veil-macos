@@ -85,6 +85,46 @@ public enum WidgetShared {
     }
 }
 
+public struct WidgetStrings: Codable, Equatable, Sendable {
+    public var connected: String
+    public var connecting: String
+    public var disconnected: String
+    public var connect: String
+    public var disconnect: String
+    public var tapToConnect: String
+    public var ready: String
+    public var addServer: String
+
+    public init(connected: String,
+                connecting: String,
+                disconnected: String,
+                connect: String,
+                disconnect: String,
+                tapToConnect: String,
+                ready: String,
+                addServer: String) {
+        self.connected = connected
+        self.connecting = connecting
+        self.disconnected = disconnected
+        self.connect = connect
+        self.disconnect = disconnect
+        self.tapToConnect = tapToConnect
+        self.ready = ready
+        self.addServer = addServer
+    }
+
+    public static let english = WidgetStrings(
+        connected: "Connected",
+        connecting: "Connecting…",
+        disconnected: "Disconnected",
+        connect: "Connect",
+        disconnect: "Disconnect",
+        tapToConnect: "Tap to connect",
+        ready: "Ready",
+        addServer: "Add a server in Veil"
+    )
+}
+
 public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public struct ServerItem: Codable, Equatable, Identifiable, Sendable {
         public let id: String
@@ -120,6 +160,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var totalServers: Int
     public var servers: [ServerItem]
     public var updatedAt: Date
+    public var strings: WidgetStrings
 
     public init(isConnected: Bool,
                 isConnecting: Bool,
@@ -131,7 +172,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
                 connectedSince: Date?,
                 totalServers: Int,
                 servers: [ServerItem],
-                updatedAt: Date = Date()) {
+                updatedAt: Date = Date(),
+                strings: WidgetStrings = .english) {
         self.isConnected = isConnected
         self.isConnecting = isConnecting
         self.modeLabel = modeLabel
@@ -143,6 +185,29 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.totalServers = totalServers
         self.servers = servers
         self.updatedAt = updatedAt
+        self.strings = strings
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isConnected, isConnecting, modeLabel, activeServerID, activeServerName
+        case activeServerFlag, activePingMs, connectedSince, totalServers, servers
+        case updatedAt, strings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isConnected = try c.decode(Bool.self, forKey: .isConnected)
+        isConnecting = try c.decode(Bool.self, forKey: .isConnecting)
+        modeLabel = try c.decode(String.self, forKey: .modeLabel)
+        activeServerID = try c.decodeIfPresent(String.self, forKey: .activeServerID)
+        activeServerName = try c.decode(String.self, forKey: .activeServerName)
+        activeServerFlag = try c.decode(String.self, forKey: .activeServerFlag)
+        activePingMs = try c.decodeIfPresent(Int.self, forKey: .activePingMs)
+        connectedSince = try c.decodeIfPresent(Date.self, forKey: .connectedSince)
+        totalServers = try c.decode(Int.self, forKey: .totalServers)
+        servers = try c.decode([ServerItem].self, forKey: .servers)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        strings = try c.decodeIfPresent(WidgetStrings.self, forKey: .strings) ?? .english
     }
 
     public static let placeholder = WidgetSnapshot(

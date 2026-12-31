@@ -29,31 +29,17 @@ struct NodeDiagnosticSheet: View {
                 .font(.headline)
             Text(verbatim: request.server.name).foregroundStyle(.secondary).lineLimit(2)
 
-            if let speedServer {
-                LabeledContent(loc("Server"), value: speedServer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if !finished {
-                if request.speed {
-                    speedProgressView
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
-            } else if let code = result?.country {
-                LabeledContent(loc("Country"), value: NodeFacets.flag(for: code) + " " + NodeFacets.countryName(for: code, locale: locale))
-            } else if let speed = result?.report {
-                LabeledContent(loc("Ping"), value: ms(speed.ping))
-                LabeledContent(loc("Download"), value: rate(speed.download))
-                LabeledContent(loc("Upload"), value: rate(speed.upload))
+            if request.speed {
+                speedBody
             } else {
-                Label(loc("Failed"), systemImage: "exclamationmark.triangle")
+                countryBody
             }
 
             HStack {
                 Spacer()
                 Button(finished ? loc("Close") : loc("Cancel")) { dismiss() }
+                    .buttonBorderShape(.capsule)
+                    .glassButton()
                     .keyboardShortcut(.cancelAction)
             }
         }
@@ -63,39 +49,70 @@ struct NodeDiagnosticSheet: View {
     }
 
     @ViewBuilder
-    private var speedProgressView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(phaseTitle)
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                if phase != nil && phase != "servers" {
-                    Text(verbatim: "\(Int((overallProgress * 100).rounded()))%")
-                        .font(.caption.monospacedDigit())
+    private var countryBody: some View {
+        Group {
+            if !finished {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(loc("Checking exit country…"))
+                        .font(.callout)
                         .foregroundStyle(.secondary)
+                    Spacer()
                 }
-            }
-
-            if phase == nil || phase == "servers" {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .frame(maxWidth: .infinity)
+            } else if let code = result?.country {
+                LabeledContent(loc("Country"), value: NodeFacets.flag(for: code) + " " + NodeFacets.countryName(for: code, locale: locale))
             } else {
-                ProgressView(value: overallProgress, total: 1)
-                    .progressViewStyle(.linear)
-                    .frame(maxWidth: .infinity)
+                Label(loc("Could not determine exit country."), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
             }
+        }
+        .frame(minHeight: 28, alignment: .leading)
+    }
 
-            if let livePing {
-                LabeledContent(loc("Ping"), value: ms(livePing))
+    @ViewBuilder
+    private var speedBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LabeledContent(loc("Server"), value: speedServer ?? "—")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if finished, result?.report == nil {
+                Label(loc("Failed"), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(finished ? loc("Done") : phaseTitle)
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        if !finished, phase != nil && phase != "servers" {
+                            Text(verbatim: "\(Int((overallProgress * 100).rounded()))%")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if finished {
+                        ProgressView(value: 1, total: 1)
+                            .progressViewStyle(.linear)
+                            .frame(maxWidth: .infinity)
+                    } else if phase == nil || phase == "servers" {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        ProgressView(value: overallProgress, total: 1)
+                            .progressViewStyle(.linear)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+
+                let finalReport = result?.report
+                LabeledContent(loc("Ping"), value: (finalReport?.ping ?? livePing).map(ms) ?? "—")
                     .font(.callout.monospacedDigit())
-            }
-            if let liveDownload {
-                LabeledContent(loc("Download"), value: rate(liveDownload))
+                LabeledContent(loc("Download"), value: (finalReport?.download ?? liveDownload).map(rate) ?? "—")
                     .font(.callout.monospacedDigit())
-            }
-            if let liveUpload {
-                LabeledContent(loc("Upload"), value: rate(liveUpload))
+                LabeledContent(loc("Upload"), value: (finalReport?.upload ?? liveUpload).map(rate) ?? "—")
                     .font(.callout.monospacedDigit())
             }
         }
@@ -134,7 +151,7 @@ struct NodeDiagnosticSheet: View {
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
             if !parts.isEmpty {
-                speedServer = parts.joined(separator: " · ")
+                speedServer = parts.joined(separator: ", ")
             }
         }
         if let p = update.phase {

@@ -21,18 +21,18 @@ struct ContentView: View {
     @State private var addDraft: AddDraft?
     @State private var pendingSubscription: String?
     @State private var showRouteSheet = false
-    @State private var showLog = false
+    @AppStorage("main.showLog") private var showLog = false
     @State private var isRefreshing = false
     @State private var searchText = ""
     @State private var aliveOnly = false
-    @State private var sortByPing = false
+    @AppStorage("main.sortByPing") private var sortByPing = false
     /// Tag and country chips the user turned on. Chips of one kind are OR-ed,
     /// chips of different kinds narrow each other.
     @State private var selectedTags: Set<String> = []
     @State private var selectedCountries: Set<String> = []
     /// Which half of the window is on screen: the list you connect from, or the
     /// sources that fill it.
-    @State private var mode: MainMode = .connection
+    @AppStorage("main.mode") private var mode: MainMode = .connection
     /// IDs selected for multi-delete in the Manual group.
     @State private var selectedForDeletion: Set<UUID> = []
     @State private var selectionMode = false
@@ -249,7 +249,7 @@ struct ContentView: View {
             Button(loc("Cancel"), role: .cancel) {}
         } message: { id in
             if let source = store.subscriptions.first(where: { $0.id == id }) {
-                Text(verbatim: "\(source.name) · \(String(format: loc("%d servers"), source.servers.count))")
+                Text(verbatim: "\(source.name) (\(String(format: loc("%d servers"), source.servers.count)))")
             }
         }
         .onOpenURL(perform: openSubscription)
@@ -311,7 +311,7 @@ struct ContentView: View {
             if mode == .sources && store.settings.showSourcesTab {
                 GeometryReader { geo in
                     VStack(spacing: 0) {
-                        SourcesView()
+                        SourcesView(onAdd: { addDraft = AddDraft() })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .safeAreaInset(edge: .bottom, spacing: 0) {
                                 if !showLog { footer }
@@ -358,7 +358,7 @@ struct ContentView: View {
             statusBanner(
                 symbol: "exclamationmark.shield.fill",
                 title: loc("Helper needs reinstalling"),
-                detail: loc("The installed helper was pinned to an older build of Veil and refuses this one, so TUN cannot start."),
+                detail: loc("The installed helper is from an older version of Veil and needs to be reinstalled for TUN mode."),
                 tint: .orange
             ) {
                 if helperBusy {
@@ -366,7 +366,7 @@ struct ContentView: View {
                 } else {
                     Button(loc("Reinstall")) { reinstallHelper() }
                         .buttonBorderShape(.capsule)
-                        .glassProminentButton()
+                        .glassButton()
                         .controlSize(.small)
                 }
             }
@@ -383,7 +383,7 @@ struct ContentView: View {
                     let total = progress.total.formatted(.byteCount(style: .file))
                     let bytes = String(format: loc("%@ of %@"), received, total)
                     if let fraction = progress.fraction {
-                        return "\(Int((fraction * 100).rounded()))% · \(bytes)"
+                        return "\(bytes) (\(Int((fraction * 100).rounded()))%)"
                     }
                     return bytes
                 }
@@ -397,7 +397,7 @@ struct ContentView: View {
             ) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Button(loc("Update")) { openWindow(id: WindowID.update) }
+                    Button(loc("Show progress")) { openWindow(id: WindowID.update) }
                         .buttonBorderShape(.capsule)
                         .glassButton()
                         .controlSize(.small)
@@ -413,7 +413,7 @@ struct ContentView: View {
             ) {
                 Button(loc("Update")) { openWindow(id: WindowID.update) }
                     .buttonBorderShape(.capsule)
-                    .glassProminentButton()
+                    .glassButton()
                     .controlSize(.small)
             }
             .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
@@ -526,7 +526,6 @@ struct ContentView: View {
                 .fill(Color.primary.opacity(0.10))
                 .frame(width: 1, height: 14)
 
-            routeButton
             viewMenu
         }
         .padding(.leading, 11)
@@ -542,24 +541,6 @@ struct ContentView: View {
     }
 
     @State private var isCompact = false
-
-    private var routeButton: some View {
-        let active = store.chainEntryServer != nil
-        return Button {
-            showRouteSheet = true
-        } label: {
-            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(active ? Color.accentColor : Color.secondary)
-                .frame(width: 26, height: 24)
-                .background(active ? Color.accentColor.opacity(0.18) : .clear,
-                            in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(loc("Route & Relay Chain"))
-        .help(loc("Route & Relay Chain"))
-    }
 
     private var visibleCountries: [String] {
         store.settings.showCountryChips && (store.settings.autoTags || !store.exitCountries.isEmpty)
@@ -648,7 +629,7 @@ struct ContentView: View {
                 Button {
                     showRouteSheet = true
                 } label: {
-                    Label(loc("Route & Relay Chain…"),
+                    Label(loc("Route chain…"),
                           systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
             }
@@ -825,18 +806,36 @@ struct ContentView: View {
         let sections = store.listSections(filter: listFilter)
         let actions = listActions(in: sections)
         return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ServerListView(sections: sections,
-                                   selectionMode: selectionMode,
-                                   selectedForDeletion: $selectedForDeletion)
+            Group {
+                if sections.isEmpty && !store.allServers.isEmpty {
+                    ContentUnavailableView {
+                        Label(loc("Nothing matches the current filters."), systemImage: "line.3.horizontal.decrease.circle")
+                    } actions: {
+                        Button(loc("Clear filters")) {
+                            searchText = ""
+                            aliveOnly = false
+                            selectedTags = []
+                            selectedCountries = []
+                        }
+                        .buttonBorderShape(.capsule)
+                        .glassButton()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ServerListView(sections: sections,
+                                           selectionMode: selectionMode,
+                                           selectedForDeletion: $selectedForDeletion)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 4)
+                        .padding(.bottom, 12)
+                        // Animate layout changes inside the stack. ForEach keeps surviving
+                        // rows identified by server ID as their positions change.
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: selection)
+                    }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
-                // Animate layout changes inside the stack. ForEach keeps surviving
-                // rows identified by server ID as their positions change.
-                .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: selection)
             }
             .frame(minHeight: 80, maxHeight: .infinity)
             // Keep the keyboard-selected row visible as it moves without
@@ -882,52 +881,6 @@ struct ContentView: View {
                 .frame(maxWidth: 340)
                 .padding(.top, 8)
 
-            HStack(spacing: 10) {
-                ForEach(ExperienceMode.allCases) { mode in
-                    let selected = store.settings.experienceMode == mode
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            store.settings.applyExperienceMode(mode)
-                            store.save()
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Image(systemName: mode == .simple ? "sparkles" : "slider.horizontal.3")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(selected ? Color.accentColor : .secondary)
-                                Text(loc(mode.title))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Spacer(minLength: 4)
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.45))
-                            }
-                            Text(loc(mode.subtitle))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            selected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.10),
-                                              lineWidth: selected ? 1.2 : 0.5)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: 380)
-            .padding(.top, 20)
-
             Button { addDraft = AddDraft() } label: {
                 Label(loc("Add Server"), systemImage: "plus")
                     .font(.headline)
@@ -937,7 +890,7 @@ struct ContentView: View {
             .buttonBorderShape(.capsule)
             .glassProminentButton()
             .keyboardShortcut(.defaultAction)
-            .padding(.top, 26)
+            .padding(.top, 24)
         }
         .multilineTextAlignment(.center)
         .padding(24)
@@ -958,23 +911,9 @@ struct ContentView: View {
                 dockBar
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .background {
-            if !showLog {
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        isAMOLED ? Color.black.opacity(0.92)
-                                 : Color(nsColor: .windowBackgroundColor).opacity(0.8)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .allowsHitTesting(false)
-            }
-        }
         .animation(.snappy(duration: 0.2), value: selectionMode)
     }
 
@@ -984,20 +923,20 @@ struct ContentView: View {
                 ViewThatFits(in: .horizontal) {
                     if !isCompact {
                         Label(loc("Add"), systemImage: "plus")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13, weight: .medium))
                             .padding(.horizontal, 13)
                             .frame(height: 32)
                             .fixedSize()
                     }
                     Image(systemName: "plus")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14, weight: .medium))
                         .frame(width: 32, height: 32)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(.plain)
-            .dockPrimaryCapsule()
+            .dockCapsule()
             .accessibilityLabel(loc("Add"))
             .help(loc("Add"))
 
@@ -1014,11 +953,11 @@ struct ContentView: View {
 
                 DockIconButton(
                     systemImage: "speedometer",
-                    title: loc("Test Ping"),
-                    isActive: pinger.isBusy || pinger.hasResults,
+                    title: pinger.isBusy ? loc("Stop ping") : loc("Test Ping"),
+                    isActive: pinger.isBusy,
                     isDisabled: store.allServers.isEmpty
                 ) {
-                    if pinger.isBusy || pinger.hasResults {
+                    if pinger.isBusy {
                         pinger.clear()
                     } else {
                         testPing()
@@ -1070,7 +1009,7 @@ struct ContentView: View {
 
                 DockIconButton(
                     systemImage: "text.alignleft",
-                    title: loc("Log"),
+                    title: loc("Logs"),
                     isActive: showLog
                 ) {
                     withAnimation(.snappy(duration: 0.2)) {
@@ -1142,13 +1081,13 @@ struct ContentView: View {
                 .padding(.vertical, 3)
                 .background(.primary.opacity(0.08), in: Capsule())
             Spacer()
-            Button(role: .destructive) {
+            Button {
                 requestDeletion(deletable)
             } label: {
                 Label(loc("Delete Selected"), systemImage: "trash")
             }
             .buttonBorderShape(.capsule)
-            .glassProminentButton().tint(.red)
+            .glassButton()
             .disabled(deletable.isEmpty)
             Button(loc("Cancel")) {
                 selectionMode = false

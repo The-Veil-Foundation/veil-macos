@@ -77,18 +77,28 @@ struct CopyDiagnosticsButton: View {
         Button {
             controller.copy(store: store, connection: connection)
         } label: {
-            HStack(spacing: 5) {
-                switch controller.phase {
-                case .collecting:
-                    ProgressView().controlSize(.small)
-                case .copied, .partialCopied:
-                    Image(systemName: "checkmark")
-                case .failed:
-                    Image(systemName: "exclamationmark.triangle")
-                case .idle:
+            ZStack {
+                // Invisible widest label reserves horizontal width across phases so sibling buttons never shift.
+                HStack(spacing: 5) {
                     Image(systemName: "doc.badge.gearshape")
+                    Text(loc("Copy diagnostics"))
                 }
-                Text(label)
+                .opacity(0)
+
+                HStack(spacing: 5) {
+                    switch controller.phase {
+                    case .collecting:
+                        ProgressView().controlSize(.small)
+                    case .copied, .partialCopied:
+                        Image(systemName: "checkmark")
+                    case .failed:
+                        Image(systemName: "exclamationmark.triangle")
+                    case .idle:
+                        Image(systemName: "doc.badge.gearshape")
+                    }
+                    Text(label)
+                        .lineLimit(1)
+                }
             }
         }
         .buttonBorderShape(.capsule)
@@ -111,7 +121,7 @@ struct CopyDiagnosticsButton: View {
 
     private var tintColor: Color? {
         switch controller.phase {
-        case .copied:        return .green
+        case .copied:        return VeilColors.connected
         case .partialCopied: return .orange
         case .failed:        return .red
         default:             return nil
@@ -139,6 +149,7 @@ struct CopyDiagnosticsIconButton: View {
     @Environment(Loc.self) private var loc
 
     @State private var controller = CopyDiagnosticsController()
+    @State private var isHovered = false
 
     var body: some View {
         Button {
@@ -149,21 +160,27 @@ struct CopyDiagnosticsIconButton: View {
                 case .collecting:
                     ProgressView().controlSize(.small)
                 case .copied:
-                    Image(systemName: "checkmark").foregroundStyle(.green)
+                    Image(systemName: "checkmark").foregroundStyle(VeilColors.connected)
                 case .partialCopied:
                     Image(systemName: "checkmark").foregroundStyle(.orange)
                 case .failed:
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
                 case .idle:
                     Image(systemName: "stethoscope")
+                        .foregroundStyle(isHovered ? Color.primary : Color.secondary)
                 }
             }
             .font(.system(size: 11.5, weight: .medium))
             .frame(width: 24, height: 24)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHovered && !controller.isCollecting ? Color.primary.opacity(0.09) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(controller.isCollecting)
+        .onHover { isHovered = $0 }
         .help(helpText)
         .accessibilityLabel(helpText)
     }

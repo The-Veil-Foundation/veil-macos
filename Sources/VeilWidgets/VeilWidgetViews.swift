@@ -33,20 +33,8 @@ struct VeilWidgetEntryView: View {
 private enum WidgetPalette {
     static func emerald(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
-            ? Color(red: 0.29, green: 0.87, blue: 0.50) // #4ADE80
-            : Color(red: 0.09, green: 0.64, blue: 0.29) // #16A34A
-    }
-
-    static func dot(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark
-            ? Color(red: 0.20, green: 0.78, blue: 0.35) // #34C759
+            ? Color(red: 0.204, green: 0.780, blue: 0.482)
             : Color(red: 0.09, green: 0.64, blue: 0.29)
-    }
-
-    static func pingAccent(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark
-            ? Color(red: 0.29, green: 0.87, blue: 0.50)
-            : Color(red: 0.08, green: 0.50, blue: 0.24)
     }
 
     static let hairlineOpacity: Double = 0.14
@@ -62,15 +50,9 @@ private struct WidgetSurfaceBackground: View {
         if renderingMode != .fullColor {
             Color.clear
         } else {
-            LinearGradient(
-                colors: colorScheme == .dark
-                    ? [Color(red: 0.17, green: 0.18, blue: 0.20),
-                       Color(red: 0.11, green: 0.11, blue: 0.13)]
-                    : [Color(red: 0.99, green: 0.99, blue: 1.0),
-                       Color(red: 0.95, green: 0.96, blue: 0.975)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            colorScheme == .dark
+                ? Color(red: 0.13, green: 0.135, blue: 0.15)
+                : Color(red: 0.97, green: 0.975, blue: 0.985)
         }
     }
 }
@@ -147,7 +129,7 @@ private struct VeilMediumWidgetView: View {
             // Right borderless server list (up to 3).
             Group {
                 if snapshot.servers.isEmpty {
-                    Text("Add a server in Veil")
+                    Text(snapshot.strings.addServer)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -206,7 +188,7 @@ private struct VeilLargeWidgetView: View {
                     Image(systemName: "globe")
                         .font(.title2)
                         .foregroundStyle(.secondary)
-                    Text("Open Veil to add servers")
+                    Text(snapshot.strings.addServer)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -317,23 +299,15 @@ private struct StatusDot: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        ZStack {
-            if renderingMode == .fullColor, snapshot.isConnected {
-                Circle()
-                    .fill(WidgetPalette.dot(for: colorScheme).opacity(0.20))
-                    .frame(width: size + 5, height: size + 5)
-            }
-            Circle()
-                .fill(dotColor)
-                .frame(width: size, height: size)
-        }
-        .frame(width: size, height: size)
-        .widgetAccentable()
+        Circle()
+            .fill(dotColor)
+            .frame(width: size, height: size)
+            .widgetAccentable()
     }
 
     private var dotColor: Color {
         if renderingMode != .fullColor { return .primary }
-        if snapshot.isConnected { return WidgetPalette.dot(for: colorScheme) }
+        if snapshot.isConnected { return WidgetPalette.emerald(for: colorScheme) }
         if snapshot.isConnecting { return .orange }
         return Color.primary.opacity(0.32)
     }
@@ -356,10 +330,10 @@ private struct StatusLine: View {
 
     private var label: String {
         if snapshot.isConnected {
-            return includeModeWhenConnected ? snapshot.modeLabel : "Connected"
+            return includeModeWhenConnected ? snapshot.modeLabel : snapshot.strings.connected
         }
-        if snapshot.isConnecting { return "Connecting…" }
-        return "Disconnected"
+        if snapshot.isConnecting { return snapshot.strings.connecting }
+        return snapshot.strings.disconnected
     }
 }
 
@@ -370,21 +344,22 @@ private struct CompactStatusSubtitle: View {
         HStack(spacing: 4.5) {
             StatusDot(snapshot: snapshot, size: 5)
             if snapshot.isConnected, let since = snapshot.connectedSince {
-                HStack(spacing: 0) {
-                    Text("\(snapshot.modeLabel) · ")
+                HStack(spacing: 6) {
+                    Text(snapshot.modeLabel)
                     Text(since, style: .timer)
                         .monospacedDigit()
+                        .foregroundStyle(.tertiary)
                 }
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             } else if snapshot.isConnecting {
-                Text("Connecting…")
+                Text(snapshot.strings.connecting)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else {
-                Text("Disconnected")
+                Text(snapshot.strings.disconnected)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -400,18 +375,19 @@ private struct ActiveDetailSubtitle: View {
         let proto = snapshot.servers.first(where: { $0.id == snapshot.activeServerID })?.protocolLabel
             ?? snapshot.servers.first(where: { $0.isSelected })?.protocolLabel
             ?? ""
-        let parts: [String] = [
-            proto,
-            snapshot.activePingMs.map { "\($0) ms" } ?? "",
-        ].filter { !$0.isEmpty }
-
         Group {
-            if !parts.isEmpty {
-                Text(parts.joined(separator: " · "))
-            } else if snapshot.totalServers > 0 {
-                Text("\(snapshot.totalServers) servers")
+            if !proto.isEmpty || snapshot.activePingMs != nil {
+                HStack(spacing: 6) {
+                    if !proto.isEmpty {
+                        Text(proto)
+                    }
+                    if let ping = snapshot.activePingMs {
+                        Text("\(ping) ms")
+                            .monospacedDigit()
+                    }
+                }
             } else {
-                Text("Ready")
+                Text(snapshot.strings.ready)
             }
         }
         .font(.system(size: 11).monospacedDigit())
@@ -427,23 +403,22 @@ private struct MetaLine: View {
     var body: some View {
         Group {
             if showTimerAndPing, snapshot.isConnected, let since = snapshot.connectedSince {
-                HStack(spacing: 0) {
+                HStack(spacing: 6) {
                     Text(since, style: .timer)
                         .monospacedDigit()
                     if let ping = snapshot.activePingMs {
-                        Text(" · \(ping) ms")
+                        Text("\(ping) ms")
                             .monospacedDigit()
+                            .foregroundStyle(.tertiary)
                     }
                 }
             } else if snapshot.isConnecting {
-                Text("Establishing tunnel…")
-            } else if snapshot.totalServers > 0 {
-                Text("\(snapshot.totalServers) servers")
+                Text(snapshot.strings.connecting)
             } else if let ping = snapshot.activePingMs {
                 Text("\(ping) ms")
                     .monospacedDigit()
             } else {
-                Text("Tap to connect")
+                Text(snapshot.strings.tapToConnect)
             }
         }
         .font(.system(size: 11.5))
@@ -456,24 +431,23 @@ private struct LargeHeaderSubtitle: View {
     let snapshot: WidgetSnapshot
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             StatusDot(snapshot: snapshot, size: 5.5)
             if snapshot.isConnected, let since = snapshot.connectedSince {
-                HStack(spacing: 0) {
-                    Text("\(snapshot.modeLabel) · ")
+                HStack(spacing: 8) {
+                    Text(snapshot.modeLabel)
                     Text(since, style: .timer)
                         .monospacedDigit()
                     if let ping = snapshot.activePingMs {
-                        Text(" · \(ping) ms")
+                        Text("\(ping) ms")
                             .monospacedDigit()
+                            .foregroundStyle(.tertiary)
                     }
                 }
             } else if snapshot.isConnecting {
-                Text("Connecting…")
-            } else if snapshot.totalServers > 0 {
-                Text("Disconnected · \(snapshot.totalServers) servers")
+                Text(snapshot.strings.connecting)
             } else {
-                Text("Disconnected")
+                Text(snapshot.strings.disconnected)
             }
         }
         .font(.system(size: 11.5))
@@ -536,7 +510,7 @@ private struct PowerCircleButton: View {
     private var backgroundFill: Color {
         if renderingMode != .fullColor { return Color.primary.opacity(0.14) }
         if snapshot.isConnected {
-            return WidgetPalette.dot(for: colorScheme).opacity(colorScheme == .dark ? 0.20 : 0.14)
+            return WidgetPalette.emerald(for: colorScheme).opacity(colorScheme == .dark ? 0.20 : 0.14)
         }
         if snapshot.isConnecting { return Color.orange.opacity(0.18) }
         return Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
@@ -545,7 +519,7 @@ private struct PowerCircleButton: View {
     private var borderColor: Color {
         if renderingMode != .fullColor { return Color.primary.opacity(0.18) }
         if snapshot.isConnected {
-            return WidgetPalette.dot(for: colorScheme).opacity(colorScheme == .dark ? 0.34 : 0.26)
+            return WidgetPalette.emerald(for: colorScheme).opacity(colorScheme == .dark ? 0.34 : 0.26)
         }
         if snapshot.isConnecting { return Color.orange.opacity(0.32) }
         return Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
@@ -580,9 +554,8 @@ private struct MonochromeActionButton: View {
     }
 
     private var label: String {
-        if snapshot.isConnected { return "Disconnect" }
-        if snapshot.isConnecting { return "Stop" }
-        return "Connect"
+        if isActive { return snapshot.strings.disconnect }
+        return snapshot.strings.connect
     }
 
     private var foregroundColor: Color {
@@ -622,8 +595,7 @@ private struct ServerRow: View {
                 }
 
                 Text(server.name)
-                    .font(.system(size: showProtocol ? 12.5 : 12,
-                                  weight: server.isSelected ? .semibold : .regular))
+                    .font(.system(size: showProtocol ? 12.5 : 12, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
@@ -652,7 +624,7 @@ private struct ServerRow: View {
 
     private var pingForeground: Color {
         if isLiveConnected, renderingMode == .fullColor {
-            return WidgetPalette.pingAccent(for: colorScheme)
+            return WidgetPalette.emerald(for: colorScheme)
         }
         return server.isSelected ? .primary.opacity(0.78) : .secondary.opacity(0.75)
     }

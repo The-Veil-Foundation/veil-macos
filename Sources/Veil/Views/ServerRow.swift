@@ -24,17 +24,10 @@ struct ServerRow: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            ZStack {
-                if isActive {
-                    Circle()
-                        .fill(Color.green.opacity(0.28))
-                        .frame(width: 12, height: 12)
-                }
-                Circle()
-                    .fill(isActive ? Color.green : Color.secondary.opacity(0.32))
-                    .frame(width: isActive ? 7 : 6, height: isActive ? 7 : 6)
-            }
-            .frame(width: 12)
+            Circle()
+                .fill(isActive ? VeilColors.connected : Color.secondary.opacity(0.32))
+                .frame(width: 7, height: 7)
+                .frame(width: 10)
 
             if annotation.pinned {
                 Image(systemName: "pin.fill")
@@ -59,7 +52,7 @@ struct ServerRow: View {
             }
 
             Text(server.name)
-                .font(.system(size: 13, weight: isActive || isSelected ? .medium : .regular))
+                .font(.system(size: 13))
                 .foregroundStyle(annotation.hidden ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .truncationMode(.tail)
                 .layoutPriority(1)
@@ -101,10 +94,8 @@ struct ServerRow: View {
             }
             if server.isBalancer {
                 Text(verbatim: "\((server.alternates?.count ?? 0) + 1)")
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5).padding(.vertical, 1.5)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 8)
             let hasTarget = server.hasProbeTarget
@@ -119,21 +110,13 @@ struct ServerRow: View {
                     Text(description)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                        .help(Text(verbatim: hasTarget ? "\(description) · \(server.proto.rawValue.uppercased())" : description))
+                        .help(Text(verbatim: hasTarget ? "\(description) (\(server.proto.displayName))" : description))
                 } else if hasTarget {
-                    Text(server.proto.rawValue.uppercased())
-                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .frame(minWidth: 68)
-                        .background(Color.primary.opacity(0.055), in: Capsule())
+                    Text(verbatim: server.proto.displayName)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .frame(minWidth: 56, alignment: .trailing)
                 }
-            }
-            if isActive {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.green)
             }
         }
         // Wrapping badges changes row heights and shifts the lazy list's
@@ -145,20 +128,13 @@ struct ServerRow: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(rowBackground)
         }
-        .overlay {
-            if isActive {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.green.opacity(0.24), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
         .padding(.horizontal, 6)
         .onHover { isHovered = $0 }
     }
 
     private var rowBackground: Color {
         if isActive {
-            return Color.green.opacity(isHovered ? 0.16 : 0.11)
+            return VeilColors.connected.opacity(isHovered ? 0.17 : 0.12)
         }
         if isSelected {
             return Color.accentColor.opacity(isHovered ? 0.19 : 0.14)
@@ -184,7 +160,7 @@ struct ServerRow: View {
 
     private func latencyColor(_ ms: Int) -> Color {
         switch pingMode.latencyBand(for: ms) {
-        case .fast:     return .green
+        case .fast:     return VeilColors.connected
         case .moderate: return .orange
         case .slow:     return .red
         }

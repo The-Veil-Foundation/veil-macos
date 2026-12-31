@@ -12,10 +12,6 @@ struct RuleTemplate: Identifiable, Sendable {
         RuleTemplate(title: "An app through a server") {
             RoutingRule(name: "App")
         },
-        RuleTemplate(title: "Torrents direct") {
-            RoutingRule(name: "Torrents", target: .direct,
-                        processNames: ["Transmission", "qbittorrent", "deluge"])
-        },
         RuleTemplate(title: "Streaming through the proxy") {
             RoutingRule(name: "Streaming", target: .proxy,
                         domains: ["geosite:netflix", "geosite:youtube",
