@@ -3,6 +3,12 @@
 All notable changes to Veil are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.26.2] — 2027-01-01
+
+### Fixes
+
+- Fixed the automatic update preference toggles in the Software Update window and Settings: `UpdateChecker.automaticallyChecks`, `automaticallyInstalls`, and `lastCheck` now participate in `@Observable` tracking so checking or unchecking them updates the UI immediately instead of getting stuck in its previous state.
+
 ## [1.26.1] — 2026-12-31
 
 ### Changed

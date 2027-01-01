@@ -105,19 +105,41 @@ final class UpdateChecker {
 
     /// Set by the settings toggle: check on launch and once a day after that.
     var automaticallyChecks: Bool {
-        get { defaults.bool(forKey: Keys.automatic) }
-        set { defaults.set(newValue, forKey: Keys.automatic) }
+        get {
+            access(keyPath: \.automaticallyChecks)
+            return defaults.bool(forKey: Keys.automatic)
+        }
+        set {
+            withMutation(keyPath: \.automaticallyChecks) {
+                defaults.set(newValue, forKey: Keys.automatic)
+            }
+        }
     }
 
     /// Set by the update window's checkbox: download and install without asking
     /// again. Only ever turned on deliberately.
     var automaticallyInstalls: Bool {
-        get { defaults.bool(forKey: Keys.autoInstall) }
-        set { defaults.set(newValue, forKey: Keys.autoInstall) }
+        get {
+            access(keyPath: \.automaticallyInstalls)
+            return defaults.bool(forKey: Keys.autoInstall)
+        }
+        set {
+            withMutation(keyPath: \.automaticallyInstalls) {
+                defaults.set(newValue, forKey: Keys.autoInstall)
+            }
+        }
     }
 
-    var lastCheck: Date? {
-        defaults.object(forKey: Keys.lastCheck) as? Date
+    private(set) var lastCheck: Date? {
+        get {
+            access(keyPath: \.lastCheck)
+            return defaults.object(forKey: Keys.lastCheck) as? Date
+        }
+        set {
+            withMutation(keyPath: \.lastCheck) {
+                defaults.set(newValue, forKey: Keys.lastCheck)
+            }
+        }
     }
 
     /// Called when a background check finds an update that should be presented
@@ -149,12 +171,13 @@ final class UpdateChecker {
         static let lastCheck = "update.lastCheck"
     }
 
-    private let defaults = UserDefaults.standard
+    @ObservationIgnored private let defaults: UserDefaults
     private var downloadedArchive: URL?
     private var checkTask: Task<Void, Never>?
     private var downloadTask: Task<URL, Error>?
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         // Checking for updates is the expected default for an app distributed
         // as a zip; it is a HEAD-sized request once a day.
         if defaults.object(forKey: Keys.automatic) == nil {
@@ -213,10 +236,10 @@ final class UpdateChecker {
             let release = try await fetchLatest()
             guard let release else {
                 phase = .upToDate
-                defaults.set(Date(), forKey: Keys.lastCheck)
+                lastCheck = Date()
                 return
             }
-            defaults.set(Date(), forKey: Keys.lastCheck)
+            lastCheck = Date()
             if !isUserInitiated, skippedVersion == release.version {
                 phase = .idle
                 return
